@@ -44,6 +44,15 @@ describe('copy.js', () => {
 
   test('the built copy still carries every slot', () => {
     expect(Object.keys(M).length).toBeGreaterThanOrEqual(Object.keys(copy).length)
-    expect(M.health).toBe('xmas notes is running')
+    // Every slot resolves to something, whether the owner wrote it or not.
+    for (const [key, value] of Object.entries(M)) {
+      expect(typeof value).toBe('string')
+      expect(value.length).toBeGreaterThan(0)
+      expect(key.length).toBeGreaterThan(0)
+    }
+  })
+
+  test('copy.js wording wins over the built-in draft', () => {
+    expect(M.health).toBe(emojify(copy.health))
   })
 })
