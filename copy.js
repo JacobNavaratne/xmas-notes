@@ -76,7 +76,7 @@ export default {
   // --- roles modal extras ---
   rolesCurrentAdmins: "Admins: {names}",
   rolesCurrentNone: "No extra admins yet.",
-  personFallback: 'someone',
+  personFallback: "someone",
   // --- write note modal ---
   writeModalTitle: "write a handcrafted note",
   recipientLabel: "To...",
@@ -258,25 +258,36 @@ export default {
   demoLogJump: "demo clock moved to {when}",
   // Demo delivery is deliberately fast: the heads-up says a minute, and the
   // note lands about a minute later.
-  demoHeadsUp:
-    'heyo! {n} christmas note is arriving in about a minute. Merry demo christmas :)',
+  demoHeadsUp: "heyo! {n} christmas note is arriving in about a minute. Merry demo christmas :)",
+  // --- erase everything (three ticks) ---
+  adminEraseAll: 'Erase ALL notes',
+  eraseModalTitle: 'Erase all notes?',
+  eraseWarn:
+    ':rotating_light: This deletes EVERY note in the app: waiting, approved and delivered, for everyone. There is no undo and no backup.',
+  eraseTicksLabel: 'Tick all three to continue',
+  eraseTick1: 'I understand every note will be deleted',
+  eraseTick2: 'I understand this cannot be undone',
+  eraseTick3: 'I am sure',
+  eraseSubmit: 'ERASE EVERYTHING',
+  eraseErrChecks: 'All three boxes have to be ticked.',
+  eraseDone: 'Erased {n} notes. The app is empty.',
+  auditEraseAll: 'erased all notes',
   // --- admin: mailboxes ---
-  adminMailboxes: 'Mailboxes',
-  mailboxModalTitle: 'Mailboxes',
-  mailboxPickLabel: 'Whose mailbox?',
-  mailboxLookup: 'Look up',
+  adminMailboxes: "Mailboxes",
+  mailboxModalTitle: "Mailboxes",
+  mailboxPickLabel: "Whose mailbox?",
+  mailboxLookup: "Look up",
   mailboxTitle: "{name}'s notes",
-  mailboxNone: '{name} has no notes yet.',
-  mailboxClear: 'Clear {n} sent',
-  mailboxClearNone: 'No sent notes to clear.',
-  mailboxClearConfirmTitle: 'Clear sent?',
-  mailboxClearConfirmBody:
-    "This deletes {n} delivered notes from {name}'s mailbox. It cannot be undone.",
-  mailboxClearSubmit: 'Delete them',
-  mailboxCleared: 'Cleared {n} delivered notes from {name}.',
-  mailboxBack: 'Somebody else',
-  mailboxFromAnon: 'anon',
-  mailboxFromTo: 'from {sender} to {recipient}',
+  mailboxNone: "{name} has no notes yet.",
+  mailboxClear: "Clear {n} sent",
+  mailboxClearNone: "No sent notes to clear.",
+  mailboxClearConfirmTitle: "Clear sent?",
+  mailboxClearConfirmBody: "This deletes {n} delivered notes from {name}'s mailbox. It cannot be undone.",
+  mailboxClearSubmit: "Delete them",
+  mailboxCleared: "Cleared {n} delivered notes from {name}.",
+  mailboxBack: "Somebody else",
+  mailboxFromAnon: "anon",
+  mailboxFromTo: "from {sender} to {recipient}",
   // --- heartbeat in the review channel after every deploy ---
   botUp: "xmas notes is up ({build}). Queue: {pending} waiting, {approved} approved, {sent} sent.",
   // --- admin roles modal ---
@@ -311,7 +322,7 @@ export default {
   auditAdminRemove: "took admin from",
   auditBan: "banned",
   auditUnban: "unbanned",
-  auditMailboxClear: 'cleared delivered notes for',
+  auditMailboxClear: "cleared delivered notes for",
   // --- admin numbers modal ---
   numbersModalTitle: "Numbers",
   numPending: "Pending",

@@ -164,6 +164,15 @@ async function adminPage(env: Env): Promise<Block[]> {
       }),
       button({ action_id: 'admin_demo', text: M.adminDemo })
     ),
+    divider(),
+    context(M.eraseWarn),
+    actions(
+      button({
+        action_id: 'admin_erase_all',
+        text: M.adminEraseAll,
+        style: 'danger',
+      })
+    ),
   ]
 }
 

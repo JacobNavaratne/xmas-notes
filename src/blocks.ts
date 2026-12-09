@@ -180,16 +180,14 @@ export function checkboxes(opts: {
 
 // Pick a date and time in a calendar instead of pasting an ISO string.
 // Takes milliseconds (what Date.parse gives) and sends Slack's seconds.
+// NOTE: the element type is 'datetimepicker' with no underscore, and it has
+// no placeholder field (sending either makes views.open fail outright).
 export function datetimePicker(opts: {
   action_id: string
   initial?: number // ms since epoch
-  placeholder?: string
 }): Block {
-  const el: Block = { type: 'datetime_picker', action_id: opts.action_id }
+  const el: Block = { type: 'datetimepicker', action_id: opts.action_id }
   if (opts.initial !== undefined) el.initial_date_time = Math.floor(opts.initial / 1000)
-  if (opts.placeholder) {
-    el.placeholder = { type: 'plain_text', text: opts.placeholder, emoji: true }
-  }
   return el
 }
 

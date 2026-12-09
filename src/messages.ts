@@ -280,6 +280,20 @@ const DRAFTS = {
   demoHeadsUp:
     'heyo! {n} christmas note is arriving in about a minute. Merry demo christmas :)',
 
+  // --- erase everything (three ticks) ---
+  adminEraseAll: 'Erase ALL notes',
+  eraseModalTitle: 'Erase all notes?',
+  eraseWarn:
+    ':rotating_light: This deletes EVERY note in the app: waiting, approved and delivered, for everyone. There is no undo and no backup.',
+  eraseTicksLabel: 'Tick all three to continue',
+  eraseTick1: 'I understand every note will be deleted',
+  eraseTick2: 'I understand this cannot be undone',
+  eraseTick3: 'I am sure',
+  eraseSubmit: 'ERASE EVERYTHING',
+  eraseErrChecks: 'All three boxes have to be ticked.',
+  eraseDone: 'Erased {n} notes. The app is empty.',
+  auditEraseAll: 'erased all notes',
+
   // --- admin: mailboxes ---
   adminMailboxes: 'Mailboxes',
   mailboxModalTitle: 'Mailboxes',

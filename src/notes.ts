@@ -285,6 +285,15 @@ export async function clearSentForRecipient(
   return res.meta?.changes ?? 0
 }
 
+// The nuclear option: every note, plus the schedule rows that point at them.
+// People, settings and the audit log survive so the app stays usable.
+export async function eraseAllNotes(db: D1Database): Promise<number> {
+  await db.prepare('DELETE FROM announcements').run()
+  await db.prepare('DELETE FROM heads_up').run()
+  const res = await db.prepare('DELETE FROM notes').run()
+  return res.meta?.changes ?? 0
+}
+
 export async function listDueNotes(db: D1Database, nowIsoStr: string, limit = 50): Promise<Note[]> {
   const rows = await db
     .prepare(

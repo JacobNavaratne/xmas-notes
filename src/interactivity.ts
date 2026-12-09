@@ -6,6 +6,7 @@ import {
   adminAuditModal,
   adminBansModal,
   adminDemoModal,
+  adminEraseModal,
   adminLimitsModal,
   adminMailboxPickModal,
   adminNumbersModal,
@@ -14,6 +15,7 @@ import {
   adminScheduleModal,
   mailboxClearConfirm,
   submitAdminMailbox,
+  submitEraseAll,
   submitMailboxClear,
   runDemoAdvance,
   runDemoRemove,
@@ -117,6 +119,8 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
       return openView(env, actor, await adminLimitsModal(env), trigger)
     case 'admin_mailbox':
       return openView(env, actor, adminMailboxPickModal(), trigger)
+    case 'admin_erase_all':
+      return openView(env, actor, adminEraseModal(), trigger)
     case 'admin_mailbox_back':
       return updateView(env, payload.view?.id, adminMailboxPickModal())
     case 'admin_mailbox_clear':
@@ -178,6 +182,8 @@ async function dispatchView(
       return submitAdminSettings(env, payload, ctx)
     case 'admin_mailbox':
       return submitAdminMailbox(env, payload)
+    case 'admin_erase_all':
+      return submitEraseAll(env, payload, ctx)
     case 'mailbox_clear_confirm':
       return submitMailboxClear(env, payload, ctx)
     case 'admin_roles':

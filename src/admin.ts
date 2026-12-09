@@ -35,6 +35,7 @@ import { M, fmt } from './messages'
 import {
   clearSentForRecipient,
   countSentForRecipient,
+  eraseAllNotes,
   getNote,
   listRecipientNotes,
   listSenderActiveNotes,
@@ -108,7 +109,6 @@ function settingsField(field: SettingsField, current: Record<string, string>): B
     element = datetimePicker({
       action_id: field.action,
       initial: Number.isNaN(parsed) ? undefined : parsed,
-      placeholder: '2026-12-23T12:00:00Z',
     })
   } else if (field.kind === 'cap') {
     element = numberInput({
@@ -495,6 +495,63 @@ export async function runUnban(
   if (viewId) await updateView(env, viewId, await adminBansModal(env))
 }
 
+// --- erase everything ---
+//
+// Three ticks, all required, because a modal cannot show a typed "DELETE"
+// confirmation twice without becoming a dare. The button itself is danger
+// styled and sits alone at the bottom of the admin page.
+
+export function adminEraseModal(): Record<string, unknown> {
+  return modal({
+    callback_id: 'admin_erase_all',
+    title: M.eraseModalTitle,
+    submit: M.eraseSubmit,
+    close: M.cancel,
+    blocks: [
+      section(M.eraseWarn),
+      input({
+        block_id: 'block_erase',
+        label: M.eraseTicksLabel,
+        optional: true,
+        element: checkboxes({
+          action_id: 'ticks',
+          options: [
+            { text: M.eraseTick1, value: '1' },
+            { text: M.eraseTick2, value: '2' },
+            { text: M.eraseTick3, value: '3' },
+          ],
+        }),
+      }),
+    ],
+  })
+}
+
+export async function submitEraseAll(
+  env: Env,
+  payload: any,
+  ctx: ExecutionContext
+): Promise<{ response_action: 'errors'; errors: Record<string, string> } | Record<string, never>> {
+  const actorId: string = payload.user.id
+  if (!(await guardAdmin(env, actorId))) return {}
+
+  const ticks: { value: string }[] = payload.view.state.values?.block_erase?.ticks?.selected_options ?? []
+  if (ticks.length < 3) {
+    return { response_action: 'errors', errors: { block_erase: M.eraseErrChecks } }
+  }
+
+  const removed = await eraseAllNotes(env.DB)
+  await writeAudit(env.DB, actorId, 'notes.erase_all', '', String(removed))
+  ctx.waitUntil(
+    (async () => {
+      await refreshDigest(env)
+      const dm = await openDm(env, actorId)
+      await postMessage(env, { channel: dm, text: fmt(M.eraseDone, { n: removed }) })
+      await republishHome(env, actorId, 'admin')
+    })().catch((err) => console.error('erase all failed', String(err)))
+  )
+  return {}
+}
+
 // --- mailboxes ---
 //
 // An admin can look into one person's postbox and, if needed, clear the notes
@@ -641,6 +698,7 @@ const AUDIT_ACTIONS: Record<string, string> = {
   'admin.remove': M.auditAdminRemove,
   ban: M.auditBan,
   unban: M.auditUnban,
+  'notes.erase_all': M.auditEraseAll,
   'mailbox.clear': M.auditMailboxClear,
 }
 
