@@ -68,7 +68,10 @@ export async function writeModal(env: Env): Promise<Record<string, unknown>> {
         label: M.anonLabel,
         hint: M.anonHint,
         element: {
-          type: 'checkbox',
+          // Slack's element type is 'checkboxes' (plural): a singular
+          // 'checkbox' makes views.open fail with invalid_arguments and the
+          // modal never appears.
+          type: 'checkboxes',
           action_id: 'anon',
           options: [
             { text: { type: 'plain_text', text: M.anonLabel, emoji: true }, value: ANON_OPTION },
