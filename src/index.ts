@@ -1,0 +1,70 @@
+// xmas notes: GET / health text, POST /slack/events, POST /slack/interactivity,
+// plus scheduled. Every request is verified before any JSON parsing, and all
+// Slack work goes through ctx.waitUntil so we acknowledge in under 3 seconds.
+
+import type { Env } from './config'
+import { runCron } from './cron'
+import { handleEvent } from './events'
+import { handleInteractivity } from './interactivity'
+import { M } from './messages'
+import { verifySlackSignature } from './verify'
+
+const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' }
+
+async function verifyRequest(request: Request, env: Env, raw: string): Promise<boolean> {
+  return verifySlackSignature(
+    env.SLACK_SIGNING_SECRET,
+    request.headers.get('x-slack-signature'),
+    request.headers.get('x-slack-request-timestamp'),
+    raw
+  )
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url)
+
+    if (request.method === 'GET' && url.pathname === '/') {
+      return new Response(M.health, {
+        headers: { 'content-type': 'text/plain; charset=utf-8' },
+      })
+    }
+
+    if (
+      request.method === 'POST' &&
+      (url.pathname === '/slack/events' || url.pathname === '/slack/interactivity')
+    ) {
+      const raw = await request.text()
+      if (!(await verifyRequest(request, env, raw))) {
+        return new Response('invalid signature', { status: 401 })
+      }
+      let payload: any
+      try {
+        payload = JSON.parse(raw)
+      } catch {
+        return new Response('bad json', { status: 400 })
+      }
+
+      if (url.pathname === '/slack/events') {
+        if (payload.type === 'url_verification') {
+          return new Response(JSON.stringify({ challenge: payload.challenge }), {
+            headers: JSON_HEADERS,
+          })
+        }
+        ctx.waitUntil(
+          handleEvent(env, payload).catch((err) => console.error('event failed', String(err)))
+        )
+        return new Response('ok')
+      }
+
+      const result = await handleInteractivity(env, payload, ctx)
+      return new Response(JSON.stringify(result), { headers: JSON_HEADERS })
+    }
+
+    return new Response('not found', { status: 404 })
+  },
+
+  async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runCron(env).catch((err) => console.error('cron failed', String(err))))
+  },
+}
