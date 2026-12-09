@@ -1,0 +1,113 @@
+name: checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches-ignore: [main]
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    name: typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: latest }
+      - run: npm ci
+      - run: npm run typecheck
+
+  tests-delivery:
+    name: tests / delivery and cards
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: latest }
+      - run: npm ci
+      - run: bun test test/delivery.test.ts test/render.test.ts test/cards.test.ts test/richtext.test.ts
+
+  tests-core:
+    name: tests / queue and schedule
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: latest }
+      - run: npm ci
+      - run: bun test test/settings.test.ts test/time.test.ts test/body.test.ts test/verify.test.ts
+
+  tests-content:
+    name: tests / copy and escaping
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: latest }
+      - run: npm ci
+      - run: bun test test/messages.test.ts test/emoji.test.ts test/escape.test.ts
+
+  build:
+    name: build / bundle the worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: latest }
+      - run: npm ci
+      - name: Bundle with wrangler
+        run: npx wrangler deploy --dry-run --outdir=dist
+      - name: The bundle must export both handlers
+        run: |
+          test -s dist/index.js
+          grep -q "scheduled" dist/index.js
+          grep -q "fetch" dist/index.js
+
+  copy:
+    name: copy / wording and titles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/check-copy.mjs
+
+  config:
+    name: config / wrangler and manifest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/check-config.mjs
+
+  entrypoint:
+    name: entrypoint / routes and handlers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/check-entrypoint.mjs
+
+  migrations:
+    name: migrations / safe and ordered
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/check-migrations.mjs
+
+  secrets:
+    name: secrets / nothing committed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/check-secrets.mjs
