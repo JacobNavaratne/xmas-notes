@@ -55,6 +55,8 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
   if (!action) return
   const actor: string = payload.user.id
   const actionId: string = action.action_id
+  // Slack only opens a modal when the click's trigger travels with it.
+  const trigger: string = payload.trigger_id ?? payload.interactivity_pointer ?? ''
 
   if (actionId.startsWith('admin_')) {
     const { person } = await ensurePerson(env.DB, actor)
@@ -63,31 +65,31 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
 
   switch (actionId) {
     case 'write_note':
-      return openWriteModal(env, actor)
+      return openWriteModal(env, actor, trigger)
     case 'withdraw':
-      return openWithdrawModal(env, actor, Number(action.value))
+      return openWithdrawModal(env, actor, Number(action.value), trigger)
     case 'opt_out':
-      return openView(env, actor, optOutWarnModal())
+      return openView(env, actor, optOutWarnModal(), trigger)
     case 'opt_in':
       return runOptIn(env, actor)
     case 'review_approve':
       return runApprove(env, actor, Number(action.value))
     case 'review_reject':
-      return openRejectModal(env, actor, Number(action.value))
+      return openRejectModal(env, actor, Number(action.value), trigger)
     case 'review_read':
-      return openReadModal(env, actor, Number(action.value))
+      return openReadModal(env, actor, Number(action.value), trigger)
     case 'review_retract':
-      return openRetractModal(env, actor, Number(action.value))
+      return openRetractModal(env, actor, Number(action.value), trigger)
     case 'admin_settings':
-      return openView(env, actor, await adminSettingsModal(env))
+      return openView(env, actor, await adminSettingsModal(env), trigger)
     case 'admin_roles':
-      return openView(env, actor, adminRolesModal())
+      return openView(env, actor, adminRolesModal(), trigger)
     case 'admin_bans':
-      return openView(env, actor, await adminBansModal(env))
+      return openView(env, actor, await adminBansModal(env), trigger)
     case 'admin_audit':
-      return openView(env, actor, await adminAuditModal(env))
+      return openView(env, actor, await adminAuditModal(env), trigger)
     case 'admin_numbers':
-      return openView(env, actor, await adminNumbersModal(env))
+      return openView(env, actor, await adminNumbersModal(env), trigger)
     case 'admin_unban':
       return runUnban(env, actor, action.value, payload.view?.id)
   }

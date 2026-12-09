@@ -39,12 +39,13 @@ export function withdrawModal(noteId: number, recipientName: string): Record<str
 export async function openWithdrawModal(
   env: Env,
   userId: string,
-  noteId: number
+  noteId: number,
+  triggerId?: string
 ): Promise<void> {
   const note = await getNote(env.DB, noteId)
   if (!note) return
   const recipientName = await userDisplayName(env, note.recipient_id)
-  await openView(env, userId, withdrawModal(noteId, recipientName))
+  await openView(env, userId, withdrawModal(noteId, recipientName), triggerId)
 }
 
 export async function submitWithdraw(

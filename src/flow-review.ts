@@ -103,8 +103,13 @@ export function rejectModal(noteId: number): Record<string, unknown> {
   })
 }
 
-export async function openRejectModal(env: Env, userId: string, noteId: number): Promise<void> {
-  await openView(env, userId, rejectModal(noteId))
+export async function openRejectModal(
+  env: Env,
+  userId: string,
+  noteId: number,
+  triggerId?: string
+): Promise<void> {
+  await openView(env, userId, rejectModal(noteId), triggerId)
 }
 
 export async function submitReject(
@@ -175,10 +180,15 @@ export function readModal(note: Note): Record<string, unknown> {
   })
 }
 
-export async function openReadModal(env: Env, userId: string, noteId: number): Promise<void> {
+export async function openReadModal(
+  env: Env,
+  userId: string,
+  noteId: number,
+  triggerId?: string
+): Promise<void> {
   const note = await getNote(env.DB, noteId)
   if (!note) return
-  await openView(env, userId, readModal(note))
+  await openView(env, userId, readModal(note), triggerId)
 }
 
 // --- retract ---
@@ -204,8 +214,13 @@ export function retractModal(noteId: number): Record<string, unknown> {
   })
 }
 
-export async function openRetractModal(env: Env, userId: string, noteId: number): Promise<void> {
-  await openView(env, userId, retractModal(noteId))
+export async function openRetractModal(
+  env: Env,
+  userId: string,
+  noteId: number,
+  triggerId?: string
+): Promise<void> {
+  await openView(env, userId, retractModal(noteId), triggerId)
 }
 
 export async function submitRetract(

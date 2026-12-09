@@ -78,12 +78,18 @@ export async function publishHome(
   await call('views.publish', env.SLACK_BOT_TOKEN, { user_id: userId, view: { type: 'home', blocks } })
 }
 
+// Slack refuses views.open without the trigger_id (or interactivity_pointer)
+// from the click that asked for the modal, so it is threaded from the payload
+// through every open*Modal helper into here.
 export async function openView(
   env: Env,
   userId: string,
-  view: Record<string, unknown>
+  view: Record<string, unknown>,
+  triggerId?: string
 ): Promise<void> {
-  await call('views.open', env.SLACK_BOT_TOKEN, { user_id: userId, view })
+  const body: Record<string, unknown> = { user_id: userId, view }
+  if (triggerId) body.trigger_id = triggerId
+  await call('views.open', env.SLACK_BOT_TOKEN, body)
 }
 
 export async function updateView(

@@ -73,8 +73,8 @@ export function writeModal(): Record<string, unknown> {
   })
 }
 
-export async function openWriteModal(env: Env, userId: string): Promise<void> {
-  await openView(env, userId, writeModal())
+export async function openWriteModal(env: Env, userId: string, triggerId?: string): Promise<void> {
+  await openView(env, userId, writeModal(), triggerId)
 }
 
 type Errors = Record<string, string>
