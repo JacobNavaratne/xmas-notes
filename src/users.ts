@@ -3,6 +3,7 @@
 
 import type { Env } from './config'
 import { logDebug } from './debug'
+import { escapeNames } from './escape'
 import { api } from './slack'
 
 export interface SlackUser {
@@ -42,17 +43,27 @@ export async function slackUser(env: Env, userId: string): Promise<SlackUser | n
 }
 
 export function displayName(user: SlackUser | null, fallbackId: string): string {
-  if (!user) return fallbackId
+  // A raw id must never be shown to a person: Slack renders <@U…> as the
+  // person's name, so a failed lookup degrades to a mention, not "U0ABC123".
+  if (!user) return `<@${fallbackId}>`
   const name =
     user.profile?.display_name?.trim() ||
     user.real_name?.trim() ||
     user.name?.trim() ||
-    fallbackId
+    `<@${fallbackId}>`
   return name
 }
 
 export async function userDisplayName(env: Env, userId: string): Promise<string> {
   return displayName(await slackUser(env, userId), userId)
+}
+
+// A name ready to drop into mrkdwn: escaped when it is a real name, left as
+// a live mention when the lookup failed. Escaping a mention would print
+// "&lt;@U…&gt;" instead of naming the person.
+export async function userDisplayMrkdwn(env: Env, userId: string): Promise<string> {
+  const name = displayName(await slackUser(env, userId), userId)
+  return name.startsWith('<@') ? name : escapeNames(name)
 }
 
 // Timezone from users.info (tz), fallback UTC.

@@ -23,7 +23,7 @@ import {
 } from './notes'
 import { ensurePerson, setOptedOut } from './people'
 import { openDm, postMessage, updateMessage } from './slack'
-import { userDisplayName, userTz } from './users'
+import { userDisplayMrkdwn, userTz } from './users'
 
 export function optOutWarnModal(): Record<string, unknown> {
   return modal({
@@ -56,7 +56,7 @@ export async function runOptOut(env: Env, userId: string): Promise<void> {
     // Tell the sender, in the thread for that specific note.
     if (note.sender_ts) {
       const senderDm = await openDm(env, note.sender_id)
-      const recipientName = await userDisplayName(env, note.recipient_id)
+      const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
       await postMessage(env, {
         channel: senderDm,
         text: fmt(M.optOutCancelledSender, { recipient: recipientName }),

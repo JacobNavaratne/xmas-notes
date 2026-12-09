@@ -33,7 +33,7 @@ import { ensurePerson, getPerson } from './people'
 import { republishHome, submissionsGate } from './home'
 import { allSettings, getNumberSetting, isOn } from './settings'
 import { openDm, openView, postMessage } from './slack'
-import { resolveRecipient, userDisplayName } from './users'
+import { resolveRecipient, userDisplayMrkdwn } from './users'
 
 export const BODY_MAX = 2000
 
@@ -201,7 +201,7 @@ export async function submitWrite(
     const recipient = await getPerson(env.DB, recipientId)
     if (recipient?.opted_out) {
       errors.block_recipient = fmt(M.errRecipientOptedOut, {
-        recipient: await userDisplayName(env, recipientId),
+        recipient: await userDisplayMrkdwn(env, recipientId),
       })
       recipientId = null
     }
@@ -217,7 +217,7 @@ export async function submitWrite(
     const capPair = await getNumberSetting(env.DB, 'cap_pair')
     const capSender = await getNumberSetting(env.DB, 'cap_sender')
     const capRecipient = await getNumberSetting(env.DB, 'cap_recipient')
-    const recipientName = await userDisplayName(env, recipientId)
+    const recipientName = await userDisplayMrkdwn(env, recipientId)
     const pair = await countPair(env.DB, userId, recipientId)
     if (pair >= capPair) {
       errors.block_recipient = fmt(M.errPairCap, { n: pair, recipient: recipientName, cap: capPair })
@@ -296,7 +296,7 @@ async function postDemoApproval(
 ): Promise<void> {
   await approveNote(env.DB, noteId, 'demo')
 
-  const recipientName = await userDisplayName(env, recipientId)
+  const recipientName = await userDisplayMrkdwn(env, recipientId)
   const dmChannel = await openDm(env, senderId)
   await postMessage(env, {
     channel: dmChannel,
@@ -317,7 +317,7 @@ async function postDemoApproval(
 async function postToReview(env: Env, noteId: number): Promise<void> {
   const note = await getNote(env.DB, noteId)
   if (!note) return
-  const recipientName = await userDisplayName(env, note.recipient_id)
+  const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
 
   // The "on its way" DM first: its ts is the thread anchor for every decision.
   const dmChannel = await openDm(env, note.sender_id)
@@ -329,7 +329,7 @@ async function postToReview(env: Env, noteId: number): Promise<void> {
 
   const n = await countRecipientTotal(env.DB, note.recipient_id)
   const cap = await getNumberSetting(env.DB, 'cap_recipient')
-  const info = { n, cap, recipientName: escapeNames(recipientName) }
+  const info = { n, cap, recipientName }
   const blocks = pendingCard(note, info)
   const cardTs = await postMessage(env, {
     channel: env.REVIEW_CHANNEL_ID,
@@ -348,7 +348,7 @@ export async function cardInfoFor(
 ): Promise<{ n: number; cap: number; recipientName: string }> {
   const n = await countRecipientTotal(env.DB, recipientId)
   const cap = await getNumberSetting(env.DB, 'cap_recipient')
-  const recipientName = escapeNames(await userDisplayName(env, recipientId))
+  const recipientName = await userDisplayMrkdwn(env, recipientId)
   return { n, cap, recipientName }
 }
 

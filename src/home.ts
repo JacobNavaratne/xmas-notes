@@ -13,7 +13,7 @@ import { isAdmin } from './roles'
 import { allSettings, isOn, parseAllowList } from './settings'
 import { publishHome } from './slack'
 import { fmtUtc, withdrawDeadline } from './time'
-import { userDisplayName, userTz } from './users'
+import { userDisplayMrkdwn, userTz } from './users'
 import type { Env } from './config'
 
 export type HomePage = 'notes' | 'admin'
@@ -207,14 +207,14 @@ export async function homeBlocks(
     const rows = await Promise.all(
       notes.map(async (note) => {
         const [recipientName, tz] = await Promise.all([
-          userDisplayName(env, note.recipient_id),
+          userDisplayMrkdwn(env, note.recipient_id),
           userTz(env, note.recipient_id),
         ])
         const canWithdraw = withdrawable(note)
         const late = canWithdraw && now >= withdrawDeadline(tz).getTime()
         return {
           note,
-          name: escapeNames(recipientName),
+          name: recipientName,
           body: snippet(renderBody(note.body), 80),
           status: statusLineFor(note, recipientName, late),
           canWithdraw: canWithdraw && !late,

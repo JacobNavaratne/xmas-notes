@@ -23,7 +23,7 @@ import { ensurePerson } from './people'
 import { chunkText, renderBody } from './render'
 import { canReview } from './roles'
 import { openDm, openView, postEphemeral, postMessage, updateMessage } from './slack'
-import { userDisplayName } from './users'
+import { userDisplayMrkdwn } from './users'
 import type { Env } from './config'
 
 async function guardReviewer(env: Env, actorId: string): Promise<boolean> {
@@ -60,7 +60,7 @@ export async function runApprove(env: Env, actorId: string, noteId: number): Pro
   // The sender is told, in the right thread, with no reviewer named.
   if (fresh.sender_ts) {
     const dmChannel = await openDm(env, fresh.sender_id)
-    const recipientName = await userDisplayName(env, fresh.recipient_id)
+    const recipientName = await userDisplayMrkdwn(env, fresh.recipient_id)
     await postMessage(env, {
       channel: dmChannel,
       text: fmt(M.senderApproved, { recipient: recipientName }),
@@ -159,7 +159,7 @@ async function runReject(
   // Sender DM, reason only, no note copy, in the right thread.
   if (note.sender_ts) {
     const dmChannel = await openDm(env, note.sender_id)
-    const recipientName = await userDisplayName(env, note.recipient_id)
+    const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
     const text =
       reason === M.rejectReasonOther
         ? fmt(M.senderRejectedOther, { recipient: recipientName, detail: escapeNames(detail) })

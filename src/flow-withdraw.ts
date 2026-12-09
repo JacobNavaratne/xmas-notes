@@ -16,7 +16,7 @@ import { getNote, withdrawNote } from './notes'
 import { allSettings, isOn } from './settings'
 import { openView, updateMessage } from './slack'
 import { withdrawDeadline } from './time'
-import { userDisplayName, userTz } from './users'
+import { userDisplayMrkdwn, userTz } from './users'
 
 function tooLateView(copy: string): Record<string, unknown> {
   return modal({
@@ -34,7 +34,8 @@ export function withdrawModal(noteId: number, recipientName: string): Record<str
     submit: M.withdrawSubmit,
     close: M.cancel,
     private_metadata: String(noteId),
-    blocks: [section(fmt(M.withdrawBody, { recipient: escapeNames(recipientName) }))],
+    // Already escaped or a live mention by the caller.
+    blocks: [section(fmt(M.withdrawBody, { recipient: recipientName }))],
   })
 }
 
@@ -46,7 +47,7 @@ export async function openWithdrawModal(
 ): Promise<void> {
   const note = await getNote(env.DB, noteId)
   if (!note) return
-  const recipientName = await userDisplayName(env, note.recipient_id)
+  const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
   await openView(env, userId, withdrawModal(noteId, recipientName), triggerId)
 }
 
