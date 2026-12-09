@@ -19,6 +19,7 @@ import {
   submitAdminSettings,
 } from './admin'
 import type { Env } from './config'
+import { logDebug } from './debug'
 import { optOutWarnModal, runOptIn, runOptOut } from './flow-optout'
 import { republishHome } from './home'
 import {
@@ -44,7 +45,23 @@ export async function handleInteractivity(
 ): Promise<Record<string, unknown>> {
   try {
     if (payload.type === 'block_actions') {
-      ctx.waitUntil(dispatchAction(env, payload).catch((err) => log('action failed', err)))
+      const action = payload.actions?.[0]
+      const trigger = payload.trigger_id ?? payload.interactivity_pointer ?? ''
+      // Logged after the fact so the log itself never delays the modal.
+      ctx.waitUntil(
+        dispatchAction(env, payload)
+          .then(() =>
+            logDebug(env.DB, 'click ok', `${action?.action_id ?? 'none'} trigger=${trigger ? 'yes' : 'no'}`)
+          )
+          .catch((err) => {
+            log('action failed', err)
+            return logDebug(
+              env.DB,
+              'click failed',
+              `${action?.action_id ?? 'none'} trigger=${trigger ? 'yes' : 'no'} ${String(err)}`
+            )
+          })
+      )
       return {}
     }
     if (payload.type === 'view_submission') {

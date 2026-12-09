@@ -3,6 +3,7 @@
 // because payloads can contain note bodies.
 
 import type { Env } from './config'
+import { logDebug } from './debug'
 
 export class SlackApiError extends Error {
   constructor(
@@ -89,7 +90,23 @@ export async function openView(
 ): Promise<void> {
   const body: Record<string, unknown> = { user_id: userId, view }
   if (triggerId) body.trigger_id = triggerId
-  await call('views.open', env.SLACK_BOT_TOKEN, body)
+  const title = (view.title as { text?: string } | undefined)?.text ?? String(view.callback_id ?? '')
+  const started = Date.now()
+  try {
+    await call('views.open', env.SLACK_BOT_TOKEN, body)
+    await logDebug(
+      env.DB,
+      'views.open ok',
+      `${title} trigger=${triggerId ? 'yes' : 'no'} ${Date.now() - started}ms`
+    )
+  } catch (err) {
+    await logDebug(
+      env.DB,
+      'views.open failed',
+      `${title} trigger=${triggerId ? 'yes' : 'no'} ${Date.now() - started}ms ${String(err)}`
+    )
+    throw err
+  }
 }
 
 export async function updateView(
