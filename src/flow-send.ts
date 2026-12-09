@@ -3,6 +3,7 @@
 
 import { pendingCard } from './cards'
 import type { Env } from './config'
+import { logDebug } from './debug'
 import { demoLog, inDemo } from './demo'
 import { escapeBody, escapeNames, snippet } from './escape'
 import { refreshDigest } from './digest'
@@ -102,6 +103,55 @@ export async function openWriteModal(env: Env, userId: string, triggerId?: strin
 
 type Errors = Record<string, string>
 
+// Slack has moved these values between keys across element versions (and the
+// rich text composer is newer still), so read generically: every field in the
+// entry is inspected for the shape we need rather than trusting one key name.
+// `type` is the element discriminator, never content, so it is skipped.
+// Never logs the value itself: note bodies are private, only the shape is.
+function contentValues(entry: unknown): unknown[] {
+  if (!entry || typeof entry !== 'object') return [entry]
+  return Object.entries(entry as Record<string, unknown>)
+    .filter(([key]) => key !== 'type')
+    .map(([, value]) => value)
+}
+
+// A picked user: the first string that is a Slack user id.
+function pickUserId(entry: unknown): string {
+  const values = contentValues(entry)
+  const id = values.find((v) => typeof v === 'string' && /^[UW][A-Z0-9]{8,}$/.test(v))
+  if (typeof id === 'string') return id
+  // Older clients may still send free text; pass it through for resolution.
+  const text = values.find((v) => typeof v === 'string' && v.trim().length > 0)
+  return typeof text === 'string' ? text : ''
+}
+
+// The note itself: the first value that converts to readable text.
+function pickBody(entry: unknown): string {
+  const values = contentValues(entry)
+  // rich_text objects can arrive nested under a key or as the entry itself.
+  for (const v of [entry, ...values]) {
+    if (v && typeof v === 'object') {
+      const md = richTextToMarkdown(v)
+      if (md.trim().length > 0) return md
+    }
+  }
+  const text = values.find((v) => typeof v === 'string' && v.trim().length > 0)
+  return typeof text === 'string' ? text : ''
+}
+
+// block_id -> action_id -> which keys Slack actually sent, for debug_log.
+function shapeOf(values: Record<string, any>): string {
+  const out: Record<string, Record<string, string[]>> = {}
+  for (const [blockId, actions] of Object.entries(values ?? {})) {
+    out[blockId] = {}
+    for (const [actionId, entry] of Object.entries(actions ?? {})) {
+      out[blockId][actionId] =
+        entry && typeof entry === 'object' ? Object.keys(entry) : [typeof entry]
+    }
+  }
+  return JSON.stringify(out)
+}
+
 // Validation runs synchronously so Slack gets response_action errors; every
 // Slack call on the success path runs in ctx.waitUntil.
 export async function submitWrite(
@@ -113,16 +163,11 @@ export async function submitWrite(
   const values = payload.view.state.values ?? {}
   // The recipient field is a user picker, so Slack hands back an id; the
   // free-text path stays as a fallback for anything typed by older clients.
-  const recipientInput: string =
-    values.block_recipient?.recipient?.selected_user ??
-    values.block_recipient?.recipient?.value ??
-    ''
+  const recipientInput = pickUserId(values.block_recipient?.recipient)
   // The body is a rich text composer: Slack returns a rich text object which
   // is flattened to markdown before validation, so the cap counts what is
   // actually stored.
-  const bodyRaw: string = richTextToMarkdown(
-    values.block_body?.body?.rich_text ?? values.block_body?.body?.value ?? ''
-  )
+  const bodyRaw = pickBody(values.block_body?.body)
   const anonRequested: boolean = (values.block_anon?.anon?.selected_options ?? []).length > 0
 
   const errors: Errors = {}
@@ -192,10 +237,28 @@ export async function submitWrite(
     }
   }
 
-  if (Object.keys(errors).length > 0) return { response_action: 'errors', errors }
+  if (Object.keys(errors).length > 0) {
+    ctx.waitUntil(
+      logDebug(
+        env.DB,
+        'submit write',
+        `shape=${shapeOf(values)} errs=${Object.keys(errors).join(',')} rec=${recipientInput ? 'id' : 'empty'} body=${bodyRaw.length}`
+      ).catch(() => {})
+    )
+    return { response_action: 'errors', errors }
+  }
 
   // The admin switch can turn anonymous sending off for the whole workspace.
   const anon = anonRequested && isOn(settings.allow_anonymous)
+
+  // Accepted: record what Slack sent so a later complaint can be traced.
+  ctx.waitUntil(
+    logDebug(
+      env.DB,
+      'submit write',
+      `shape=${shapeOf(values)} ok=1 rec=${recipientInput ? 'id' : 'empty'} body=${body.length}`
+    ).catch(() => {})
+  )
 
   // Success: insert pending, then DM + review card off the request.
   const noteId = await insertNote(env.DB, {
