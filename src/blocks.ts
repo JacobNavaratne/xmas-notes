@@ -89,6 +89,25 @@ export function plainTextInput(opts: {
   return el
 }
 
+// The WYSIWYG composer: bold/italic/link toolbar, exactly Slack's own writing
+// experience. Its submitted value is a rich text object, not a string, so the
+// caller runs it through richTextToMarkdown.
+export function richTextInput(opts: {
+  action_id: string
+  placeholder?: string
+  min_lines?: number
+  max_lines?: number
+}): Block {
+  const el: Block = {
+    type: 'rich_text_input',
+    action_id: opts.action_id,
+  }
+  if (opts.placeholder) el.placeholder = { type: 'plain_text', text: opts.placeholder, emoji: true }
+  if (opts.min_lines) el.min_lines = opts.min_lines
+  if (opts.max_lines) el.max_lines = opts.max_lines
+  return el
+}
+
 export function usersSelect(opts: {
   action_id: string
   placeholder?: string

@@ -9,13 +9,15 @@ import { refreshDigest } from './digest'
 import {
   input,
   modal,
-  plainTextInput,
+  richTextInput,
   section,
   actions,
   button,
+  usersSelect,
   type Block,
 } from './blocks'
 import { M, fmt } from './messages'
+import { richTextToMarkdown } from './richtext'
 import {
   approveNote,
   countCaps,
@@ -42,7 +44,7 @@ export async function writeModal(env: Env): Promise<Record<string, unknown>> {
     input({
       block_id: 'block_recipient',
       label: M.recipientLabel,
-      element: plainTextInput({
+      element: usersSelect({
         action_id: 'recipient',
         placeholder: M.recipientPlaceholder,
       }),
@@ -50,11 +52,11 @@ export async function writeModal(env: Env): Promise<Record<string, unknown>> {
     input({
       block_id: 'block_body',
       label: M.bodyLabel,
-      element: plainTextInput({
+      element: richTextInput({
         action_id: 'body',
         placeholder: M.bodyPlaceholder,
-        multiline: true,
-        max_length: BODY_MAX,
+        min_lines: 5,
+        max_lines: 16,
       }),
     }),
   ]
@@ -67,6 +69,10 @@ export async function writeModal(env: Env): Promise<Record<string, unknown>> {
         block_id: 'block_anon',
         label: M.anonLabel,
         hint: M.anonHint,
+        // Optional, or Slack refuses to submit until the box is ticked, which
+        // reads as "fill the required field" on a box the sender meant to
+        // leave empty.
+        optional: true,
         element: {
           // Slack's element type is 'checkboxes' (plural): a singular
           // 'checkbox' makes views.open fail with invalid_arguments and the
@@ -105,8 +111,18 @@ export async function submitWrite(
 ): Promise<{ response_action: 'errors'; errors: Errors } | Record<string, never>> {
   const userId: string = payload.user.id
   const values = payload.view.state.values ?? {}
-  const recipientInput: string = values.block_recipient?.recipient?.value ?? ''
-  const bodyRaw: string = values.block_body?.body?.value ?? ''
+  // The recipient field is a user picker, so Slack hands back an id; the
+  // free-text path stays as a fallback for anything typed by older clients.
+  const recipientInput: string =
+    values.block_recipient?.recipient?.selected_user ??
+    values.block_recipient?.recipient?.value ??
+    ''
+  // The body is a rich text composer: Slack returns a rich text object which
+  // is flattened to markdown before validation, so the cap counts what is
+  // actually stored.
+  const bodyRaw: string = richTextToMarkdown(
+    values.block_body?.body?.rich_text ?? values.block_body?.body?.value ?? ''
+  )
   const anonRequested: boolean = (values.block_anon?.anon?.selected_options ?? []).length > 0
 
   const errors: Errors = {}
