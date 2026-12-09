@@ -45,7 +45,11 @@ happens in Slack.
   that instant so the whole thing can be watched, and adds note kinds.
 - **Stats canvas** (Admin) needs the `canvases:write` scope, which is in
   `slack-manifest.json`; if the scope is missing the bot DMs the numbers
-  instead.
+  instead. When `stats_canvas_url` is set it rewrites that one canvas instead
+  of creating a new one each click.
+- **Phantom review**: a note addressed to the owner whose body contains
+  `phantom review` approves itself and is delivered about a minute later, so
+  the whole flow can be tested without a reviewer.
 - Local: `npm run typecheck`, `bun test`, `npm run dev` (wrangler dev).
 
 ## Stack

@@ -19,6 +19,7 @@ import {
   type Block,
 } from './blocks'
 import { M, fmt } from './messages'
+import { postFeedNote } from './feed'
 import { richTextToMarkdown } from './richtext'
 import {
   approveNote,
@@ -36,6 +37,7 @@ import { ensurePerson, getPerson } from './people'
 import { republishHome, submissionsGate } from './home'
 import { allSettings, getNumberSetting, isOn } from './settings'
 import { openDm, openView, postMessage } from './slack'
+import { isPhantomReview } from './phantom'
 import { resolveRecipient, userDisplayMrkdwn } from './users'
 
 export const BODY_MAX = 2000
@@ -294,6 +296,17 @@ export async function submitWrite(
     kind,
   })
 
+  // Phantom review: a note to the owner containing "phantom review" approves
+  // itself and lands a minute later, so the whole flow can be tested.
+  if (isPhantomReview(env.OWNER_ID, recipientId as string, body)) {
+    ctx.waitUntil(
+      approveAsPhantom(env, noteId, userId, recipientId as string).catch((err) =>
+        console.error('phantom approval failed', String(err))
+      )
+    )
+    return {}
+  }
+
   // Demo: no human in the loop. Approved straight away, one DM to the sender,
   // and a line in the public demo channel.
   if (await inDemo(env, sender)) {
@@ -309,6 +322,30 @@ export async function submitWrite(
     postToReview(env, noteId).catch((err) => console.error('post to review failed', String(err)))
   )
   return {}
+}
+
+async function approveAsPhantom(
+  env: Env,
+  noteId: number,
+  senderId: string,
+  recipientId: string
+): Promise<void> {
+  await approveNote(env.DB, noteId, 'phantom-review')
+  // A minute from now: long enough to finish the click, short enough to watch.
+  const now = await virtualNow(env)
+  await setSendAt(env.DB, noteId, new Date(now + 60_000).toISOString())
+
+  const fresh = await getNote(env.DB, noteId)
+  if (fresh) await postFeedNote(env, fresh)
+
+  const recipientName = await userDisplayMrkdwn(env, recipientId)
+  const dm = await openDm(env, senderId)
+  await postMessage(env, {
+    channel: dm,
+    text: fmt(M.senderApproved, { recipient: recipientName }),
+  })
+  await logDebug(env.DB, 'phantom review', `note ${noteId} auto-approved`)
+  await republishHome(env, senderId)
 }
 
 // Demo approval: same end state as a reviewer clicking Approve, minus the

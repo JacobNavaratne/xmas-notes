@@ -20,6 +20,7 @@ const DEFAULTS: Record<string, string> = {
   digest_ts: '',
   digest_channel: '',
   digest_pinned: '',
+  stats_canvas_url: '',
 }
 
 // Settings the admin modal treats as on/off switches rather than text.

@@ -51,6 +51,7 @@ import { recentAudit, writeAudit } from './audit'
 import { allSettings, isOn, parseAllowList, setSettings } from './settings'
 import {
   createCanvas,
+  editCanvas,
   inviteToChannel,
   kickFromChannel,
   openDm,
@@ -821,7 +822,17 @@ async function statsMarkdown(env: Env): Promise<string> {
 export async function runStatsCanvas(env: Env, actorId: string): Promise<void> {
   const md = await statsMarkdown(env)
   const dm = await openDm(env, actorId)
+  const saved: string = (await allSettings(env.DB)).stats_canvas_url ?? ''
+  // A saved URL means one shared canvas that gets rewritten, not a new one
+  // every click. The id is the last path segment.
+  const canvasId = saved.split('/').filter(Boolean).pop() ?? ''
+
   try {
+    if (canvasId) {
+      await editCanvas(env, canvasId, md)
+      await postMessage(env, { channel: dm, text: fmt(M.statsCanvasLink, { url: saved }) })
+      return
+    }
     const id = await createCanvas(env, M.statsCanvasTitle.replace('{app}', M.homeTitle), md)
     await postMessage(env, {
       channel: dm,

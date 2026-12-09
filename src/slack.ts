@@ -125,6 +125,14 @@ export async function pushView(
   await call('views.push', env.SLACK_BOT_TOKEN, { user_id: userId, view })
 }
 
+// Replace a canvas's whole document. Needs canvases:write.
+export async function editCanvas(env: Env, canvasId: string, markdown: string): Promise<void> {
+  await call('canvases.edit', env.SLACK_BOT_TOKEN, {
+    canvas_id: canvasId,
+    changes: [{ operation: 'replace', document_content: { type: 'markdown', markdown } }],
+  })
+}
+
 // A Slack Canvas, used for the admin stats board. Needs canvases:write.
 export async function createCanvas(
   env: Env,
