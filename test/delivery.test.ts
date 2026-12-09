@@ -96,3 +96,15 @@ describe('buildDeliveryMessages', () => {
     expect(JSON.stringify(message!.blocks)).not.toContain('<!channel>')
   })
 })
+
+describe('delivery quoting', () => {
+  test('every line of a long note keeps its quote marker', () => {
+    const body = Array.from({ length: 40 }, (_, i) => `line ${i} ${'x'.repeat(100)}`).join('\n')
+    const blocks = buildDeliveryMessages([note({ body })])[0]!.blocks
+    const texts = blocks
+      .filter((b) => b.type === 'section')
+      .map((b) => String(b.text.text))
+    const bodyLines = texts.slice(1).join('\n').split('\n')
+    for (const line of bodyLines) expect(line.startsWith('> ')).toBe(true)
+  })
+})

@@ -9,6 +9,7 @@ import { dropFeedNote } from './feed'
 import type { Env } from './config'
 import { escapeNames } from './escape'
 import { refreshDigest } from './digest'
+import { virtualNow } from './demo'
 import { cardInfoFor } from './flow-send'
 import { republishHome } from './home'
 import { M, fmt } from './messages'
@@ -46,7 +47,8 @@ export async function openWithdrawModal(
   triggerId?: string
 ): Promise<void> {
   const note = await getNote(env.DB, noteId)
-  if (!note) return
+  // Only the sender can open their own withdrawal, even if an id is guessed.
+  if (!note || note.sender_id !== userId) return
   const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
   await openView(env, userId, withdrawModal(noteId, recipientName), triggerId)
 }
@@ -58,6 +60,8 @@ export async function submitWithdraw(
 ): Promise<Record<string, unknown>> {
   const noteId = Number(payload.view.private_metadata)
   const note = await getNote(env.DB, noteId)
+  // Someone else's note is not a note they can withdraw.
+  if (note && note.sender_id !== payload.user.id) return {}
   if (!note || (note.status !== 'pending' && note.status !== 'approved')) {
     return { response_action: 'update', view: tooLateView(M.errWithdrawState) }
   }
@@ -67,7 +71,7 @@ export async function submitWithdraw(
     return { response_action: 'update', view: tooLateView(M.errWithdrawDisabled) }
   }
   const tz = await userTz(env, note.recipient_id)
-  if (Date.now() >= withdrawDeadline(tz).getTime()) {
+  if ((await virtualNow(env)) >= withdrawDeadline(tz).getTime()) {
     return { response_action: 'update', view: tooLateView(M.errWithdrawTooLate) }
   }
   const wasPending = note.status === 'pending'

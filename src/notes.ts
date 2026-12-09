@@ -158,7 +158,7 @@ export async function restoreNoteAfterOptIn(
 export async function retractToPending(db: D1Database, id: number): Promise<boolean> {
   const result = await db
     .prepare(
-      "UPDATE notes SET status = 'pending', reject_reason = NULL, reject_detail = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?1 AND status = 'approved'"
+      "UPDATE notes SET status = 'pending', reject_reason = NULL, reject_detail = NULL, reviewed_by = NULL, reviewed_at = NULL, send_at = NULL WHERE id = ?1 AND status = 'approved'"
     )
     .bind(id)
     .run()
@@ -169,7 +169,9 @@ export async function retractToPending(db: D1Database, id: number): Promise<bool
 export async function markSentMany(db: D1Database, ids: number[]): Promise<void> {
   if (ids.length === 0) return
   const at = nowIso()
-  const statement = db.prepare("UPDATE notes SET status = 'sent', sent_at = ?2 WHERE id = ?1")
+  const statement = db.prepare(
+    "UPDATE notes SET status = 'sent', sent_at = ?2 WHERE id = ?1 AND status = 'approved'"
+  )
   await db.batch(ids.map((id) => statement.bind(id, at)))
 }
 

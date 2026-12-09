@@ -7,6 +7,7 @@
 import { modal, section } from './blocks'
 import { approvedCard, cancelledCard, pendingCard } from './cards'
 import type { Env } from './config'
+import { virtualNow } from './demo'
 import { refreshDigest } from './digest'
 import { cardInfoFor } from './flow-send'
 import { dropFeedNote, postFeedNote } from './feed'
@@ -84,7 +85,7 @@ export async function runOptIn(env: Env, userId: string): Promise<void> {
   if (!person.opted_out) return
 
   const tz = await userTz(env, userId)
-  const late = Date.now() >= localMidnightUTC(DELIVERY_DAY, tz).getTime()
+  const late = (await virtualNow(env)) >= localMidnightUTC(DELIVERY_DAY, tz).getTime()
 
   const restoredIds: number[] = []
   let restoredPending = false

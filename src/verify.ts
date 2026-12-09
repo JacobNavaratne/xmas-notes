@@ -31,8 +31,8 @@ export async function verifySlackSignature(
   rawBody: string
 ): Promise<boolean> {
   if (!signature || !timestamp) return false
+  if (!/^\d{1,15}$/.test(timestamp)) return false
   const ts = Number.parseInt(timestamp, 10)
-  if (!Number.isFinite(ts)) return false
   if (Math.abs(Math.floor(Date.now() / 1000) - ts) > WINDOW_SECONDS) return false
 
   const enc = new TextEncoder()

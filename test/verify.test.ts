@@ -69,3 +69,13 @@ describe('timingSafeEqual', () => {
     expect(timingSafeEqual('', 'a')).toBe(false)
   })
 })
+
+describe('verifySlackSignature timestamp shape', () => {
+  test('rejects a timestamp that only starts with digits', async () => {
+    const { verifySlackSignature } = await import('../src/verify')
+    // "1796844000abc" used to parse as a valid timestamp.
+    expect(
+      await verifySlackSignature('secret', 'v0=deadbeef', '1796844000abc', '{}')
+    ).toBe(false)
+  })
+})

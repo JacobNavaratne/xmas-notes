@@ -403,18 +403,22 @@ export async function adminBansModal(env: Env): Promise<Record<string, unknown>>
     blocks.push(section(M.bannedListTitle))
     // Button labels are plain text: no escaping, no mentions.
     const names = await Promise.all(banned.map((p) => userDisplayPlain(env, p.user_id)))
-    blocks.push(
-      actions(
-        ...banned.map((p, i) =>
-          button({
-            action_id: `admin_unban:${p.user_id}`,
-            text: fmt(M.unbanButtonNamed, { name: names[i] ?? p.user_id }),
-            style: 'danger',
-            value: p.user_id,
-          })
+    // An actions block holds at most 25 elements: five per row keeps the
+    // modal valid however many people are banned.
+    for (let i = 0; i < banned.length; i += 5) {
+      blocks.push(
+        actions(
+          ...banned.slice(i, i + 5).map((p, j) =>
+            button({
+              action_id: `admin_unban:${p.user_id}`,
+              text: fmt(M.unbanButtonNamed, { name: names[i + j] ?? p.user_id }),
+              style: 'danger',
+              value: p.user_id,
+            })
+          )
         )
       )
-    )
+    }
   }
   return modal({
     callback_id: 'admin_bans',

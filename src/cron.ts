@@ -175,10 +175,13 @@ async function deliverAll(env: Env, now: Date): Promise<void> {
         // Marked as soon as it lands, in one write, before anything else can
         // fail: a note that was delivered is never delivered again.
         await markSentMany(env.DB, message.noteIds)
+        // Revealed per message too: a later failure must not leave the lines
+        // for notes that did arrive stuck on "added to the list".
+        for (const id of message.noteIds) {
+          const note = notes.find((n) => n.id === id)
+          if (note) await revealFeedNote(env, note)
+        }
       }
-
-      // The help-channel line flips from "added to the list" to "sent".
-      for (const note of notes) await revealFeedNote(env, note)
 
       if (demo.on) {
         await demoLog(env, fmt(M.demoLogRelease, { recipient: recipientId, n: notes.length }))
