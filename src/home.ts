@@ -1,17 +1,22 @@
-// The App Home tab: title, intro, write button, your notes, settings, then
-// the admin block for admins. Section order is fixed by the spec.
+// The App Home tab has two pages: notes (everyone) and admin (admins only).
+// Tabs are buttons at the top; a user who is not an admin is never shown a
+// tab bar at all, so they only ever see the notes page.
 
 import { actions, button, context, divider, header, section, type Block } from './blocks'
+import { demoState, inDemo, virtualNow } from './demo'
 import { escapeNames, snippet } from './escape'
 import { M, fmt } from './messages'
-import { listSenderNotes, type Note } from './notes'
+import { listSenderNotes, statusCounts, type Note } from './notes'
 import { ensurePerson } from './people'
 import { renderBody } from './render'
 import { isAdmin } from './roles'
+import { allSettings, isOn, parseAllowList } from './settings'
 import { publishHome } from './slack'
-import { withdrawDeadline } from './time'
+import { fmtUtc, withdrawDeadline } from './time'
 import { userDisplayName, userTz } from './users'
 import type { Env } from './config'
+
+export type HomePage = 'notes' | 'admin'
 
 async function withdrawState(
   env: Env,
@@ -51,20 +56,156 @@ async function statusLine(env: Env, note: Note, recipientName: string, now: numb
   }
 }
 
-export async function homeBlocks(env: Env, userId: string): Promise<Block[]> {
+// Whether the Write button is available, and if not, the one line explaining
+// why. Start time, pause, close time and the sender allow-list all live here.
+export async function submissionsGate(
+  env: Env,
+  userId: string
+): Promise<{ open: boolean; reason: string }> {
+  const s = await allSettings(env.DB)
+  const now = await virtualNow(env)
+
+  if (isOn(s.submissions_paused)) return { open: false, reason: M.homePaused }
+
+  const openAt = Date.parse(s.submissions_open ?? '')
+  if (!Number.isNaN(openAt) && now < openAt) {
+    return { open: false, reason: fmt(M.homeNotOpen, { when: fmtUtc(openAt) }) }
+  }
+
+  const closeAt = Date.parse(s.submissions_close ?? '')
+  if (!Number.isNaN(closeAt) && now >= closeAt) {
+    return { open: false, reason: M.statusClosed }
+  }
+
+  const allow = parseAllowList(s.sender_allowlist)
+  if (allow.length > 0 && !allow.includes(userId)) {
+    return { open: false, reason: M.errAllowList }
+  }
+  return { open: true, reason: '' }
+}
+
+function tabBar(current: HomePage): Block {
+  return actions(
+    button({
+      action_id: 'home_tab_notes',
+      text: M.homeTabNotes,
+      style: current === 'notes' ? 'primary' : undefined,
+    }),
+    button({
+      action_id: 'home_tab_admin',
+      text: M.homeTabAdmin,
+      style: current === 'admin' ? 'primary' : undefined,
+    })
+  )
+}
+
+// One glance: is the event open, what is in the queue, is demo running.
+async function adminStatus(env: Env): Promise<string> {
+  const s = await allSettings(env.DB)
+  const now = await virtualNow(env)
+  const counts = await statusCounts(env.DB)
+  const lines: string[] = []
+
+  const openAt = Date.parse(s.submissions_open ?? '')
+  const closeAt = Date.parse(s.submissions_close ?? '')
+  if (isOn(s.submissions_paused)) lines.push(M.statusPaused)
+  else if (!Number.isNaN(openAt) && now < openAt) {
+    lines.push(fmt(M.homeNotOpen, { when: fmtUtc(openAt) }))
+  } else if (!Number.isNaN(closeAt) && now >= closeAt) lines.push(M.statusClosed)
+  else lines.push(fmt(M.statusOpen, { when: fmtUtc(Number.isNaN(closeAt) ? now : closeAt) }))
+
+  lines.push(
+    fmt(M.statusQueue, {
+      pending: counts.pending ?? 0,
+      approved: counts.approved ?? 0,
+      sent: counts.sent ?? 0,
+    })
+  )
+
+  const demo = await demoState(env)
+  lines.push(
+    demo.on && demo.clock !== null
+      ? fmt(M.statusDemoOn, { when: fmtUtc(demo.clock) })
+      : M.statusDemoOff
+  )
+  return lines.join('\n')
+}
+
+// The admin page: status first, then the five tools grouped by what they do.
+async function adminPage(env: Env): Promise<Block[]> {
+  const demo = await demoState(env)
+  const demoLine = demo.on
+    ? fmt(M.statusDemoOn, { when: fmtUtc(demo.clock ?? Date.now()) })
+    : M.statusDemoOff
+
+  return [
+    section(M.homeAdminIntro),
+    section(await adminStatus(env)),
+    divider(),
+    header(M.adminGroupEvent),
+    actions(
+      button({ action_id: 'admin_settings', text: M.adminSettings, style: 'primary' }),
+      button({ action_id: 'admin_numbers', text: M.adminNumbers })
+    ),
+    divider(),
+    header(M.adminGroupPeople),
+    actions(
+      button({ action_id: 'admin_roles', text: M.adminRoles }),
+      button({ action_id: 'admin_bans', text: M.adminBans })
+    ),
+    divider(),
+    header(M.adminGroupHistory),
+    actions(button({ action_id: 'admin_audit', text: M.adminAudit })),
+    divider(),
+    header(M.adminGroupDemo),
+    section(demoLine),
+    actions(button({ action_id: 'admin_demo', text: M.adminDemo, style: 'primary' })),
+  ]
+}
+
+export async function homeBlocks(
+  env: Env,
+  userId: string,
+  page?: HomePage
+): Promise<Block[]> {
   const { person } = await ensurePerson(env.DB, userId)
   const admin = isAdmin(env, person)
+  const wanted: HomePage = page ?? ((person.home_tab as HomePage) || 'notes')
+  const current: HomePage = admin && wanted === 'admin' ? 'admin' : 'notes'
+  const now = await virtualNow(env)
+
+  const blocks: Block[] = [header(M.homeTitle)]
+  if (admin) blocks.push(tabBar(current))
+
+  if (current === 'admin') {
+    blocks.push(...(await adminPage(env)))
+    return blocks
+  }
+
+  // Notes page: intro, the write button (or why it is not there), then the
+  // list. Opt out and the help line deliberately live in the DMs now.
+  blocks.push(section(M.homeIntro))
+
+  const demo = await demoState(env)
+  if (demo.on && (await inDemo(env, person))) {
+    blocks.push(context(fmt(M.homeDemoBanner, { when: fmtUtc(demo.clock ?? now) })))
+  }
+
+  if (person.banned) {
+    blocks.push(section(fmt(M.bannedNotice, { reason: escapeNames(person.banned_reason ?? '') })))
+  } else {
+    const gate = await submissionsGate(env, userId)
+    if (gate.open) {
+      blocks.push(actions(button({ action_id: 'write_note', text: M.writeButton, style: 'primary' })))
+    } else {
+      blocks.push(context(gate.reason))
+    }
+  }
+
+  blocks.push(divider(), header(M.homeYourNotes))
+
+  const allowWithdraw = isOn((await allSettings(env.DB)).allow_withdraw)
   const notes = await listSenderNotes(env.DB, userId, 10)
-  const now = Date.now()
-
-  const blocks: Block[] = [
-    header(M.homeTitle),
-    section(M.homeIntro),
-    actions(button({ action_id: 'write_note', text: M.writeButton, style: 'primary' })),
-    divider(),
-    header(M.homeYourNotes),
-  ]
-
   if (notes.length === 0) {
     blocks.push(section(M.homeNoNotes))
   } else {
@@ -74,7 +215,7 @@ export async function homeBlocks(env: Env, userId: string): Promise<Block[]> {
       const status = await statusLine(env, note, recipientName, now)
       blocks.push(section(`*${recipientName}*\n${body}\n_${status}_`))
       const { allowed } = await withdrawState(env, note, now)
-      if (allowed) {
+      if (allowed && allowWithdraw) {
         blocks.push(
           actions(
             button({
@@ -89,41 +230,9 @@ export async function homeBlocks(env: Env, userId: string): Promise<Block[]> {
     }
   }
 
-  blocks.push(divider(), header(M.homeSettings))
-  blocks.push(
-    actions(
-      person.opted_out
-        ? button({ action_id: 'opt_in', text: M.btnOptIn, style: 'primary' })
-        : button({ action_id: 'opt_out', text: M.btnOptOut, style: 'danger' })
-    )
-  )
-  if (person.banned) {
-    blocks.push(
-      section(fmt(M.bannedNotice, { reason: escapeNames(person.banned_reason ?? '') }))
-    )
-  }
-
-  if (admin) {
-    blocks.push(
-      divider(),
-      header(M.homeAdmin),
-      actions(
-        button({ action_id: 'admin_settings', text: M.adminSettings }),
-        button({ action_id: 'admin_roles', text: M.adminRoles }),
-        button({ action_id: 'admin_bans', text: M.adminBans }),
-        button({ action_id: 'admin_audit', text: M.adminAudit }),
-        button({ action_id: 'admin_numbers', text: M.adminNumbers })
-      )
-    )
-  }
-
-  blocks.push(
-    divider(),
-    section(fmt(M.homeHelp, { help_channel: env.HELP_CHANNEL_ID }))
-  )
   return blocks
 }
 
-export async function republishHome(env: Env, userId: string): Promise<void> {
-  await publishHome(env, userId, await homeBlocks(env, userId))
+export async function republishHome(env: Env, userId: string, page?: HomePage): Promise<void> {
+  await publishHome(env, userId, await homeBlocks(env, userId, page))
 }

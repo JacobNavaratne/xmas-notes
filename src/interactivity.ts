@@ -5,16 +5,22 @@
 import {
   adminAuditModal,
   adminBansModal,
+  adminDemoModal,
   adminNumbersModal,
   adminRolesModal,
   adminSettingsModal,
+  runDemoAdvance,
+  runDemoRemove,
+  runDemoToggle,
   runUnban,
   submitAdminBans,
+  submitAdminDemo,
   submitAdminRoles,
   submitAdminSettings,
 } from './admin'
 import type { Env } from './config'
 import { optOutWarnModal, runOptIn, runOptOut } from './flow-optout'
+import { republishHome } from './home'
 import {
   openReadModal,
   openRejectModal,
@@ -25,7 +31,7 @@ import {
 } from './flow-review'
 import { openWriteModal, submitWrite } from './flow-send'
 import { openWithdrawModal, submitWithdraw } from './flow-withdraw'
-import { ensurePerson } from './people'
+import { ensurePerson, setHomeTab } from './people'
 import { isAdmin } from './roles'
 import { openView } from './slack'
 
@@ -90,6 +96,27 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
       return openView(env, actor, await adminAuditModal(env), trigger)
     case 'admin_numbers':
       return openView(env, actor, await adminNumbersModal(env), trigger)
+    case 'admin_demo':
+      return openView(env, actor, await adminDemoModal(env), trigger)
+    case 'admin_demo_on':
+      return runDemoToggle(env, actor, true, payload.view?.id)
+    case 'admin_demo_off':
+      return runDemoToggle(env, actor, false, payload.view?.id)
+    case 'admin_demo_advance':
+      return runDemoAdvance(env, actor, Number(action.value) || 1, payload.view?.id)
+    case 'admin_demo_remove':
+      return runDemoRemove(env, actor, action.value, payload.view?.id)
+    case 'home_tab_notes':
+    case 'home_tab_admin': {
+      const wanted = actionId === 'home_tab_admin' ? 'admin' : 'notes'
+      if (wanted === 'admin') {
+        const { person } = await ensurePerson(env.DB, actor)
+        if (!isAdmin(env, person)) return
+      }
+      await setHomeTab(env.DB, actor, wanted)
+      await republishHome(env, actor, wanted)
+      return
+    }
     case 'admin_unban':
       return runUnban(env, actor, action.value, payload.view?.id)
   }
@@ -118,6 +145,8 @@ async function dispatchView(
       return submitAdminRoles(env, payload, ctx)
     case 'admin_bans':
       return submitAdminBans(env, payload, ctx)
+    case 'admin_demo':
+      return submitAdminDemo(env, payload, ctx)
     default:
       return {}
   }

@@ -12,6 +12,7 @@ import { cardInfoFor } from './flow-send'
 import { republishHome } from './home'
 import { M, fmt } from './messages'
 import { getNote, withdrawNote } from './notes'
+import { allSettings, isOn } from './settings'
 import { openView, updateMessage } from './slack'
 import { withdrawDeadline } from './time'
 import { userDisplayName, userTz } from './users'
@@ -57,6 +58,11 @@ export async function submitWithdraw(
   const note = await getNote(env.DB, noteId)
   if (!note || (note.status !== 'pending' && note.status !== 'approved')) {
     return { response_action: 'update', view: tooLateView(M.errWithdrawState) }
+  }
+  // The admin switch: withdrawals off means off, whatever the clock says.
+  const settings = await allSettings(env.DB)
+  if (!isOn(settings.allow_withdraw)) {
+    return { response_action: 'update', view: tooLateView(M.errWithdrawDisabled) }
   }
   const tz = await userTz(env, note.recipient_id)
   if (Date.now() >= withdrawDeadline(tz).getTime()) {

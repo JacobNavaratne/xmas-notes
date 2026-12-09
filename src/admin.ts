@@ -1,19 +1,39 @@
 // Admin modals: settings, roles, bans, audit, numbers. Admins only, owner
 // cannot be demoted, one audit row per action.
 
-import { actions, button, input, modal, plainTextInput, section, usersSelect, type Block } from './blocks'
+import {
+  actions,
+  button,
+  context,
+  header,
+  input,
+  modal,
+  plainTextInput,
+  radio,
+  section,
+  usersMultiSelect,
+  usersSelect,
+  type Block,
+} from './blocks'
 import { rejectedCard } from './cards'
 import type { Env } from './config'
+import {
+  demoState,
+  inviteToDemo,
+  moveDemoClock,
+  removeFromDemo,
+  setDemoMode,
+} from './demo'
 import { escapeNames } from './escape'
 import { refreshDigest } from './digest'
 import { cardInfoFor } from './flow-send'
 import { republishHome } from './home'
 import { M, fmt } from './messages'
 import { getNote, listSenderActiveNotes, rejectNote } from './notes'
-import { clearBan, countOptedOut, ensurePerson, listBanned, setBanned, setIsAdmin } from './people'
+import { clearBan, countOptedOut, ensurePerson, listBanned, listDemoMembers, setBanned, setIsAdmin } from './people'
 import { isOwner, isAdmin } from './roles'
 import { recentAudit, writeAudit } from './audit'
-import { allSettings, setSettings } from './settings'
+import { allSettings, isOn, parseAllowList, setSettings } from './settings'
 import {
   inviteToChannel,
   kickFromChannel,
@@ -23,6 +43,7 @@ import {
   updateView,
 } from './slack'
 import { userDisplayName } from './users'
+import { fmtUtc } from './time'
 
 async function guardAdmin(env: Env, actorId: string): Promise<boolean> {
   const { person } = await ensurePerson(env.DB, actorId)
@@ -30,36 +51,94 @@ async function guardAdmin(env: Env, actorId: string): Promise<boolean> {
 }
 
 // --- settings ---
+//
+// One modal, four labelled groups: schedule, what people can do, limits and
+// demo. Switches are radio buttons and the allow-list is a user picker, so
+// the whole thing can be used without typing a single timestamp by hand
+// (except the times, which are pasted in UTC).
 
 interface SettingsField {
   block: string
   action: string
   key: string
   label: keyof typeof M
-  kind: 'time' | 'cap'
+  kind: 'time' | 'cap' | 'toggle' | 'users'
+  hint?: keyof typeof M
+  optional?: boolean
 }
 
 const SETTINGS_FIELDS: SettingsField[] = [
+  { block: 'block_set_open', action: 'open', key: 'submissions_open', label: 'setSubmissionsOpen', kind: 'time' },
   { block: 'block_set_submissions', action: 'submissions', key: 'submissions_close', label: 'setSubmissionsClose', kind: 'time' },
   { block: 'block_set_review', action: 'review', key: 'review_close', label: 'setReviewClose', kind: 'time' },
   { block: 'block_set_heads', action: 'heads', key: 'heads_up_at', label: 'setHeadsUp', kind: 'time' },
+  { block: 'block_set_paused', action: 'paused', key: 'submissions_paused', label: 'setPaused', kind: 'toggle' },
+  { block: 'block_set_anon', action: 'anon', key: 'allow_anonymous', label: 'setAllowAnonymous', kind: 'toggle' },
+  { block: 'block_set_withdraw', action: 'withdraw', key: 'allow_withdraw', label: 'setAllowWithdraw', kind: 'toggle' },
+  { block: 'block_set_allowlist', action: 'allowlist', key: 'sender_allowlist', label: 'setSenderAllowlist', kind: 'users', hint: 'setAllowlistHint', optional: true },
   { block: 'block_cap_pair', action: 'cap_pair', key: 'cap_pair', label: 'setCapPair', kind: 'cap' },
   { block: 'block_cap_sender', action: 'cap_sender', key: 'cap_sender', label: 'setCapSender', kind: 'cap' },
   { block: 'block_cap_recipient', action: 'cap_recipient', key: 'cap_recipient', label: 'setCapRecipient', kind: 'cap' },
+  { block: 'block_demo_on', action: 'demo_on', key: 'demo_on', label: 'adminDemo', kind: 'toggle' },
+  { block: 'block_demo_now', action: 'demo_now', key: 'demo_now', label: 'demoDateLabel', kind: 'time', hint: 'demoDateHint', optional: true },
 ]
+
+function settingsField(field: SettingsField, current: Record<string, string>): Block {
+  const value = current[field.key] ?? ''
+  let element: Block
+  if (field.kind === 'toggle') {
+    element = radio({
+      action_id: field.action,
+      options: [
+        { text: M.setToggleOn, value: '1' },
+        { text: M.setToggleOff, value: '0' },
+      ],
+      initial: value === '1' ? '1' : '0',
+    })
+  } else if (field.kind === 'users') {
+    element = usersMultiSelect({
+      action_id: field.action,
+      placeholder: M.setAllowlistHint,
+      initial_users: parseAllowList(value),
+    })
+  } else {
+    element = plainTextInput({
+      action_id: field.action,
+      initial_value: value,
+      placeholder: field.kind === 'time' ? '2026-12-23T12:00:00Z' : undefined,
+    })
+  }
+  return input({
+    block_id: field.block,
+    label: M[field.label],
+    hint: field.hint ? M[field.hint] : undefined,
+    optional: field.optional,
+    element,
+  })
+}
 
 export async function adminSettingsModal(env: Env): Promise<Record<string, unknown>> {
   const s = await allSettings(env.DB)
-  const blocks = SETTINGS_FIELDS.map((f) =>
-    input({
-      block_id: f.block,
-      label: M[f.label],
-      element: plainTextInput({
-        action_id: f.action,
-        initial_value: s[f.key] ?? '',
-      }),
-    })
-  )
+  const byKey = (kind: SettingsField['kind']) => SETTINGS_FIELDS.filter((f) => f.kind === kind)
+  const times = SETTINGS_FIELDS.filter((f) => f.kind === 'time' && f.key !== 'demo_now')
+  const perms = SETTINGS_FIELDS.filter((f) => f.kind === 'toggle' && f.key !== 'demo_on')
+  const caps = byKey('cap')
+  const demoFields = SETTINGS_FIELDS.filter((f) => f.key === 'demo_on' || f.key === 'demo_now')
+
+  const blocks: Block[] = [
+    header(M.setGroupSchedule),
+    context(M.setHintTimes),
+    ...times.map((f) => settingsField(f, s)),
+    header(M.setGroupPermissions),
+    ...perms.map((f) => settingsField(f, s)),
+    SETTINGS_FIELDS.find((f) => f.kind === 'users')!,
+    header(M.setGroupLimits),
+    ...caps.map((f) => settingsField(f, s)),
+    header(M.setGroupDemo),
+    section(M.demoIntro),
+    ...demoFields.map((f) => settingsField(f, s)),
+  ]
+
   return modal({
     callback_id: 'admin_settings',
     title: M.settingsModalTitle,
@@ -80,17 +159,25 @@ export async function submitAdminSettings(
   const updates: Record<string, string> = {}
 
   for (const f of SETTINGS_FIELDS) {
-    const raw: string = (values[f.block]?.[f.action]?.value ?? '').trim()
+    const state = values[f.block]?.[f.action]
     const label = M[f.label]
-    if (f.kind === 'time') {
-      const t = Date.parse(raw)
-      if (Number.isNaN(t)) errors[f.block] = fmt(M.errBadTime, { label })
-      else updates[f.key] = new Date(t).toISOString()
+    if (f.kind === 'toggle') {
+      updates[f.key] = state?.selected_option?.value === '1' ? '1' : '0'
+    } else if (f.kind === 'users') {
+      updates[f.key] = (state?.selected_users ?? []).join(' ')
     } else {
-      const n = Number.parseInt(raw, 10)
-      if (!/^\d+$/.test(raw) || !Number.isFinite(n) || n < 1) {
-        errors[f.block] = fmt(M.errBadCap, { label })
-      } else updates[f.key] = String(n)
+      const raw: string = (state?.value ?? '').trim()
+      if (raw === '' && f.optional) continue
+      if (f.kind === 'time') {
+        const t = Date.parse(raw)
+        if (Number.isNaN(t)) errors[f.block] = fmt(M.errBadTime, { label })
+        else updates[f.key] = new Date(t).toISOString()
+      } else {
+        const n = Number.parseInt(raw, 10)
+        if (!/^\d+$/.test(raw) || !Number.isFinite(n) || n < 1) {
+          errors[f.block] = fmt(M.errBadCap, { label })
+        } else updates[f.key] = String(n)
+      }
     }
   }
   if (Object.keys(errors).length > 0) return { response_action: 'errors', errors }
@@ -112,8 +199,25 @@ async function applySettings(
   const current = await allSettings(env.DB)
   const changed = Object.keys(updates).filter((k) => current[k] !== updates[k])
   if (changed.length === 0) return
-  await setSettings(env.DB, updates)
-  await writeAudit(env.DB, actorId, 'settings', changed.join(', '))
+
+  // Demo is a switch with side effects, not a plain row: turning it off
+  // clears every invite so it stops for everyone, turning it on anchors the
+  // clock, and moving the clock re-anchors it. All three are logged to the
+  // demo channel inside demo.ts.
+  if ('demo_on' in updates && updates.demo_on !== current.demo_on) {
+    await setDemoMode(env, actorId, updates.demo_on === '1')
+    delete updates.demo_on
+  }
+  if ('demo_now' in updates && updates.demo_now !== current.demo_now) {
+    await moveDemoClock(env, actorId, updates.demo_now)
+    delete updates.demo_now
+  }
+
+  const remaining = Object.keys(updates).filter((k) => current[k] !== updates[k])
+  if (remaining.length > 0) {
+    await setSettings(env.DB, updates)
+    await writeAudit(env.DB, actorId, 'settings', remaining.join(', '))
+  }
 }
 
 // --- roles ---
@@ -400,4 +504,154 @@ export async function adminNumbersModal(env: Env): Promise<Record<string, unknow
     close: M.close,
     blocks: [section(lines.join('\n'))],
   })
+}
+
+// --- demo mode ---
+
+export async function adminDemoModal(env: Env): Promise<Record<string, unknown>> {
+  const s = await allSettings(env.DB)
+  const demo = await demoState(env)
+  const members = await listDemoMembers(env.DB)
+
+  const blocks: Block[] = [
+    section(M.demoIntro),
+    input({
+      block_id: 'block_demo_clock',
+      label: M.demoDateLabel,
+      hint: M.demoDateHint,
+      optional: true,
+      element: plainTextInput({
+        action_id: 'clock',
+        placeholder: '2026-12-25T00:00:00Z',
+        initial_value:
+          demo.clock !== null ? new Date(demo.clock).toISOString() : (s.demo_now ?? ''),
+      }),
+    }),
+    section(
+      demo.on && demo.clock !== null
+        ? fmt(M.statusDemoOn, { when: fmtUtc(demo.clock) })
+        : M.statusDemoOff
+    ),
+    input({
+      block_id: 'block_demo_invite',
+      label: M.demoInviteLabel,
+      optional: true,
+      element: usersSelect({ action_id: 'invite', placeholder: M.demoInviteLabel }),
+    }),
+  ]
+
+  if (members.length === 0) {
+    blocks.push(section(M.demoNone))
+  } else {
+    blocks.push(section(M.demoListTitle))
+    const names = await Promise.all(members.map((p) => userDisplayName(env, p.user_id)))
+    for (let i = 0; i < members.length; i += 5) {
+      const slice = members.slice(i, i + 5)
+      blocks.push(
+        actions(
+          ...slice.map((p, j) =>
+            button({
+              action_id: 'admin_demo_remove',
+              text: fmt(M.demoRemoveNamed, {
+                name: escapeNames(names[i + j] ?? p.user_id),
+              }),
+              style: 'danger',
+              value: p.user_id,
+            })
+          )
+        )
+      )
+    }
+  }
+
+  blocks.push(
+    actions(
+      button({
+        action_id: demo.on ? 'admin_demo_off' : 'admin_demo_on',
+        text: demo.on ? M.demoOff : M.demoOn,
+        style: demo.on ? 'danger' : 'primary',
+      }),
+      button({ action_id: 'admin_demo_advance', text: M.demoAdvance1, value: '1' }),
+      button({ action_id: 'admin_demo_advance', text: M.demoAdvance6, value: '6' })
+    )
+  )
+
+  return modal({
+    callback_id: 'admin_demo',
+    title: M.demoModalTitle,
+    submit: M.demoInviteSubmit,
+    close: M.cancel,
+    blocks,
+  })
+}
+
+export async function submitAdminDemo(
+  env: Env,
+  payload: any,
+  ctx: ExecutionContext
+): Promise<{ response_action: 'errors'; errors: Record<string, string> } | Record<string, never>> {
+  if (!(await guardAdmin(env, payload.user.id))) return {}
+  const values = payload.view.state.values ?? {}
+  const clockRaw: string = (values.block_demo_clock?.clock?.value ?? '').trim()
+  const invite: string | undefined = values.block_demo_invite?.invite?.selected_user
+
+  let clockIso = ''
+  if (clockRaw !== '') {
+    const t = Date.parse(clockRaw)
+    if (Number.isNaN(t)) return { response_action: 'errors', errors: { block_demo_clock: M.demoErrDate } }
+    clockIso = new Date(t).toISOString()
+  }
+
+  const actorId: string = payload.user.id
+  ctx.waitUntil(
+    applyDemoInvite(env, actorId, { clockIso, invite }).catch((err) =>
+      console.error('demo invite failed', String(err))
+    )
+  )
+  return {}
+}
+
+async function applyDemoInvite(
+  env: Env,
+  actorId: string,
+  opts: { clockIso: string; invite?: string }
+): Promise<void> {
+  if (opts.clockIso) await moveDemoClock(env, actorId, opts.clockIso)
+  if (opts.invite) await inviteToDemo(env, actorId, opts.invite)
+}
+
+// Buttons inside the demo modal: toggle the master switch, jump the clock,
+// drop an invite. Each refreshes the open modal so the buttons stay honest.
+export async function runDemoToggle(
+  env: Env,
+  actorId: string,
+  on: boolean,
+  viewId?: string
+): Promise<void> {
+  await setDemoMode(env, actorId, on)
+  if (viewId) await updateView(env, viewId, await adminDemoModal(env))
+  await republishHome(env, actorId, 'admin')
+}
+
+export async function runDemoAdvance(
+  env: Env,
+  actorId: string,
+  hours: number,
+  viewId?: string
+): Promise<void> {
+  const demo = await demoState(env)
+  if (!demo.on) return
+  const base = demo.clock ?? Date.now()
+  await moveDemoClock(env, actorId, new Date(base + hours * 3_600_000).toISOString())
+  if (viewId) await updateView(env, viewId, await adminDemoModal(env))
+}
+
+export async function runDemoRemove(
+  env: Env,
+  actorId: string,
+  userId: string,
+  viewId?: string
+): Promise<void> {
+  await removeFromDemo(env, actorId, userId)
+  if (viewId) await updateView(env, viewId, await adminDemoModal(env))
 }

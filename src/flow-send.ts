@@ -3,7 +3,8 @@
 
 import { pendingCard } from './cards'
 import type { Env } from './config'
-import { escapeNames } from './escape'
+import { demoLog, inDemo } from './demo'
+import { escapeBody, escapeNames, snippet } from './escape'
 import { refreshDigest } from './digest'
 import {
   input,
@@ -16,6 +17,7 @@ import {
 } from './blocks'
 import { M, fmt } from './messages'
 import {
+  approveNote,
   countCaps,
   countPair,
   countRecipientTotal,
@@ -25,8 +27,8 @@ import {
   setSenderTs,
 } from './notes'
 import { ensurePerson, getPerson } from './people'
-import { republishHome } from './home'
-import { allSettings, getNumberSetting } from './settings'
+import { republishHome, submissionsGate } from './home'
+import { allSettings, getNumberSetting, isOn } from './settings'
 import { openDm, openView, postMessage } from './slack'
 import { resolveRecipient, userDisplayName } from './users'
 
@@ -34,31 +36,33 @@ export const BODY_MAX = 2000
 
 const ANON_OPTION = '1'
 
-export function writeModal(): Record<string, unknown> {
-  return modal({
-    callback_id: 'write_note',
-    title: M.writeModalTitle,
-    submit: M.writeSubmit,
-    close: M.cancel,
-    blocks: [
-      input({
-        block_id: 'block_recipient',
-        label: M.recipientLabel,
-        element: plainTextInput({
-          action_id: 'recipient',
-          placeholder: M.recipientPlaceholder,
-        }),
+export async function writeModal(env: Env): Promise<Record<string, unknown>> {
+  const settings = await allSettings(env.DB)
+  const blocks: Block[] = [
+    input({
+      block_id: 'block_recipient',
+      label: M.recipientLabel,
+      element: plainTextInput({
+        action_id: 'recipient',
+        placeholder: M.recipientPlaceholder,
       }),
-      input({
-        block_id: 'block_body',
-        label: M.bodyLabel,
-        element: plainTextInput({
-          action_id: 'body',
-          placeholder: M.bodyPlaceholder,
-          multiline: true,
-          max_length: BODY_MAX,
-        }),
+    }),
+    input({
+      block_id: 'block_body',
+      label: M.bodyLabel,
+      element: plainTextInput({
+        action_id: 'body',
+        placeholder: M.bodyPlaceholder,
+        multiline: true,
+        max_length: BODY_MAX,
       }),
+    }),
+  ]
+
+  // The checkbox only exists when the admin allows anonymous notes; a switch
+  // that is off should not even be on screen.
+  if (isOn(settings.allow_anonymous)) {
+    blocks.push(
       input({
         block_id: 'block_anon',
         label: M.anonLabel,
@@ -66,15 +70,25 @@ export function writeModal(): Record<string, unknown> {
         element: {
           type: 'checkbox',
           action_id: 'anon',
-          options: [{ text: { type: 'plain_text', text: M.anonLabel, emoji: true }, value: ANON_OPTION }],
+          options: [
+            { text: { type: 'plain_text', text: M.anonLabel, emoji: true }, value: ANON_OPTION },
+          ],
         },
-      }),
-    ],
+      })
+    )
+  }
+
+  return modal({
+    callback_id: 'write_note',
+    title: M.writeModalTitle,
+    submit: M.writeSubmit,
+    close: M.cancel,
+    blocks,
   })
 }
 
 export async function openWriteModal(env: Env, userId: string, triggerId?: string): Promise<void> {
-  await openView(env, userId, writeModal(), triggerId)
+  await openView(env, userId, await writeModal(env), triggerId)
 }
 
 type Errors = Record<string, string>
@@ -90,15 +104,14 @@ export async function submitWrite(
   const values = payload.view.state.values ?? {}
   const recipientInput: string = values.block_recipient?.recipient?.value ?? ''
   const bodyRaw: string = values.block_body?.body?.value ?? ''
-  const anon: boolean = (values.block_anon?.anon?.selected_options ?? []).length > 0
+  const anonRequested: boolean = (values.block_anon?.anon?.selected_options ?? []).length > 0
 
   const errors: Errors = {}
   const settings = await allSettings(env.DB)
 
-  // 1. submissions closed
-  if (Date.now() >= Date.parse(settings.submissions_close ?? '')) {
-    errors.block_recipient = M.errClosed
-  }
+  // 1. the event gate: start time, pause, close time, sender allow-list
+  const gate = await submissionsGate(env, userId)
+  if (!gate.open) errors.block_recipient = gate.reason
 
   // 2. sender banned (and opted out: the switch is for everything)
   const { person: sender } = await ensurePerson(env.DB, userId)
@@ -162,6 +175,9 @@ export async function submitWrite(
 
   if (Object.keys(errors).length > 0) return { response_action: 'errors', errors }
 
+  // The admin switch can turn anonymous sending off for the whole workspace.
+  const anon = anonRequested && isOn(settings.allow_anonymous)
+
   // Success: insert pending, then DM + review card off the request.
   const noteId = await insertNote(env.DB, {
     sender_id: userId,
@@ -169,10 +185,51 @@ export async function submitWrite(
     body,
     anonymous: anon,
   })
+
+  // Demo: no human in the loop. Approved straight away, one DM to the sender,
+  // and a line in the public demo channel.
+  if (await inDemo(env, sender)) {
+    ctx.waitUntil(
+      postDemoApproval(env, noteId, userId, recipientId as string, body).catch((err) =>
+        console.error('demo approval failed', String(err))
+      )
+    )
+    return {}
+  }
+
   ctx.waitUntil(
     postToReview(env, noteId).catch((err) => console.error('post to review failed', String(err)))
   )
   return {}
+}
+
+// Demo approval: same end state as a reviewer clicking Approve, minus the
+// review card, plus the demo channel record of what was written.
+async function postDemoApproval(
+  env: Env,
+  noteId: number,
+  senderId: string,
+  recipientId: string,
+  body: string
+): Promise<void> {
+  await approveNote(env.DB, noteId, 'demo')
+
+  const recipientName = await userDisplayName(env, recipientId)
+  const dmChannel = await openDm(env, senderId)
+  await postMessage(env, {
+    channel: dmChannel,
+    text: fmt(M.senderApproved, { recipient: recipientName }),
+  })
+
+  await demoLog(
+    env,
+    fmt(M.demoLogSent, {
+      sender: senderId,
+      recipient: recipientId,
+      body: escapeBody(snippet(body, 500)),
+    })
+  )
+  await republishHome(env, senderId)
 }
 
 async function postToReview(env: Env, noteId: number): Promise<void> {
