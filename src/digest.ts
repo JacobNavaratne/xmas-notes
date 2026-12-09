@@ -56,7 +56,17 @@ async function buildDigest(env: Env): Promise<void> {
     })
   }
   const text = digestText(pending.length)
-  const ts = await postMessage(env, { channel: env.REVIEW_CHANNEL_ID, text, blocks })
+  let ts: string
+  try {
+    ts = await postMessage(env, { channel: env.REVIEW_CHANNEL_ID, text, blocks })
+  } catch (err) {
+    // The old one is already gone: forget it, or ensureDigest would think a
+    // digest exists and never rebuild one.
+    await setSettings(env.DB, { digest_ts: '', digest_channel: '', digest_pinned: '' }).catch(
+      () => {}
+    )
+    throw err
+  }
   // A failed pin (missing pins:write, say) must not abort: the digest is
   // already posted, digest_pinned stays '' and the cron retries the pin.
   const pinned = await addPin(env, env.REVIEW_CHANNEL_ID, ts)

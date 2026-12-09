@@ -18,6 +18,8 @@ export interface DeliveryMessage {
 
 // Header, dividers and the closing line need room too.
 const RESERVE = 4
+// Slack gets unhappy with very large payloads even under the block limit.
+const MESSAGE_CHARS_MAX = 20_000
 
 function fromLine(note: Note): Block {
   return context(
@@ -38,15 +40,21 @@ export function buildDeliveryMessages(notes: Note[]): DeliveryMessage[] {
   const groups: Note[][] = []
   let current: Note[] = []
   let used = 0
+  let chars = 0
   for (const note of notes) {
     const size = noteBlocks(note).length
-    if (current.length > 0 && RESERVE + used + size > MESSAGE_BLOCKS_MAX) {
+    const noteChars = note.body.length
+    const full = RESERVE + used + size > MESSAGE_BLOCKS_MAX
+    const heavy = chars > 0 && chars + noteChars > MESSAGE_CHARS_MAX
+    if (current.length > 0 && (full || heavy)) {
       groups.push(current)
       current = []
       used = 0
+      chars = 0
     }
     current.push(note)
     used += size
+    chars += noteChars
   }
   if (current.length > 0) groups.push(current)
 

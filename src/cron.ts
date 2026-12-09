@@ -10,14 +10,16 @@ import { logDebug } from './debug'
 import { demoLog, demoState, virtualNow } from './demo'
 import { refreshDigest } from './digest'
 import { editCard } from './flow-review'
-import { cardInfoFor } from './flow-send'
+import { cardInfoFor, postCardToReview } from './flow-send'
 import { DELIVERY_DAY, FIRST_MIDNIGHT_MS, LAST_MIDNIGHT_MS, localMidnightUTC } from './time'
 import { M, fmt } from './messages'
 import {
+  backOffDue,
   getNote,
   holdNote,
   listNotesDueFor,
   listPendingHeldNotes,
+  listPendingWithoutCard,
   listRecipientsDue,
   markSentMany,
   statusCounts,
@@ -37,6 +39,7 @@ export async function runCron(env: Env): Promise<void> {
   const now = new Date(await virtualNow(env))
   const steps: [string, (env: Env, now: Date) => Promise<void>][] = [
     ['up', announceUp],
+    ['repair', repairMissingCards],
     ['hold', holdClosedReviews],
     ['schedule', scheduleChristmas],
     ['deliver', deliverAll],
@@ -62,22 +65,46 @@ async function announceUp(env: Env, now: Date): Promise<void> {
   // without this every single run would post the line again.
   if (!env.BUILD_TAG || settings.last_deploy === env.BUILD_TAG) return
   const counts = await statusCounts(env.DB)
-  await postMessage(env, {
-    channel: env.REVIEW_CHANNEL_ID,
-    text: fmt(M.botUp, {
-      build: env.BUILD_TAG,
-      when: now.toISOString().slice(11, 16),
-      pending: counts.pending ?? 0,
-      approved: counts.approved ?? 0,
-      sent: counts.sent ?? 0,
-    }),
-  })
+  try {
+    await postMessage(env, {
+      channel: env.REVIEW_CHANNEL_ID,
+      text: fmt(M.botUp, {
+        build: env.BUILD_TAG,
+        when: now.toISOString().slice(11, 16),
+        pending: counts.pending ?? 0,
+        approved: counts.approved ?? 0,
+        sent: counts.sent ?? 0,
+      }),
+    })
+  } catch (err) {
+    // Recorded either way: a channel the bot cannot post to must not make
+    // every subsequent run try again.
+    console.error('deploy line failed', String(err))
+  }
   await setSettings(env.DB, { last_deploy: env.BUILD_TAG })
+}
+
+// --- a card that never posted: the note would sit pending and invisible ---
+
+async function repairMissingCards(env: Env, now: Date): Promise<void> {
+  const cutoff = new Date(now.getTime() - 10 * 60_000).toISOString()
+  const stuck = await listPendingWithoutCard(env.DB, cutoff, 5)
+  for (const note of stuck) {
+    try {
+      await postCardToReview(env, note)
+    } catch (err) {
+      console.error('card repair failed', String(err))
+      await logDebug(env.DB, 'card repair failed', `note ${note.id} ${String(err)}`)
+    }
+  }
 }
 
 // --- review_close: every remaining pending note becomes held ---
 
 async function holdClosedReviews(env: Env, now: Date): Promise<void> {
+  // The demo clock can be past review_close while the real event is not:
+  // holding real pending notes because of a rehearsal would be a disaster.
+  if ((await demoState(env)).on) return
   const closeAt = await getIsoSetting(env.DB, 'review_close')
   if (!closeAt || now < closeAt) return
   const pending = await listPendingHeldNotes(env.DB)
@@ -126,6 +153,27 @@ async function scheduleChristmas(env: Env, now: Date): Promise<void> {
   // skips a users.info lookup per recipient, every minute, for weeks.
   if (!demo.on && now.getTime() < FIRST_MIDNIGHT_MS) return
 
+  // Demo only ever touches notes sent by people in the demo. Flipping demo on
+  // during the live event must not deliver a single real queued note early.
+  if (demo.on) {
+    const due = await env.DB
+      .prepare(
+        `SELECT n.id FROM notes n JOIN people p ON p.user_id = n.sender_id
+         WHERE n.status = 'approved' AND n.send_at IS NULL
+           AND (p.demo = 1 OR p.is_admin = 1 OR p.user_id = ?1)`
+      )
+      .bind(env.OWNER_ID)
+      .all<{ id: number }>()
+    const at = now.toISOString()
+    for (const row of due.results ?? []) {
+      await env.DB
+        .prepare("UPDATE notes SET send_at = ?2 WHERE id = ?1 AND status = 'approved'")
+        .bind(row.id, at)
+        .run()
+    }
+    return
+  }
+
   const rows = await env.DB
     .prepare(
       "SELECT DISTINCT recipient_id FROM notes WHERE status = 'approved' AND send_at IS NULL"
@@ -134,20 +182,15 @@ async function scheduleChristmas(env: Env, now: Date): Promise<void> {
 
   for (const row of rows.results ?? []) {
     const recipientId = row.recipient_id
-    let midnight: Date
-    if (demo.on) {
-      midnight = new Date(now.getTime())
-    } else {
-      const tz = await userTzOrNull(env, recipientId)
-      // The lookup failed: guessing UTC could deliver hours before their
-      // midnight, so wait for the next run. Once it is 25 December everywhere
-      // the timezone no longer matters and nothing is left waiting on it.
-      if (tz === null && now.getTime() < LAST_MIDNIGHT_MS) continue
-      midnight = localMidnightUTC(DELIVERY_DAY, tz ?? 'UTC')
-    }
+    const tz = await userTzOrNull(env, recipientId)
+    // The lookup failed: guessing UTC could deliver hours before their
+    // midnight, so wait for the next run. Once it is 25 December everywhere
+    // the timezone no longer matters and nothing is left waiting on it.
+    if (tz === null && now.getTime() < LAST_MIDNIGHT_MS) continue
+    const midnight = localMidnightUTC(DELIVERY_DAY, tz ?? 'UTC')
 
     // Not their christmas yet: leave the notes waiting.
-    if (!demo.on && now < midnight) continue
+    if (now < midnight) continue
 
     await env.DB
       .prepare(
@@ -188,9 +231,17 @@ async function deliverAll(env: Env, now: Date): Promise<void> {
       }
     } catch (err) {
       // Only what actually landed is marked sent, so the next run picks up
-      // exactly the rest.
+      // exactly the rest - but not every minute: an undeliverable recipient
+      // (deactivated account) backs off half an hour at a time.
       console.error('delivery failed', String(err))
       await logDebug(env.DB, 'deliver failed', `${recipientId} ${String(err)}`)
+      const until = new Date(now.getTime() + 30 * 60_000).toISOString()
+      const pendingIds = await listNotesDueFor(env.DB, recipientId, now.toISOString())
+      await backOffDue(
+        env.DB,
+        pendingIds.map((n) => n.id),
+        until
+      ).catch(() => {})
     }
   }
 }

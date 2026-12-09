@@ -108,3 +108,16 @@ describe('delivery quoting', () => {
     for (const line of bodyLines) expect(line.startsWith('> ')).toBe(true)
   })
 })
+
+describe('delivery payload size', () => {
+  test('a big pile splits on characters as well as blocks', () => {
+    const notes = Array.from({ length: 25 }, (_, i) => note({ id: i + 1, body: 'x'.repeat(1900) }))
+    const messages = buildDeliveryMessages(notes)
+    expect(messages.length).toBeGreaterThan(1)
+    for (const message of messages) {
+      expect(JSON.stringify(message.blocks).length).toBeLessThan(26_000)
+    }
+    const ids = messages.flatMap((m) => m.noteIds)
+    expect(new Set(ids).size).toBe(25)
+  })
+})

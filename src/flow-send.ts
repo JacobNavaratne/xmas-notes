@@ -29,6 +29,7 @@ import {
   setReviewTs,
   setSendAt,
   setSenderTs,
+  type Note,
 } from './notes'
 import { ensurePerson, getPerson } from './people'
 import { republishHome, submissionsGate } from './home'
@@ -339,6 +340,14 @@ async function postToReview(env: Env, noteId: number): Promise<void> {
     console.error('on its way dm failed', String(err))
   }
 
+  await postCardToReview(env, note)
+  await republishHome(env, note.sender_id)
+}
+
+// The card on its own, so a note whose first card post failed can be repaired
+// by the cron without senting its "on its way" DM twice.
+export async function postCardToReview(env: Env, note: Note): Promise<void> {
+  const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
   const n = await countRecipientTotal(env.DB, note.recipient_id)
   const cap = await getNumberSetting(env.DB, 'cap_recipient')
   const info = { n, cap, recipientName }
@@ -348,9 +357,8 @@ async function postToReview(env: Env, noteId: number): Promise<void> {
     text: fmt(M.reviewNoteLine, { n, cap, recipient: recipientName }),
     blocks,
   })
-  await setReviewTs(env.DB, noteId, env.REVIEW_CHANNEL_ID, cardTs)
+  await setReviewTs(env.DB, note.id, env.REVIEW_CHANNEL_ID, cardTs)
   await refreshDigest(env)
-  await republishHome(env, note.sender_id)
 }
 
 // Used by the review flow to rebuild cards with fresh counts.

@@ -101,6 +101,15 @@ jobs:
         with: { node-version: 22 }
       - run: node scripts/check-migrations.mjs
 
+  audit:
+    name: audit / dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm audit --omit=dev --audit-level=high
+
   secrets:
     name: secrets / nothing committed
     runs-on: ubuntu-latest

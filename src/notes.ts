@@ -244,6 +244,32 @@ export async function listSenderNotes(
   return rows.results ?? []
 }
 
+// Pending notes whose card never reached the review channel (the post failed
+// after the row was written). They are invisible to reviewers until repaired.
+export async function listPendingWithoutCard(
+  db: D1Database,
+  olderThanIso: string,
+  limit = 5
+): Promise<Note[]> {
+  const rows = await db
+    .prepare(
+      "SELECT * FROM notes WHERE status = 'pending' AND review_ts IS NULL AND created_at <= ?1 ORDER BY id ASC LIMIT ?2"
+    )
+    .bind(olderThanIso, limit)
+    .all<Note>()
+  return rows.results ?? []
+}
+
+// Push a due note's send time out: a recipient whose DM cannot be opened (left
+// the workspace, deactivated) must not be retried every single minute forever.
+export async function backOffDue(db: D1Database, ids: number[], untilIso: string): Promise<void> {
+  if (ids.length === 0) return
+  const statement = db.prepare(
+    "UPDATE notes SET send_at = ?2 WHERE id = ?1 AND status = 'approved'"
+  )
+  await db.batch(ids.map((id) => statement.bind(id, untilIso)))
+}
+
 export async function listPendingNotes(db: D1Database): Promise<Note[]> {
   const rows = await db
     .prepare("SELECT * FROM notes WHERE status = 'pending' ORDER BY id ASC")
