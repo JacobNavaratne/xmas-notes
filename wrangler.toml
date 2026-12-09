@@ -2,17 +2,19 @@ name = "xmas-notes"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
-# One cron, every 10 minutes. Everything scheduled is a send_at on a row.
+# Every minute: demo deliveries and christmas-morning batches both come off
+# this single tick.
 [triggers]
-crons = ["*/10 * * * *"]
+crons = ["* * * * *"]
 
-# Secrets (wrangler secret put NAME), never committed:
+# Secrets live in Cloudflare (wrangler secret put NAME), never in the repo:
 #   SLACK_BOT_TOKEN       xoxb-...
 #   SLACK_SIGNING_SECRET  from the Slack app's Basic Information page
-# Non-secret vars, set in the dashboard or [vars] below:
-#   OWNER_ID              U... workspace owner, always admin
-#   REVIEW_CHANNEL_ID     C... private review channel
-#   HELP_CHANNEL_ID       C... help channel linked from the intro copy
+[vars]
+OWNER_ID = "U0AEYDUCLKF"
+REVIEW_CHANNEL_ID = "C0CRL37F11N"
+HELP_CHANNEL_ID = "C0CQAA62MSB"
+DEMO_CHANNEL_ID = "C0CQWJ5HWDT"
 
 [[d1_databases]]
 binding = "DB"
