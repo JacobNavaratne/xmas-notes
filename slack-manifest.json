@@ -1,0 +1,43 @@
+{
+  "display_information": {
+    "name": "xmas notes",
+    "description": "Write a Christmas note for anyone in this workspace. A human checks it, and it lands in their DMs at their local midnight on 25 December."
+  },
+  "features": {
+    "bot_user": {
+      "display_name": "xmas notes",
+      "name": "xmas-notes",
+      "always_online": false
+    },
+    "app_home": {
+      "home_tab_enabled": true,
+      "messages_tab_enabled": true,
+      "messages_tab_read_only_enabled": false
+    }
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": [
+        "chat:write",
+        "im:write",
+        "channels:read",
+        "channels:manage",
+        "groups:read",
+        "groups:manage",
+        "users:read"
+      ]
+    }
+  },
+  "settings": {
+    "event_subscriptions": {
+      "request_url": "https://xmas-notes.jacob-navaratne.workers.dev/slack/events",
+      "bot_events": ["app_home_opened", "message.im"]
+    },
+    "interactivity": {
+      "is_enabled": true,
+      "request_url": "https://xmas-notes.jacob-navaratne.workers.dev/slack/interactivity"
+    },
+    "socket_mode_enabled": false,
+    "org_install_enabled": false
+  }
+}
