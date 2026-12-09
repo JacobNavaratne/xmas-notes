@@ -10,6 +10,7 @@ const DEFAULTS: Record<string, string> = {
   cap_recipient: '25',
   digest_ts: '',
   digest_channel: '',
+  digest_pinned: '',
 }
 
 const TTL_MS = 60_000

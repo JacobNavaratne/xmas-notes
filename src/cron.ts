@@ -20,8 +20,8 @@ import {
 } from './notes'
 import { getPerson } from './people'
 import { noteSections } from './render'
-import { allSettings, getIsoSetting } from './settings'
-import { openDm, postMessage } from './slack'
+import { allSettings, getIsoSetting, setSettings } from './settings'
+import { addPin, openDm, postMessage } from './slack'
 import { userTz } from './users'
 
 export async function runCron(env: Env): Promise<void> {
@@ -280,10 +280,17 @@ async function blankOldBodies(env: Env, now: Date): Promise<void> {
 
 // --- the pinned digest exists from the first run, even with an empty queue ---
 // refreshDigest only fires when the queue changes, so with no notes ever
-// submitted nothing would ever post it. Once digest_ts is set this is a no-op.
+// submitted nothing would ever post it. Once digest_ts is set this instead
+// retries a pin that failed earlier, so the anchor appears without reposting.
 
 async function ensureDigest(env: Env): Promise<void> {
   const settings = await allSettings(env.DB)
-  if (settings.digest_ts) return
-  await refreshDigest(env)
+  if (!settings.digest_ts) {
+    await refreshDigest(env)
+    return
+  }
+  if (settings.digest_pinned === '1' || !settings.digest_channel) return
+  await addPin(env, settings.digest_channel, settings.digest_ts)
+    .then(() => setSettings(env.DB, { digest_pinned: '1' }))
+    .catch((err) => console.error('digest pin retry failed', String(err)))
 }

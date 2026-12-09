@@ -53,11 +53,18 @@ async function buildDigest(env: Env): Promise<void> {
   const text = digestText(pending.length)
   const ts = await postMessage(env, { channel: env.REVIEW_CHANNEL_ID, text, blocks })
   // A failed pin (missing pins:write, say) must not abort: the digest is
-  // already posted, and settings still record it so nothing reposts in a loop.
-  await addPin(env, env.REVIEW_CHANNEL_ID, ts).catch((err) =>
-    console.error('digest pin failed', String(err))
-  )
-  await setSettings(env.DB, { digest_ts: ts, digest_channel: env.REVIEW_CHANNEL_ID })
+  // already posted, digest_pinned stays '' and the cron retries the pin.
+  const pinned = await addPin(env, env.REVIEW_CHANNEL_ID, ts)
+    .then(() => true)
+    .catch((err) => {
+      console.error('digest pin failed', String(err))
+      return false
+    })
+  await setSettings(env.DB, {
+    digest_ts: ts,
+    digest_channel: env.REVIEW_CHANNEL_ID,
+    digest_pinned: pinned ? '1' : '',
+  })
 }
 
 let chain: Promise<void> = Promise.resolve()

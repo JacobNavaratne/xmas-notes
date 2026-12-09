@@ -109,7 +109,8 @@ export async function pushView(
 }
 
 export async function addPin(env: Env, channel: string, ts: string): Promise<void> {
-  await call('pins.add', env.SLACK_BOT_TOKEN, { channel, ts })
+  // pins.add wants the message's `timestamp`, not `ts`.
+  await call('pins.add', env.SLACK_BOT_TOKEN, { channel, timestamp: ts })
 }
 
 export async function postEphemeral(
