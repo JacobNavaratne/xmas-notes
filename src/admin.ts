@@ -406,7 +406,7 @@ export async function adminBansModal(env: Env): Promise<Record<string, unknown>>
       actions(
         ...banned.map((p, i) =>
           button({
-            action_id: 'admin_unban',
+            action_id: `admin_unban:${p.user_id}`,
             text: fmt(M.unbanButtonNamed, { name: names[i] ?? p.user_id }),
             style: 'danger',
             value: p.user_id,
@@ -827,7 +827,7 @@ export async function adminDemoModal(env: Env): Promise<Record<string, unknown>>
         actions(
           ...slice.map((p, j) =>
             button({
-              action_id: 'admin_demo_remove',
+              action_id: `admin_demo_remove:${p.user_id}`,
               text: fmt(M.demoRemoveNamed, {
                 name: names[i + j] ?? p.user_id,
               }),
@@ -847,8 +847,8 @@ export async function adminDemoModal(env: Env): Promise<Record<string, unknown>>
         text: demo.on ? M.demoOff : M.demoOn,
         style: demo.on ? 'danger' : 'primary',
       }),
-      button({ action_id: 'admin_demo_advance', text: M.demoAdvance1, value: '1' }),
-      button({ action_id: 'admin_demo_advance', text: M.demoAdvance6, value: '6' })
+      button({ action_id: 'admin_demo_advance_1', text: M.demoAdvance1, value: '1' }),
+      button({ action_id: 'admin_demo_advance_6', text: M.demoAdvance6, value: '6' })
     )
   )
 

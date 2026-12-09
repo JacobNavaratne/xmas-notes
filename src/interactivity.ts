@@ -94,6 +94,18 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
     if (!isAdmin(env, person)) return
   }
 
+  // Repeat buttons (one per person) carry the target in their id, so these
+  // match on the prefix rather than the whole string.
+  if (actionId.startsWith('admin_unban')) {
+    return runUnban(env, actor, action.value, payload.view?.id)
+  }
+  if (actionId.startsWith('admin_demo_advance')) {
+    return runDemoAdvance(env, actor, Number(action.value) || 1, payload.view?.id)
+  }
+  if (actionId.startsWith('admin_demo_remove')) {
+    return runDemoRemove(env, actor, action.value, payload.view?.id)
+  }
+
   switch (actionId) {
     case 'write_note':
       return openWriteModal(env, actor, trigger)
@@ -139,10 +151,6 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
       return runDemoToggle(env, actor, true, payload.view?.id)
     case 'admin_demo_off':
       return runDemoToggle(env, actor, false, payload.view?.id)
-    case 'admin_demo_advance':
-      return runDemoAdvance(env, actor, Number(action.value) || 1, payload.view?.id)
-    case 'admin_demo_remove':
-      return runDemoRemove(env, actor, action.value, payload.view?.id)
     case 'home_tab_notes':
     case 'home_tab_admin': {
       const wanted = actionId === 'home_tab_admin' ? 'admin' : 'notes'
@@ -154,8 +162,6 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
       await republishHome(env, actor, wanted)
       return
     }
-    case 'admin_unban':
-      return runUnban(env, actor, action.value, payload.view?.id)
   }
 }
 

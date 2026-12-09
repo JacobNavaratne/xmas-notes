@@ -59,18 +59,28 @@ export async function userDisplayName(env: Env, userId: string): Promise<string>
   return displayName(await slackUser(env, userId), userId)
 }
 
+// Name lookups must never take a screen down: a rate-limited users.info
+// degrades to a mention instead of throwing out of the calling modal.
+async function nameOrMention(env: Env, userId: string): Promise<string> {
+  try {
+    return displayName(await slackUser(env, userId), userId)
+  } catch {
+    return `<@${userId}>`
+  }
+}
+
 // A name ready to drop into mrkdwn: escaped when it is a real name, left as
 // a live mention when the lookup failed. Escaping a mention would print
 // "&lt;@U…&gt;" instead of naming the person.
 export async function userDisplayMrkdwn(env: Env, userId: string): Promise<string> {
-  const name = displayName(await slackUser(env, userId), userId)
+  const name = await nameOrMention(env, userId)
   return name.startsWith('<@') ? name : escapeNames(name)
 }
 
 // Plain text (button labels): mentions would show literally there, so an
 // unknown person reads as "someone" rather than as an id.
 export async function userDisplayPlain(env: Env, userId: string): Promise<string> {
-  const name = displayName(await slackUser(env, userId), userId)
+  const name = await nameOrMention(env, userId)
   return name.startsWith('<@') ? M.personFallback : name
 }
 
