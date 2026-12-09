@@ -18,22 +18,14 @@ import type { Env } from './config'
 
 export type HomePage = 'notes' | 'admin'
 
-async function withdrawState(
-  env: Env,
-  note: Note,
-  now: number
-): Promise<{ allowed: boolean; late: boolean }> {
-  if (note.status !== 'pending' && note.status !== 'approved') {
-    return { allowed: false, late: false }
-  }
-  const tz = await userTz(env, note.recipient_id)
-  const late = now >= withdrawDeadline(tz).getTime()
-  return { allowed: !late, late }
+// Whether a note can still be withdrawn, and how its line reads. Pure: the
+// timezone is looked up once per note by the caller, not twice.
+export function withdrawable(note: Note): boolean {
+  return note.status === 'pending' || note.status === 'approved'
 }
 
-async function statusLine(env: Env, note: Note, recipientName: string, now: number): Promise<string> {
-  const { late } = await withdrawState(env, note, now)
-  if ((note.status === 'pending' || note.status === 'approved') && late) {
+export function statusLineFor(note: Note, recipientName: string, late: boolean): string {
+  if (withdrawable(note) && late) {
     return fmt(M.withdrawTooLate, { recipient: recipientName })
   }
   switch (note.status) {
@@ -183,7 +175,7 @@ export async function homeBlocks(
   }
 
   // Notes page: intro, the write button (or why it is not there), then the
-  // list. Opt out and the help line deliberately live in the DMs now.
+  // list, then the opt-out switch. The help line lives in the DMs.
   blocks.push(section(M.homeIntro))
 
   const demo = await demoState(env)
@@ -209,26 +201,53 @@ export async function homeBlocks(
   if (notes.length === 0) {
     blocks.push(section(M.homeNoNotes))
   } else {
-    for (const note of notes) {
-      const recipientName = escapeNames(await userDisplayName(env, note.recipient_id))
-      const body = snippet(renderBody(note.body), 80)
-      const status = await statusLine(env, note, recipientName, now)
-      blocks.push(section(`*${recipientName}*\n${body}\n_${status}_`))
-      const { allowed } = await withdrawState(env, note, now)
-      if (allowed && allowWithdraw) {
+    // Names, timezones and statuses are resolved together: a sequential loop
+    // here cost one Slack round trip per note, which is what made the tab
+    // feel like it was thinking.
+    const rows = await Promise.all(
+      notes.map(async (note) => {
+        const [recipientName, tz] = await Promise.all([
+          userDisplayName(env, note.recipient_id),
+          userTz(env, note.recipient_id),
+        ])
+        const canWithdraw = withdrawable(note)
+        const late = canWithdraw && now >= withdrawDeadline(tz).getTime()
+        return {
+          note,
+          name: escapeNames(recipientName),
+          body: snippet(renderBody(note.body), 80),
+          status: statusLineFor(note, recipientName, late),
+          canWithdraw: canWithdraw && !late,
+        }
+      })
+    )
+    for (const row of rows) {
+      blocks.push(section(`*${row.name}*\n${row.body}\n_${row.status}_`))
+      if (row.canWithdraw && allowWithdraw) {
         blocks.push(
           actions(
             button({
               action_id: 'withdraw',
               text: M.btnWithdraw,
               style: 'danger',
-              value: String(note.id),
+              value: String(row.note.id),
             })
           )
         )
       }
     }
   }
+
+  // Opting out lives here as well as in the DMs: a switch nobody can find is
+  // the same as no switch at all.
+  blocks.push(divider())
+  blocks.push(
+    actions(
+      person.opted_out
+        ? button({ action_id: 'opt_in', text: M.btnOptIn, style: 'primary' })
+        : button({ action_id: 'opt_out', text: M.btnOptOut, style: 'danger' })
+    )
+  )
 
   return blocks
 }
