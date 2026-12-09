@@ -805,17 +805,46 @@ async function statsMarkdown(env: Env): Promise<string> {
     .prepare('SELECT COUNT(DISTINCT recipient_id) AS n FROM notes')
     .first<{ n: number }>()
 
+  // Canvas markdown collapses single newlines into one paragraph, so every
+  // line here is a bullet and every group gets its own heading.
+  const bullet = (label: string, value: string | number) => `- *${label}* — ${value}`
+  const when = (iso: string | undefined) =>
+    iso ? `${iso.slice(0, 16).replace('T', ' ')} UTC` : 'not set'
+
   return [
-    `# ${M.statsCanvasTitle.replace('{app}', M.homeTitle)}`,
+    '## live now',
     '',
-    `**Queue** — ${counts.pending ?? 0} waiting · ${counts.approved ?? 0} approved`,
-    `**Delivered** — ${counts.sent ?? 0} sent`,
-    `**Decided** — ${counts.rejected ?? 0} rejected · ${counts.held ?? 0} held · ${counts.withdrawn ?? 0} withdrawn · ${counts.cancelled ?? 0} cancelled`,
-    `**People** — ${senders?.n ?? 0} senders · ${recipients?.n ?? 0} recipients · ${optedOut} opted out · ${admins?.n ?? 0} admins`,
+    bullet(M.numPending, counts.pending ?? 0),
+    bullet(M.numApproved, counts.approved ?? 0),
+    bullet(M.numSent, counts.sent ?? 0),
     '',
-    `**Schedule** — opens ${s.submissions_open ?? ''} · closes ${s.submissions_close ?? ''} · review closes ${s.review_close ?? ''}`,
-    `**Caps** — ${s.cap_pair ?? ''} per pair · ${s.cap_sender ?? ''} per sender · ${s.cap_recipient ?? ''} per recipient`,
-    `**Delivery** — 25 December, local midnight, everything at once`,
+    '## decided',
+    '',
+    bullet(M.numRejected, counts.rejected ?? 0),
+    bullet(M.numHeld, counts.held ?? 0),
+    bullet(M.numWithdrawn, counts.withdrawn ?? 0),
+    bullet(M.numCancelled, counts.cancelled ?? 0),
+    '',
+    '## people',
+    '',
+    bullet(M.numSenders, senders?.n ?? 0),
+    bullet(M.numRecipients, recipients?.n ?? 0),
+    bullet(M.numOptedOut, optedOut),
+    bullet(M.numAdmins, admins?.n ?? 0),
+    '',
+    '## schedule',
+    '',
+    bullet(M.setSubmissionsOpen, when(s.submissions_open)),
+    bullet(M.setSubmissionsClose, when(s.submissions_close)),
+    bullet(M.setReviewClose, when(s.review_close)),
+    '',
+    '## limits',
+    '',
+    bullet(M.setCapPair, s.cap_pair ?? ''),
+    bullet(M.setCapSender, s.cap_sender ?? ''),
+    bullet(M.setCapRecipient, s.cap_recipient ?? ''),
+    '',
+    `_Delivery: 25 December, local midnight, everything at once._`,
   ].join('\n')
 }
 
