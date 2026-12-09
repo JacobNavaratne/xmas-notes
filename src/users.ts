@@ -2,6 +2,7 @@
 // for the recipient field.
 
 import type { Env } from './config'
+import { logDebug } from './debug'
 import { api } from './slack'
 
 export interface SlackUser {
@@ -89,13 +90,11 @@ export async function resolveRecipient(env: Env, raw: string): Promise<string | 
 
   const mention = input.match(/^<@([UW][A-Z0-9]+)(?:\|[^>]*?)?>$/)
   if (mention) {
-    const user = await slackUser(env, mention[1] as string).catch(() => null)
-    return user && sendable(user) ? user.id : null
+    return acceptId(env, mention[1] as string)
   }
 
   if (/^[UW][A-Z0-9]{8,}$/.test(input)) {
-    const user = await slackUser(env, input).catch(() => null)
-    return user && sendable(user) ? user.id : null
+    return acceptId(env, input)
   }
 
   const users = await workspaceUsers(env)
@@ -109,4 +108,28 @@ export async function resolveRecipient(env: Env, raw: string): Promise<string | 
   if (exact.length > 0) return (exact[0] as SlackUser).id
   const loose = candidates.filter((u) => displayName(u, u.id).toLowerCase().includes(needle))
   return loose.length === 1 ? (loose[0] as SlackUser).id : null
+}
+
+// An id that arrived from Slack itself (a mention or the user picker) is
+// authoritative: the only way to type one is to have Slack produce it. The
+// users.info lookup is therefore a best-effort guard against bots and deleted
+// accounts, never a gate, so a failed lookup cannot reject a real person.
+async function acceptId(env: Env, id: string): Promise<string | null> {
+  try {
+    const user = await slackUser(env, id)
+    if (!user) {
+      await logDebug(env.DB, 'recipient lookup', `${id} no_user`)
+      return id
+    }
+    if (!sendable(user)) {
+      await logDebug(env.DB, 'recipient lookup', `${id} not_sendable bot=${!!user.is_bot} app=${!!user.is_app_user} deleted=${!!user.deleted}`)
+      return null
+    }
+    return user.id
+  } catch (err) {
+    // Lookup failed (rate limit, transient, scope): the picker still vouches
+    // for this person, so accept them rather than claiming they do not exist.
+    await logDebug(env.DB, 'recipient lookup', `${id} lookup_failed ${String(err)}`)
+    return id
+  }
 }
