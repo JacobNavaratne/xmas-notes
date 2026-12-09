@@ -24,6 +24,7 @@
         "channels:manage",
         "groups:read",
         "groups:write",
+        "pins:write",
         "users:read"
       ]
     }
