@@ -2,6 +2,7 @@
 // plus scheduled. Every request is verified before any JSON parsing, and all
 // Slack work goes through ctx.waitUntil so we acknowledge in under 3 seconds.
 
+import { parseSlackBody } from './body'
 import type { Env } from './config'
 import { runCron } from './cron'
 import { handleEvent } from './events'
@@ -40,7 +41,7 @@ export default {
       }
       let payload: any
       try {
-        payload = JSON.parse(raw)
+        payload = parseSlackBody(raw, request.headers.get('content-type'))
       } catch {
         return new Response('bad json', { status: 400 })
       }
