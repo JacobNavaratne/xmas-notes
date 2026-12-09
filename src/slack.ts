@@ -106,6 +106,15 @@ export async function addPin(env: Env, channel: string, ts: string): Promise<voi
   await call('pins.add', env.SLACK_BOT_TOKEN, { channel, ts })
 }
 
+export async function postEphemeral(
+  env: Env,
+  channel: string,
+  userId: string,
+  text: string
+): Promise<void> {
+  await call('chat.postEphemeral', env.SLACK_BOT_TOKEN, { channel, user: userId, text })
+}
+
 export async function inviteToChannel(
   env: Env,
   channel: string,
