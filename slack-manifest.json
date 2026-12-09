@@ -19,10 +19,11 @@
       "bot": [
         "chat:write",
         "im:write",
+        "im:history",
         "channels:read",
         "channels:manage",
         "groups:read",
-        "groups:manage",
+        "groups:write",
         "users:read"
       ]
     }
