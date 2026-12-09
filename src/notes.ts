@@ -26,6 +26,8 @@ export interface Note {
   send_at: string | null
   sent_at: string | null
   created_at: string
+  // Help-channel feed message for this note, once it has been approved.
+  feed_ts: string | null
 }
 
 // Caps count only pending, approved and sent.
@@ -57,6 +59,10 @@ export async function insertNote(
 
 export async function setSenderTs(db: D1Database, id: number, ts: string): Promise<void> {
   await db.prepare('UPDATE notes SET sender_ts = ?2 WHERE id = ?1').bind(id, ts).run()
+}
+
+export async function setFeedTs(db: D1Database, id: number, ts: string | null): Promise<void> {
+  await db.prepare('UPDATE notes SET feed_ts = ?2 WHERE id = ?1').bind(id, ts).run()
 }
 
 export async function setReviewTs(

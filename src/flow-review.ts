@@ -12,6 +12,7 @@ import {
   type Block,
 } from './blocks'
 import { approvedCard, pendingCard, rejectedCard } from './cards'
+import { dropFeedNote, postFeedNote } from './feed'
 import { cardInfoFor } from './flow-send'
 import { escapeNames } from './escape'
 import { refreshDigest } from './digest'
@@ -66,6 +67,9 @@ export async function runApprove(env: Env, actorId: string, noteId: number): Pro
       thread_ts: fresh.sender_ts,
     })
   }
+
+  // The help channel gets a spoiler-free line, revealed on delivery day.
+  await postFeedNote(env, fresh)
 
   await refreshDigest(env)
   await republishHome(env, fresh.sender_id)
@@ -258,6 +262,8 @@ async function runRetract(env: Env, actorId: string, noteId: number, reason: str
       reason: escapeNames(reason),
     })
   )
+  // Approval is gone, so the help-channel line goes too.
+  await dropFeedNote(env, fresh)
   await refreshDigest(env)
   await republishHome(env, fresh.sender_id)
 }

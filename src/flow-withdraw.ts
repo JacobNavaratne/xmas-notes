@@ -5,6 +5,7 @@
 
 import { modal, section } from './blocks'
 import { withdrawnCard } from './cards'
+import { dropFeedNote } from './feed'
 import type { Env } from './config'
 import { escapeNames } from './escape'
 import { refreshDigest } from './digest'
@@ -87,6 +88,8 @@ async function runWithdraw(
   await withdrawNote(env.DB, noteId)
   const fresh = await getNote(env.DB, noteId)
   if (!fresh) return
+  // It is not going out, so the help-channel line must not stand.
+  await dropFeedNote(env, fresh)
   if (fresh.review_ts) {
     const info = await cardInfoFor(env, fresh.recipient_id)
     await updateMessage(

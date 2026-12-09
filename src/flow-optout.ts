@@ -9,6 +9,7 @@ import { cancelledCard } from './cards'
 import type { Env } from './config'
 import { refreshDigest } from './digest'
 import { cardInfoFor } from './flow-send'
+import { dropFeedNote } from './feed'
 import { republishHome } from './home'
 import { DELIVERY_DAY, localMidnightUTC } from './time'
 import { M, fmt } from './messages'
@@ -41,6 +42,8 @@ export async function runOptOut(env: Env, userId: string): Promise<void> {
   const cancelable = await listCancelableForRecipient(env.DB, userId)
   for (const note of cancelable) {
     await cancelNoteByOptOut(env.DB, note.id, note.status)
+    // Approved notes may already have a help-channel line: take it away.
+    await dropFeedNote(env, note)
   }
   await setOptedOut(env.DB, userId, true)
 

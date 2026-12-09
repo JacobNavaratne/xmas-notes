@@ -4,6 +4,7 @@
 
 import { heldCard } from './cards'
 import type { Env } from './config'
+import { revealFeedNote } from './feed'
 import { demoLog, demoState, virtualNow } from './demo'
 import { refreshDigest } from './digest'
 import { editCard } from './flow-review'
@@ -289,6 +290,8 @@ async function deliverDue(env: Env, now: Date): Promise<void> {
         blocks,
       })
       await markSent(env.DB, note.id)
+      // The help-channel line now names both ends.
+      await revealFeedNote(env, note)
     } catch (err) {
       // A failed send stays approved and retries next run.
       console.error('note delivery failed', String(err))

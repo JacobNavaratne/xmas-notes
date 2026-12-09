@@ -187,6 +187,12 @@ const DRAFTS = {
   digestZero: 'Nothing waiting for review',
   digestButton: 'Open the oldest one',
 
+  // --- help channel feed (posted on approval, revealed on delivery) ---
+  feedSent: '<@{sender}> sent a note to someone',
+  feedAnonSent: 'someone sent a note to someone',
+  feedRevealed: '<@{sender}> sent a note to <@{recipient}>',
+  feedAnonRevealed: 'an anonymous note arrived for <@{recipient}>',
+
   // --- admin block ---
   adminSettings: 'Settings',
   adminRoles: 'Reviewers and admins',
