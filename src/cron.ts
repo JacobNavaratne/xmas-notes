@@ -4,6 +4,7 @@
 
 import { heldCard } from './cards'
 import type { Env } from './config'
+import { demoLog, demoState, virtualNow } from './demo'
 import { refreshDigest } from './digest'
 import { editCard } from './flow-review'
 import { cardInfoFor } from './flow-send'
@@ -17,6 +18,7 @@ import {
   listPendingHeldNotes,
   markSent,
   setSendAt,
+  statusCounts,
 } from './notes'
 import { getPerson } from './people'
 import { noteSections } from './render'
@@ -25,8 +27,11 @@ import { addPin, openDm, postMessage } from './slack'
 import { userTz } from './users'
 
 export async function runCron(env: Env): Promise<void> {
-  const now = new Date()
+  // When demo is on the whole run works off the demo clock, so a scheduled
+  // release can be tested at any date without touching the real one.
+  const now = new Date(await virtualNow(env))
   const steps: [string, (env: Env, now: Date) => Promise<void>][] = [
+    ['up', announceUp],
     ['hold', holdClosedReviews],
     ['heads_up', sendHeadsUps],
     ['schedule', scheduleMidnights],
@@ -41,6 +46,26 @@ export async function runCron(env: Env): Promise<void> {
       console.error(`cron ${name} failed`, String(err))
     }
   }
+}
+
+// --- one line in the review channel per deploy ---
+// A restart should be visible in the channel people are already watching,
+// with the queue as it stands. Recorded in last_deploy so it posts once.
+
+async function announceUp(env: Env): Promise<void> {
+  const settings = await allSettings(env.DB)
+  if (settings.last_deploy === env.BUILD_TAG) return
+  const counts = await statusCounts(env.DB)
+  await postMessage(env, {
+    channel: env.REVIEW_CHANNEL_ID,
+    text: fmt(M.botUp, {
+      build: env.BUILD_TAG,
+      pending: counts.pending ?? 0,
+      approved: counts.approved ?? 0,
+      sent: counts.sent ?? 0,
+    }),
+  })
+  await setSettings(env.DB, { last_deploy: env.BUILD_TAG })
 }
 
 // --- review_close: every remaining pending note becomes held ---
@@ -203,6 +228,11 @@ async function scheduleMidnights(env: Env, now: Date): Promise<void> {
         .prepare('UPDATE announcements SET sent_at = ?3 WHERE recipient_id = ?1 AND day = ?2')
         .bind(recipientId, DELIVERY_DAY, now.toISOString())
         .run()
+      // In demo the release is the thing being watched: give the drip a
+      // visible starting gun in the demo channel.
+      if ((await demoState(env)).on) {
+        await demoLog(env, fmt(M.demoLogRelease, { recipient: recipientId, n: fresh.note_count }))
+      }
     } catch (err) {
       // Stays unsent and retries next run.
       console.error('announcement failed', String(err))
