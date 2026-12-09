@@ -162,14 +162,13 @@ export async function setSendAt(db: D1Database, id: number, iso: string): Promis
 export async function countCaps(
   db: D1Database,
   who: 'sender' | 'recipient',
-  senderId: string,
-  recipientId: string
+  id: string
 ): Promise<number> {
   const sql =
     who === 'sender'
       ? `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND status IN ${CAP_STATUSES}`
       : `SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND status IN ${CAP_STATUSES}`
-  const row = await db.prepare(sql).bind(senderId).first<{ n: number }>()
+  const row = await db.prepare(sql).bind(id).first<{ n: number }>()
   return row?.n ?? 0
 }
 
