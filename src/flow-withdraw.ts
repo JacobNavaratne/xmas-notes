@@ -89,6 +89,12 @@ async function runWithdraw(
   await withdrawNote(env.DB, noteId)
   const fresh = await getNote(env.DB, noteId)
   if (!fresh) return
+  // Delivered or decided in the moment between the check and the write: it
+  // was not withdrawn, so its card and feed line must not claim it was.
+  if (fresh.status !== 'withdrawn') {
+    await republishHome(env, senderId)
+    return
+  }
   // It is not going out, so the help-channel line must not stand.
   await dropFeedNote(env, fresh)
   if (fresh.review_ts) {

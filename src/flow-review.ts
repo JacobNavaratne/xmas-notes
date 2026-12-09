@@ -52,7 +52,8 @@ export async function runApprove(env: Env, actorId: string, noteId: number): Pro
   if (!(await guardReviewer(env, actorId))) return
   const note = await getNote(env.DB, noteId)
   if (!note || note.status !== 'pending') return
-  await approveNote(env.DB, noteId, actorId)
+  // A second click, or a withdrawal that landed first, stops here.
+  if (!(await approveNote(env.DB, noteId, actorId))) return
   const fresh = await getNote(env.DB, noteId)
   if (!fresh) return
   await editCard(env, fresh, approvedCard(fresh, await cardInfoFor(env, fresh.recipient_id)))
@@ -150,11 +151,13 @@ async function runReject(
   if (!(await guardReviewer(env, actorId))) return
   const note = await getNote(env.DB, noteId)
   if (!note || note.status !== 'pending') return
-  await rejectNote(env.DB, noteId, {
+  const rejected = await rejectNote(env.DB, noteId, {
     by: actorId,
     reason,
     detail: reason === M.rejectReasonOther ? detail : null,
+    pendingOnly: true,
   })
+  if (!rejected) return
 
   // Sender DM, reason only, no note copy, in the right thread.
   if (note.sender_ts) {
@@ -251,7 +254,7 @@ async function runRetract(env: Env, actorId: string, noteId: number, reason: str
   if (!(await guardReviewer(env, actorId))) return
   const note = await getNote(env.DB, noteId)
   if (!note || note.status !== 'approved') return
-  await retractToPending(env.DB, noteId)
+  if (!(await retractToPending(env.DB, noteId))) return
   const fresh = await getNote(env.DB, noteId)
   if (!fresh) return
   await editCard(
@@ -259,7 +262,8 @@ async function runRetract(env: Env, actorId: string, noteId: number, reason: str
     fresh,
     pendingCard(fresh, await cardInfoFor(env, fresh.recipient_id), {
       by: `<@${actorId}>`,
-      reason: escapeNames(reason),
+      // pendingCard escapes it: escaping here too printed "&amp;amp;".
+      reason,
     })
   )
   // Approval is gone, so the help-channel line goes too.

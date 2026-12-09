@@ -11,7 +11,7 @@ import type { Env } from './config'
 import { actions, button, section, type Block } from './blocks'
 import { M, fmt } from './messages'
 import { listPendingNotes } from './notes'
-import { allSettings, setSettings } from './settings'
+import { allSettings, clearSettingsCache, setSettings } from './settings'
 import { addPin, deleteMessage, postMessage } from './slack'
 
 export function permalink(channel: string, ts: string): string {
@@ -27,7 +27,9 @@ function digestText(count: number): string {
 async function buildDigest(env: Env): Promise<void> {
   const pending = await listPendingNotes(env.DB)
   const blocks: Block[] = [section(digestText(pending.length))]
-  const oldest = pending[0]
+  // The oldest one that has a card: a note whose card never posted must not
+  // take the button away from everything queued behind it.
+  const oldest = pending.find((note) => note.review_ts)
   if (oldest?.review_ts) {
     blocks.push(
       actions(
@@ -40,6 +42,9 @@ async function buildDigest(env: Env): Promise<void> {
     )
   }
 
+  // Read past the cache: another isolate may have replaced the digest since
+  // this one last looked, and deleting a stale ts leaves two pinned.
+  clearSettingsCache()
   const settings = await allSettings(env.DB)
   const oldTs = settings.digest_ts
   const oldChannel = settings.digest_channel

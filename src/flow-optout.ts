@@ -5,11 +5,12 @@
 // were cancelled this way.
 
 import { modal, section } from './blocks'
-import { cancelledCard } from './cards'
+import { approvedCard, cancelledCard, pendingCard } from './cards'
 import type { Env } from './config'
 import { refreshDigest } from './digest'
 import { cardInfoFor } from './flow-send'
-import { dropFeedNote } from './feed'
+import { dropFeedNote, postFeedNote } from './feed'
+import { editCard } from './flow-review'
 import { republishHome } from './home'
 import { DELIVERY_DAY, localMidnightUTC } from './time'
 import { M, fmt } from './messages'
@@ -85,7 +86,7 @@ export async function runOptIn(env: Env, userId: string): Promise<void> {
   const tz = await userTz(env, userId)
   const late = Date.now() >= localMidnightUTC(DELIVERY_DAY, tz).getTime()
 
-  let restored = 0
+  const restoredIds: number[] = []
   let restoredPending = false
   if (!late) {
     const cancelled = await listCancelledByOptOut(env.DB, userId)
@@ -96,7 +97,7 @@ export async function runOptIn(env: Env, userId: string): Promise<void> {
           : null
       if (!original) continue
       await restoreNoteAfterOptIn(env.DB, note.id, original)
-      restored += 1
+      restoredIds.push(note.id)
       if (original === 'pending') restoredPending = true
     }
   }
@@ -105,10 +106,37 @@ export async function runOptIn(env: Env, userId: string): Promise<void> {
   const dmChannel = await openDm(env, userId)
   const text = late
     ? M.optInTooLate
-    : restored === 0
+    : restoredIds.length === 0
       ? M.optInDone
-      : fmt(M.optInDoneN, { n: restored })
+      : fmt(M.optInDoneN, { n: restoredIds.length })
   await postMessage(env, { channel: dmChannel, text })
+
+  // Opting out rewrote each card to "cancelled" with no buttons, took the
+  // help-channel line away and told the sender it was off. Undo all three,
+  // or a restored pending note sits in the queue with nothing to click.
+  for (const id of restoredIds) {
+    try {
+      const fresh = await getNote(env.DB, id)
+      if (!fresh) continue
+      if (fresh.review_ts) {
+        const info = await cardInfoFor(env, fresh.recipient_id)
+        const card = fresh.status === 'approved' ? approvedCard(fresh, info) : pendingCard(fresh, info)
+        await editCard(env, fresh, card)
+      }
+      if (fresh.status === 'approved' && !fresh.feed_ts) await postFeedNote(env, fresh)
+      if (fresh.sender_ts) {
+        const senderDm = await openDm(env, fresh.sender_id)
+        const recipientName = await userDisplayMrkdwn(env, fresh.recipient_id)
+        await postMessage(env, {
+          channel: senderDm,
+          text: fmt(M.optInRestoredSender, { recipient: recipientName }),
+          thread_ts: fresh.sender_ts,
+        })
+      }
+    } catch (err) {
+      console.error('opt in restore failed', String(err))
+    }
+  }
 
   if (restoredPending) await refreshDigest(env)
   await republishHome(env, userId)

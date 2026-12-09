@@ -2,6 +2,11 @@
 // drip interval comes straight from the note count.
 
 export const DELIVERY_DAY = '2026-12-25'
+// 25 December starts first at UTC+14 and last at UTC-12. Before the first
+// nobody is due; after the last everybody is, whatever their timezone.
+const DELIVERY_DAY_UTC_MS = Date.parse(`${DELIVERY_DAY}T00:00:00Z`)
+export const FIRST_MIDNIGHT_MS = DELIVERY_DAY_UTC_MS - 14 * 60 * 60 * 1000
+export const LAST_MIDNIGHT_MS = DELIVERY_DAY_UTC_MS + 12 * 60 * 60 * 1000
 // The sender can withdraw until 1 hour before the recipient's local midnight.
 export const WITHDRAW_LEAD_MS = 60 * 60 * 1000
 

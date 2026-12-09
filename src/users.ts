@@ -86,11 +86,18 @@ export async function userDisplayPlain(env: Env, userId: string): Promise<string
 
 // Timezone from users.info (tz), fallback UTC.
 export async function userTz(env: Env, userId: string): Promise<string> {
+  return (await userTzOrNull(env, userId)) ?? 'UTC'
+}
+
+// The same, but a lookup that failed says so (null) instead of passing for
+// UTC. The delivery schedule needs the difference: a rate-limited users.info
+// read as UTC would hand someone in New York their notes five hours early.
+export async function userTzOrNull(env: Env, userId: string): Promise<string | null> {
   try {
     const user = await slackUser(env, userId)
     return user?.tz || 'UTC'
   } catch {
-    return 'UTC'
+    return null
   }
 }
 

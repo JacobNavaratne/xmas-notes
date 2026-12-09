@@ -4,6 +4,8 @@
 import { escapeBody, snippet } from './escape'
 import { SECTION_MAX, context, section, type Block } from './blocks'
 
+const QUOTE = '> '
+
 export function renderBody(body: string): string {
   return escapeBody(body)
 }
@@ -12,14 +14,16 @@ export function renderBody(body: string): string {
 // rather than like a form field. Escaped first: a quoted <!channel> is still
 // a ping.
 export function quotedSections(body: string): Block[] {
-  return chunkText(renderBody(body)).map((part) =>
-    section(
-      part
-        .split('\n')
-        .map((line) => `> ${line}`)
-        .join('\n')
-    )
-  )
+  // The "> " counts towards Slack's section limit, so lines are quoted (and
+  // overlong ones split) before they are packed, never after: quoting a full
+  // chunk afterwards pushed it past the limit and Slack refused the message.
+  const room = SECTION_MAX - QUOTE.length
+  const quoted = renderBody(body)
+    .split('\n')
+    .flatMap((line) => chunkText(line, room))
+    .map((line) => `${QUOTE}${line}`)
+    .join('\n')
+  return chunkText(quoted).map(section)
 }
 
 // Pack rendered text into sections of at most SECTION_MAX chars, splitting on

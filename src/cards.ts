@@ -14,10 +14,12 @@ export interface CardInfo {
   recipientName: string // already escaped for display, or a live mention
 }
 
-function requestLine(note: Note, info: CardInfo): Block {
+// Both ends are ids: the copy wraps each one in <@…>, so a display name here
+// would print as a broken mention.
+function requestLine(note: Note): Block {
   const line = note.anonymous
-    ? fmt(M.reviewRequestAnon, { sender: note.sender_id, recipient: info.recipientName })
-    : fmt(M.reviewRequest, { sender: note.sender_id, recipient: info.recipientName })
+    ? fmt(M.reviewRequestAnon, { sender: note.sender_id, recipient: note.recipient_id })
+    : fmt(M.reviewRequest, { sender: note.sender_id, recipient: note.recipient_id })
   return section(line)
 }
 
@@ -47,7 +49,7 @@ export function pendingCard(
   info: CardInfo,
   retracted?: { by: string; reason: string }
 ): Block[] {
-  const blocks = [requestLine(note, info), ...quotedSections(note.body), capLine(note, info), reviewButtons(note)]
+  const blocks = [requestLine(note), ...quotedSections(note.body), capLine(note, info), reviewButtons(note)]
   if (retracted) {
     blocks.push(context(fmt(M.cardRetracted, { by: retracted.by, reason: escapeNames(retracted.reason) })))
   }
@@ -56,7 +58,7 @@ export function pendingCard(
 
 export function approvedCard(note: Note, info: CardInfo): Block[] {
   return [
-    requestLine(note, info),
+    requestLine(note),
     ...quotedSections(note.body),
     capLine(note, info),
     section(
@@ -72,7 +74,7 @@ export function approvedCard(note: Note, info: CardInfo): Block[] {
 }
 
 function verdictCard(note: Note, info: CardInfo, verdict: string): Block[] {
-  return [requestLine(note, info), ...quotedSections(note.body), capLine(note, info), section(verdict)]
+  return [requestLine(note), ...quotedSections(note.body), capLine(note, info), section(verdict)]
 }
 
 export function rejectedCard(note: Note, info: CardInfo): Block[] {
