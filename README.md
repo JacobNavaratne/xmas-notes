@@ -3,18 +3,20 @@
 [![Hackatime](https://hackatime.hackclub.com/api/v1/badge/U0AEYDUCLKF/xmas-notes)](https://hackatime.hackclub.com/api/v1/badge/U0AEYDUCLKF/xmas-notes)
 
 A Slack bot for one Hack Club workspace. Anyone DMs it a Christmas note for
-another member, a human reviews it, and the recipient gets it at midnight on
-25 December in their own timezone, one at a time through the morning. No
-website, no email, no mobile app. Everything happens in Slack.
+another member, a human approves or denies it, and on Christmas Day every
+approved note for a person arrives in one go at midnight in their own
+timezone, as a single message. No website, no email, no mobile app. Everything
+happens in Slack.
 
 ## What it does
 
 - Anyone in the workspace DMs the bot; no allowlist, no signup.
-- Notes go to one private review channel as cards; a human approves or rejects.
-- Approved notes drip to the recipient starting at their local midnight on
-  25 December, spaced by note count (hourly / 30 min / 15 min).
+- Notes go to one private review channel as cards: who wants to send what to
+  whom, the note in a quote box, and two buttons (approve / deny).
+- Approved notes stay queued until the recipient's local midnight on
+  25 December, then arrive together in one message. No drip, no heads-up.
 - Senders get threaded DMs for every decision on their notes.
-- Recipients get a heads-up on 23 December and can opt out with one switch.
+- Recipients can opt out any time before delivery with one switch.
 - Admins get settings, roles, bans, audit log and numbers as modals in the
   App Home tab.
 - The review channel keeps one pinned digest message with the live queue count.
@@ -22,7 +24,7 @@ website, no email, no mobile app. Everything happens in Slack.
 ## Stack
 
 - Cloudflare Worker (TypeScript) + one D1 database.
-- One cron trigger, every 10 minutes. No queue service, no per-note timers.
+- One cron trigger, every minute. No queue service, no per-note timers.
 - Plain `fetch` to `https://slack.com/api/<method>`, hand-built Block Kit JSON.
   No Slack SDK.
 

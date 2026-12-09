@@ -198,9 +198,10 @@ export async function homeBlocks(
     return blocks
   }
 
-  // Notes page: intro, the write button (or why it is not there), then the
-  // list, then the opt-out switch. The help line lives in the DMs.
+  // Notes page: intro, the arrival promise, the write button (or why it is
+  // not there), then the list, then the opt-out switch.
   blocks.push(section(M.homeIntro))
+  blocks.push(context(M.homeArrival))
 
   const demo = await demoState(env)
   if (demo.on && (await inDemo(env, person))) {

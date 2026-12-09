@@ -84,7 +84,6 @@ const SETTINGS_FIELDS: SettingsField[] = [
   { block: 'block_set_open', action: 'open', key: 'submissions_open', label: 'setSubmissionsOpen', kind: 'time' },
   { block: 'block_set_submissions', action: 'submissions', key: 'submissions_close', label: 'setSubmissionsClose', kind: 'time' },
   { block: 'block_set_review', action: 'review', key: 'review_close', label: 'setReviewClose', kind: 'time' },
-  { block: 'block_set_heads', action: 'heads', key: 'heads_up_at', label: 'setHeadsUp', kind: 'time' },
   // Demo lives in its own modal now: one screen per job.
   { block: 'block_set_paused', action: 'paused', key: 'submissions_paused', label: 'setPaused', kind: 'toggle' },
   { block: 'block_set_anon', action: 'anon', key: 'allow_anonymous', label: 'setAllowAnonymous', kind: 'toggle' },

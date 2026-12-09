@@ -1,39 +1,44 @@
-// The review card. Every state of a note in the review channel is built here,
-// and the preview goes through the same renderBody as delivery.
+// The review card, in the shape Freddie asked for: one line saying who wants
+// to send what to whom, the note itself in a quote box, and exactly two
+// buttons. Nothing else to read, nothing else to click.
 
 import { actions, button, context, section, type Block } from './blocks'
 import { escapeNames } from './escape'
 import { M, fmt } from './messages'
-import { previewText } from './render'
+import { quotedSections } from './render'
 import type { Note } from './notes'
 
 export interface CardInfo {
   n: number // recipient's total against the cap
   cap: number
-  recipientName: string // already escaped for display
+  recipientName: string // already escaped for display, or a live mention
 }
 
-function noteLine(note: Note, info: CardInfo): Block {
-  return section(
-    fmt(M.reviewNoteLine, { n: info.n, cap: info.cap, recipient: info.recipientName })
-  )
+function requestLine(note: Note, info: CardInfo): Block {
+  const line = note.anonymous
+    ? fmt(M.reviewRequestAnon, { sender: note.sender_id, recipient: info.recipientName })
+    : fmt(M.reviewRequest, { sender: note.sender_id, recipient: info.recipientName })
+  return section(line)
 }
 
-function fromLine(note: Note): Block {
-  const who = fmt(M.reviewFrom, { sender: note.sender_id })
-  const text = note.anonymous ? `${who} ${M.reviewAnon}` : who
-  return section(text)
-}
-
-function previewBlock(note: Note): Block {
-  return section(`${M.reviewPreview}\n${previewText(note.body)}`)
+function capLine(note: Note, info: CardInfo): Block {
+  return context(fmt(M.reviewNoteLine, { n: info.n, cap: info.cap, recipient: info.recipientName }))
 }
 
 function reviewButtons(note: Note): Block {
   return actions(
-    button({ action_id: 'review_approve', text: M.btnApprove, style: 'primary', value: String(note.id) }),
-    button({ action_id: 'review_reject', text: M.btnReject, style: 'danger', value: String(note.id) }),
-    button({ action_id: 'review_read', text: M.btnRead, value: String(note.id) })
+    button({
+      action_id: 'review_approve',
+      text: M.btnApprove,
+      style: 'primary',
+      value: String(note.id),
+    }),
+    button({
+      action_id: 'review_reject',
+      text: M.btnReject,
+      style: 'danger',
+      value: String(note.id),
+    })
   )
 }
 
@@ -42,7 +47,7 @@ export function pendingCard(
   info: CardInfo,
   retracted?: { by: string; reason: string }
 ): Block[] {
-  const blocks = [noteLine(note, info), fromLine(note), previewBlock(note), reviewButtons(note)]
+  const blocks = [requestLine(note, info), ...quotedSections(note.body), capLine(note, info), reviewButtons(note)]
   if (retracted) {
     blocks.push(context(fmt(M.cardRetracted, { by: retracted.by, reason: escapeNames(retracted.reason) })))
   }
@@ -51,9 +56,9 @@ export function pendingCard(
 
 export function approvedCard(note: Note, info: CardInfo): Block[] {
   return [
-    noteLine(note, info),
-    fromLine(note),
-    previewBlock(note),
+    requestLine(note, info),
+    ...quotedSections(note.body),
+    capLine(note, info),
     section(
       fmt(M.cardApproved, {
         reviewer: note.reviewed_by ?? '',
@@ -67,7 +72,7 @@ export function approvedCard(note: Note, info: CardInfo): Block[] {
 }
 
 function verdictCard(note: Note, info: CardInfo, verdict: string): Block[] {
-  return [noteLine(note, info), fromLine(note), previewBlock(note), section(verdict)]
+  return [requestLine(note, info), ...quotedSections(note.body), capLine(note, info), section(verdict)]
 }
 
 export function rejectedCard(note: Note, info: CardInfo): Block[] {

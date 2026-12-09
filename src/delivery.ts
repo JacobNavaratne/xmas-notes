@@ -1,0 +1,64 @@
+// Christmas morning, in one go. Every approved note for one person arrives as
+// a single DM: a header, each note quoted with who it is from, and a closing
+// line. Only split into several messages when the block limit forces it, and
+// even then they are sent back to back with no pacing.
+
+import { MESSAGE_BLOCKS_MAX, context, divider, section, type Block } from './blocks'
+import { M, fmt } from './messages'
+import type { Note } from './notes'
+import { quotedSections } from './render'
+
+export interface DeliveryMessage {
+  text: string
+  blocks: Block[]
+}
+
+// Header, dividers and the closing line need room too.
+const RESERVE = 4
+
+function fromLine(note: Note): Block {
+  return context(
+    note.anonymous ? M.deliveryFromAnon : fmt(M.deliveryFrom, { sender: note.sender_id })
+  )
+}
+
+function noteBlocks(note: Note): Block[] {
+  return [divider(), ...quotedSections(note.body), fromLine(note)]
+}
+
+// Builds the DMs for one recipient. Deterministic and pure, so the tests can
+// hold the exact shape still.
+export function buildDeliveryMessages(notes: Note[]): DeliveryMessage[] {
+  if (notes.length === 0) return []
+
+  // Group notes so no message exceeds the block limit.
+  const groups: Note[][] = []
+  let current: Note[] = []
+  let used = 0
+  for (const note of notes) {
+    const size = noteBlocks(note).length
+    if (current.length > 0 && RESERVE + used + size > MESSAGE_BLOCKS_MAX) {
+      groups.push(current)
+      current = []
+      used = 0
+    }
+    current.push(note)
+    used += size
+  }
+  if (current.length > 0) groups.push(current)
+
+  const total = notes.length
+  return groups.map((group, index) => {
+    const first = index === 0
+    const last = index === groups.length - 1
+    const head = first
+      ? section(total === 1 ? M.deliveryOne : fmt(M.deliveryMany, { n: total }))
+      : section(M.deliveryContinued)
+    const blocks: Block[] = [head, ...group.flatMap(noteBlocks)]
+    if (last) blocks.push(context(M.deliveryClosing))
+    return {
+      text: total === 1 ? M.deliveryFallbackOne : fmt(M.deliveryFallback, { n: total }),
+      blocks,
+    }
+  })
+}

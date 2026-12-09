@@ -103,12 +103,14 @@ const DRAFTS = {
     'Your note to {recipient} was approved. It will arrive at their local midnight on 25 December.',
 
   // --- review card ---
-  reviewNoteLine: 'Note {n} of {cap} to {recipient}',
+  reviewNoteLine: 'note {n} of {cap} for them',
   reviewFrom: 'from <@{sender}>',
   reviewAnon: '(wants to be anonymous)',
   reviewPreview: 'Preview:',
-  btnApprove: 'Approve',
-  btnReject: 'Reject',
+  reviewRequest: '<@{sender}> wants to send a note to <@{recipient}>',
+  reviewRequestAnon: '<@{sender}> wants to send an anon note to <@{recipient}>',
+  btnApprove: 'approve',
+  btnReject: 'deny',
   btnRead: 'Read the whole thing',
   readModalTitle: 'The whole note',
   close: 'Close',
@@ -201,6 +203,17 @@ const DRAFTS = {
   noteMore: 'Only {n} more to go.',
   noteLast: "That was the last one. Happy Christmas!",
 
+  // --- christmas morning: every note in one go ---
+  deliveryOne: ':christmas_tree: a christmas note for you',
+  deliveryMany: ':christmas_tree: {n} christmas notes for you',
+  deliveryContinued: ':santa: still more...',
+  deliveryFrom: 'from <@{sender}>',
+  deliveryFromAnon: 'from an anonymous santa',
+  deliveryClosing: "that's all of them. happy christmas :heart:",
+  deliveryFallback: 'your christmas notes have arrived!',
+  deliveryFallbackOne: 'a christmas note has arrived!',
+  homeArrival: 'They all arrive together at midnight on 25 December, in your timezone.',
+
   // --- held notes (review_close) ---
   heldN: '{n} of your notes were held: the review window closed before they were reviewed. They will not be sent.',
   heldOne: 'One of your notes was held: the review window closed before it was reviewed. It will not be sent.',
@@ -212,10 +225,10 @@ const DRAFTS = {
   digestButton: 'Open the oldest one',
 
   // --- help channel feed (posted on approval, revealed on delivery) ---
-  feedSent: '<@{sender}> sent a note to someone',
-  feedAnonSent: 'someone sent a note to someone',
-  feedRevealed: '<@{sender}> sent a note to <@{recipient}>',
-  feedAnonRevealed: 'an anonymous note arrived for <@{recipient}>',
+  feedSent: 'a message has been added to the list',
+  feedAnonSent: 'a message has been added to the list',
+  feedRevealed: '<@{sender}> has sent a thing to <@{recipient}>',
+  feedAnonRevealed: 'an anonymous message has been sent to <@{recipient}>',
 
   // --- admin block ---
   adminSettings: 'Settings',

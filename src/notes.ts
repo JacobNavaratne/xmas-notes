@@ -304,6 +304,37 @@ export async function listDueNotes(db: D1Database, nowIsoStr: string, limit = 50
   return rows.results ?? []
 }
 
+// Everyone with notes that are due right now: the delivery pass works one
+// person at a time so all of their notes travel in one message.
+export async function listRecipientsDue(db: D1Database, nowIsoStr: string): Promise<string[]> {
+  const rows = await db
+    .prepare(
+      `SELECT recipient_id FROM notes
+       WHERE status = 'approved' AND send_at IS NOT NULL AND send_at <= ?1
+       GROUP BY recipient_id
+       ORDER BY recipient_id`
+    )
+    .bind(nowIsoStr)
+    .all<{ recipient_id: string }>()
+  return (rows.results ?? []).map((r) => r.recipient_id)
+}
+
+export async function listNotesDueFor(
+  db: D1Database,
+  recipientId: string,
+  nowIsoStr: string
+): Promise<Note[]> {
+  const rows = await db
+    .prepare(
+      `SELECT * FROM notes
+       WHERE recipient_id = ?1 AND status = 'approved' AND send_at IS NOT NULL AND send_at <= ?2
+       ORDER BY id ASC`
+    )
+    .bind(recipientId, nowIsoStr)
+    .all<Note>()
+  return rows.results ?? []
+}
+
 // Statuses for cancelling or restoring in bulk, with their original status
 // preserved in reject_detail so opt-in can put them back exactly.
 export async function listByRecipientAndStatus(

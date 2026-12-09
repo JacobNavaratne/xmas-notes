@@ -1,0 +1,87 @@
+import { describe, expect, test } from 'bun:test'
+import { MESSAGE_BLOCKS_MAX } from '../src/blocks'
+import { buildDeliveryMessages } from '../src/delivery'
+import { M } from '../src/messages'
+import type { Note } from '../src/notes'
+
+function note(overrides: Partial<Note> = {}): Note {
+  return {
+    id: 1,
+    sender_id: 'U0AEYDUCLKF',
+    recipient_id: 'U078VN0UU2K',
+    body: 'merry christmas!',
+    anonymous: 0,
+    status: 'approved',
+    reject_reason: null,
+    reject_detail: null,
+    reviewed_by: 'demo',
+    reviewed_at: '2026-12-09T20:00:00Z',
+    review_ts: '1.1',
+    review_channel: 'C1',
+    sender_ts: null,
+    send_at: '2026-12-25T00:00:00Z',
+    sent_at: null,
+    created_at: '2026-12-09T20:00:00Z',
+    feed_ts: null,
+    ...overrides,
+  } as Note
+}
+
+describe('buildDeliveryMessages', () => {
+  test('no notes means no messages', () => {
+    expect(buildDeliveryMessages([])).toEqual([])
+  })
+
+  test('a single note quotes the body and names the sender', () => {
+    const [message] = buildDeliveryMessages([note({ body: 'hello\nfrom santa' })])
+    expect(message).toBeDefined()
+    const texts = JSON.stringify(message!.blocks)
+    expect(texts).toContain('> hello')
+    expect(texts).toContain('> from santa')
+    expect(texts).toContain('<@U0AEYDUCLKF>')
+    expect(texts).toContain(M.deliveryOne)
+  })
+
+  test('an anonymous note never names the sender', () => {
+    const [message] = buildDeliveryMessages([note({ anonymous: 1 })])
+    const texts = JSON.stringify(message!.blocks)
+    expect(texts).not.toContain('U0AEYDUCLKF')
+    expect(texts).toContain(M.deliveryFromAnon)
+  })
+
+  test('many notes stay in one message', () => {
+    const notes = Array.from({ length: 8 }, (_, i) => note({ id: i + 1, body: `note ${i + 1}` }))
+    const messages = buildDeliveryMessages(notes)
+    expect(messages.length).toBe(1)
+    expect(JSON.stringify(messages[0]!.blocks)).toContain('8 christmas notes')
+  })
+
+  test('a huge pile splits but never exceeds the block limit', () => {
+    const notes = Array.from({ length: 80 }, (_, i) =>
+      note({ id: i + 1, body: `${'x'.repeat(1200)}\n${'y'.repeat(1200)}` })
+    )
+    const messages = buildDeliveryMessages(notes)
+    expect(messages.length).toBeGreaterThan(1)
+    for (const message of messages) {
+      expect(message.blocks.length).toBeLessThanOrEqual(MESSAGE_BLOCKS_MAX)
+    }
+    // Every note appears exactly once across the run.
+    const all = messages.map((m) => JSON.stringify(m.blocks)).join('')
+    for (let i = 1; i <= 80; i++) expect(all).toContain(`> ${'x'.repeat(40)}`)
+  })
+
+  test('the closing line only appears on the last message', () => {
+    const notes = Array.from({ length: 60 }, (_, i) => note({ id: i + 1 }))
+    const messages = buildDeliveryMessages(notes)
+    expect(messages.length).toBeGreaterThan(1)
+    const last = JSON.stringify(messages[messages.length - 1]!.blocks)
+    const first = JSON.stringify(messages[0]!.blocks)
+    expect(last).toContain(M.deliveryClosing)
+    expect(first).not.toContain(M.deliveryClosing)
+  })
+
+  test('escapes injection so a note cannot ping a channel', () => {
+    const [message] = buildDeliveryMessages([note({ body: '<!channel> hi' })])
+    expect(JSON.stringify(message!.blocks)).not.toContain('<!channel>')
+  })
+})

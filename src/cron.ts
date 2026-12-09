@@ -1,6 +1,7 @@
-// The only scheduler: one cron, every 10 minutes. Every send is a send_at on
-// a row. Order inside a run: hold at review_close, heads-ups, midnight
-// scheduling + announcements, due deliveries, then the 60-day body blank.
+// The only scheduler: one cron, every minute. Every send is a send_at on a
+// row. Order inside a run: hold at review_close, stamp due notes with the
+// recipient's christmas midnight, deliver each person's whole pile in one
+// message, then the 60-day body blank.
 
 import { heldCard } from './cards'
 import type { Env } from './config'
@@ -10,20 +11,19 @@ import { demoLog, demoState, virtualNow } from './demo'
 import { refreshDigest } from './digest'
 import { editCard } from './flow-review'
 import { cardInfoFor } from './flow-send'
-import { DELIVERY_DAY, cadenceKey, intervalMinutesFor, localMidnightUTC } from './time'
+import { DELIVERY_DAY, localMidnightUTC } from './time'
 import { M, fmt } from './messages'
 import {
-  countApprovedFor,
   getNote,
   holdNote,
-  listDueNotes,
+  listNotesDueFor,
   listPendingHeldNotes,
+  listRecipientsDue,
   markSent,
-  setSendAt,
   statusCounts,
 } from './notes'
 import { getPerson } from './people'
-import { noteSections } from './render'
+import { buildDeliveryMessages } from './delivery'
 import { allSettings, getIsoSetting, setSettings } from './settings'
 import { addPin, openDm, postMessage } from './slack'
 import { userTz } from './users'
@@ -35,9 +35,8 @@ export async function runCron(env: Env): Promise<void> {
   const steps: [string, (env: Env, now: Date) => Promise<void>][] = [
     ['up', announceUp],
     ['hold', holdClosedReviews],
-    ['heads_up', sendHeadsUps],
-    ['schedule', scheduleMidnights],
-    ['deliver', deliverDue],
+    ['schedule', scheduleChristmas],
+    ['deliver', deliverAll],
     ['blank', blankOldBodies],
     ['digest', ensureDigest],
   ]
@@ -99,220 +98,67 @@ async function holdClosedReviews(env: Env, now: Date): Promise<void> {
   await refreshDigest(env)
 }
 
-// --- 23 December: one heads-up per recipient holding approved notes ---
+// --- christmas day: every approved note is stamped with the recipient's own
+// midnight, all at the same time. Nothing is staggered any more: everyone's
+// notes land together, in one go. ---
 
-async function sendHeadsUps(env: Env, now: Date): Promise<void> {
-  // Demo sends its own heads-up at approval time (a minute before delivery),
-  // so the 24-hour heads-up must not fire on top of it.
-  if ((await demoState(env)).on) return
-  const headsUpAt = await getIsoSetting(env.DB, 'heads_up_at')
-  if (!headsUpAt || now < headsUpAt) return
-
+async function scheduleChristmas(env: Env, now: Date): Promise<void> {
   const rows = await env.DB
     .prepare(
-      "SELECT recipient_id, COUNT(*) AS n FROM notes WHERE status = 'approved' GROUP BY recipient_id"
+      "SELECT DISTINCT recipient_id FROM notes WHERE status = 'approved' AND send_at IS NULL"
     )
-    .all<{ recipient_id: string; n: number }>()
-
-  for (const row of rows.results ?? []) {
-    const recipientId = row.recipient_id
-    const person = await getPerson(env.DB, recipientId)
-    if (person?.opted_out) continue
-
-    const existing = await env.DB
-      .prepare('SELECT sent_at FROM heads_up WHERE recipient_id = ?1')
-      .bind(recipientId)
-      .first<{ sent_at: string | null }>()
-    if (existing?.sent_at) continue
-
-    // After their midnight the announcement has taken over; no heads-up.
-    const tz = await userTz(env, recipientId)
-    if (now.getTime() >= localMidnightUTC(DELIVERY_DAY, tz).getTime()) continue
-
-    try {
-      const dmChannel = await openDm(env, recipientId)
-      await postMessage(env, { channel: dmChannel, text: fmt(M.headsUp, { n: row.n }) })
-    } catch (err) {
-      console.error('heads-up failed', String(err))
-      if (!existing) {
-        // Row with sent_at NULL marks the attempt; next run retries.
-        await env.DB
-          .prepare('INSERT INTO heads_up (recipient_id, send_at, sent_at) VALUES (?1, ?2, NULL)')
-          .bind(recipientId, headsUpAt.toISOString())
-          .run()
-      }
-      continue
-    }
-
-    if (existing) {
-      await env.DB
-        .prepare('UPDATE heads_up SET sent_at = ?2 WHERE recipient_id = ?1')
-        .bind(recipientId, now.toISOString())
-        .run()
-    } else {
-      await env.DB
-        .prepare(
-          'INSERT INTO heads_up (recipient_id, send_at, sent_at) VALUES (?1, ?2, ?3)'
-        )
-        .bind(recipientId, headsUpAt.toISOString(), now.toISOString())
-        .run()
-    }
-  }
-}
-
-// --- the recipient's local midnight: announcement row, send_at pass, DM ---
-
-async function scheduleMidnights(env: Env, now: Date): Promise<void> {
-  // In demo the whole point is speed: anything approved and unscheduled goes
-  // out a minute from the demo clock instead of waiting for real midnight.
-  if ((await demoState(env)).on) {
-    const demoRows = await env.DB
-      .prepare(
-        "SELECT id FROM notes WHERE status = 'approved' AND send_at IS NULL ORDER BY id ASC"
-      )
-      .all<{ id: number }>()
-    const at = new Date(now.getTime() + 60_000).toISOString()
-    for (const row of demoRows.results ?? []) await setSendAt(env.DB, row.id, at)
-    return
-  }
-
-  const rows = await env.DB
-    .prepare(
-      "SELECT recipient_id, COUNT(*) AS n FROM notes WHERE status = 'approved' AND send_at IS NULL GROUP BY recipient_id"
-    )
-    .all<{ recipient_id: string; n: number }>()
-
-  for (const row of rows.results ?? []) {
-    const recipientId = row.recipient_id
-    const tz = await userTz(env, recipientId)
-    const midnight = localMidnightUTC(DELIVERY_DAY, tz)
-    const ann = await env.DB
-      .prepare('SELECT * FROM announcements WHERE recipient_id = ?1 AND day = ?2')
-      .bind(recipientId, DELIVERY_DAY)
-      .first<{ send_at: string; note_count: number; sent_at: string | null }>()
-
-    const unscheduled = await env.DB
-      .prepare(
-        "SELECT id FROM notes WHERE recipient_id = ?1 AND status = 'approved' AND send_at IS NULL ORDER BY reviewed_at ASC, id ASC"
-      )
-      .bind(recipientId)
-      .all<{ id: number }>()
-    const list = unscheduled.results ?? []
-
-    if (!ann) {
-      // Not their midnight yet: hold off.
-      if (now < midnight) continue
-      const interval = intervalMinutesFor(list.length)
-      for (let i = 0; i < list.length; i++) {
-        const at = new Date(midnight.getTime() + i * interval * 60_000)
-        await setSendAt(env.DB, (list[i] as { id: number }).id, at.toISOString())
-      }
-      await env.DB
-        .prepare(
-          'INSERT INTO announcements (recipient_id, day, send_at, note_count, sent_at) VALUES (?1, ?2, ?3, ?4, NULL)'
-        )
-        .bind(recipientId, DELIVERY_DAY, midnight.toISOString(), list.length)
-        .run()
-    } else if (list.length > 0) {
-      // Approved after the announcement (a retraction that came back, say):
-      // queue them behind everything already scheduled.
-      const last = await env.DB
-        .prepare('SELECT MAX(send_at) AS m FROM notes WHERE recipient_id = ?1 AND send_at IS NOT NULL')
-        .bind(recipientId)
-        .first<{ m: string | null }>()
-      const interval = intervalMinutesFor(list.length)
-      let base = last?.m ? Date.parse(last.m) : Math.max(now.getTime(), midnight.getTime())
-      if (base < now.getTime()) base = now.getTime()
-      for (let i = 0; i < list.length; i++) {
-        const at = new Date(base + (i + 1) * interval * 60_000)
-        await setSendAt(env.DB, (list[i] as { id: number }).id, at.toISOString())
-      }
-    }
-
-    // Send the announcement once (sent_at is the guard for the actual send).
-    const fresh = await env.DB
-      .prepare('SELECT note_count, sent_at FROM announcements WHERE recipient_id = ?1 AND day = ?2')
-      .bind(recipientId, DELIVERY_DAY)
-      .first<{ note_count: number; sent_at: string | null }>()
-    if (!fresh || fresh.sent_at) continue
-    const cadence = M[cadenceKey(intervalMinutesFor(fresh.note_count))]
-    try {
-      const dmChannel = await openDm(env, recipientId)
-      await postMessage(env, {
-        channel: dmChannel,
-        text: fmt(M.announcement, { n: fresh.note_count, cadence }),
-      })
-      await env.DB
-        .prepare('UPDATE announcements SET sent_at = ?3 WHERE recipient_id = ?1 AND day = ?2')
-        .bind(recipientId, DELIVERY_DAY, now.toISOString())
-        .run()
-      // In demo the release is the thing being watched: give the drip a
-      // visible starting gun in the demo channel.
-      if ((await demoState(env)).on) {
-        await demoLog(env, fmt(M.demoLogRelease, { recipient: recipientId, n: fresh.note_count }))
-      }
-    } catch (err) {
-      // Stays unsent and retries next run.
-      console.error('announcement failed', String(err))
-    }
-  }
-
-  // Repair: notes scheduled but no announcement row (crash between writes).
-  const orphans = await env.DB
-    .prepare(
-      `SELECT DISTINCT n.recipient_id AS recipient_id FROM notes n
-       WHERE n.send_at IS NOT NULL
-         AND NOT EXISTS (
-           SELECT 1 FROM announcements a WHERE a.recipient_id = n.recipient_id AND a.day = ?1
-         )`
-    )
-    .bind(DELIVERY_DAY)
     .all<{ recipient_id: string }>()
-  for (const row of orphans.results ?? []) {
-    const count = await env.DB
-      .prepare("SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND status = 'approved'")
-      .bind(row.recipient_id)
-      .first<{ n: number }>()
-    const tz = await userTz(env, row.recipient_id)
+
+  // Demo wants it now, not on 25 December.
+  const demo = await demoState(env)
+
+  for (const row of rows.results ?? []) {
+    const recipientId = row.recipient_id
+    const midnight = demo.on
+      ? new Date(now.getTime())
+      : localMidnightUTC(DELIVERY_DAY, await userTz(env, recipientId))
+
+    // Not their christmas yet: leave the notes waiting.
+    if (!demo.on && now < midnight) continue
+
     await env.DB
       .prepare(
-        'INSERT INTO announcements (recipient_id, day, send_at, note_count, sent_at) VALUES (?1, ?2, ?3, ?4, NULL)'
+        "UPDATE notes SET send_at = ?2 WHERE recipient_id = ?1 AND status = 'approved' AND send_at IS NULL"
       )
-      .bind(
-        row.recipient_id,
-        DELIVERY_DAY,
-        localMidnightUTC(DELIVERY_DAY, tz).toISOString(),
-        count?.n ?? 0
-      )
+      .bind(recipientId, midnight.toISOString())
       .run()
   }
 }
 
-// --- the drip: approved, send_at set, send_at <= now, batch of 50 ---
+// --- the delivery: one person, one message, every note at once ---
 
-async function deliverDue(env: Env, now: Date): Promise<void> {
-  const due = await listDueNotes(env.DB, now.toISOString(), 50)
-  for (const note of due) {
+async function deliverAll(env: Env, now: Date): Promise<void> {
+  const recipients = await listRecipientsDue(env.DB, now.toISOString())
+  const demo = await demoState(env)
+
+  for (const recipientId of recipients) {
     try {
-      const remaining = await countApprovedFor(env.DB, note.recipient_id, note.id)
-      const moreLine = remaining === 0 ? M.noteLast : fmt(M.noteMore, { n: remaining })
-      const fromLine = note.anonymous
-        ? M.noteFromAnon
-        : fmt(M.noteFrom, { sender: note.sender_id })
-      const blocks = noteSections({ body: note.body, fromLine, moreLine })
-      const dmChannel = await openDm(env, note.recipient_id)
-      await postMessage(env, {
-        channel: dmChannel,
-        text: `${fromLine} ${moreLine}`,
-        blocks,
-      })
-      await markSent(env.DB, note.id)
-      // The help-channel line now names both ends.
-      await revealFeedNote(env, note)
+      const notes = await listNotesDueFor(env.DB, recipientId, now.toISOString())
+      if (notes.length === 0) continue
+
+      const dmChannel = await openDm(env, recipientId)
+      for (const message of buildDeliveryMessages(notes)) {
+        await postMessage(env, { channel: dmChannel, text: message.text, blocks: message.blocks })
+      }
+
+      for (const note of notes) {
+        await markSent(env.DB, note.id)
+        // The help-channel line flips from "added to the list" to "sent".
+        await revealFeedNote(env, note)
+      }
+
+      if (demo.on) {
+        await demoLog(env, fmt(M.demoLogRelease, { recipient: recipientId, n: notes.length }))
+      }
     } catch (err) {
-      // A failed send stays approved and retries next run.
-      console.error('note delivery failed', String(err))
-      await logDebug(env.DB, 'deliver failed', `note ${note.id} ${String(err)}`)
+      // Nothing is marked sent on failure, so the next run retries cleanly.
+      console.error('delivery failed', String(err))
+      await logDebug(env.DB, 'deliver failed', `${recipientId} ${String(err)}`)
     }
   }
 }

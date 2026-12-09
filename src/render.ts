@@ -8,6 +8,20 @@ export function renderBody(body: string): string {
   return escapeBody(body)
 }
 
+// A long body split into quote blocks, so it reads like someone said it
+// rather than like a form field. Escaped first: a quoted <!channel> is still
+// a ping.
+export function quotedSections(body: string): Block[] {
+  return chunkText(renderBody(body)).map((part) =>
+    section(
+      part
+        .split('\n')
+        .map((line) => `> ${line}`)
+        .join('\n')
+    )
+  )
+}
+
 // Pack rendered text into sections of at most SECTION_MAX chars, splitting on
 // newlines first (escaping never introduces a newline, so a split can never
 // cut an entity in half).
