@@ -1,0 +1,249 @@
+// ===========================================================================
+//  xmas notes - ALL THE WORDING LIVES IN THIS FILE.
+//  Edit the text between the quotes, save, and deploy. Nothing else to touch.
+// ===========================================================================
+//
+//  HOW TO EDIT
+//    * Change the words between the quotes. Keep the quotes and the commas.
+//    * Leave a value as "" (empty) and the app falls back to the built-in
+//      wording, so a half-finished edit never shows a blank message.
+//    * {placeholders} in braces are swapped for real values by the bot
+//      (names, counts, times). Keep them exactly as written or the
+//      sentence will show a gap like {recipient}.
+//    * :emoji_name: works anywhere and becomes a real emoji, e.g. :santa:
+//      -> 🎅. Unknown codes are passed through untouched.
+//    * Do NOT rename or delete keys: the code looks each one up by name.
+//      A mistyped key is reported in the worker logs as
+//      "copy.js has an unknown key".
+//
+//  Each group below has a comment saying what it is for and which
+//  placeholders it needs.
+// ===========================================================================
+
+export default {
+  // --- routes / health ---
+  health: 'xmas notes is running',
+
+  // --- intro, first contact ---
+  intro:
+    "Hi! I'm xmas notes. Write a Christmas note for anyone in this workspace, a human checks it, and they get it at their local midnight on 25 December. Need help? Ask in <#{help_channel}>.",
+  dmNudge: 'Want to send a note? Use the button below.',
+  writeButton: 'Write a note',
+
+  // --- app home ---
+  homeTitle: 'xmas notes',
+  homeIntro:
+    'Write a Christmas note for anyone in this workspace. A human checks it, and they get it at their local midnight on 25 December, one at a time through the morning.',
+  homeYourNotes: 'Your notes',
+  homeNoNotes: "You haven't written any notes yet.",
+  homeSettings: 'Settings',
+  homeAdmin: 'Admin',
+  homeHelp: 'Need help? Ask in <#{help_channel}>.',
+
+  // --- write note modal ---
+  writeModalTitle: 'Write a note',
+  recipientLabel: 'To',
+  recipientPlaceholder: 'Their name or @mention',
+  bodyLabel: 'Your note',
+  bodyPlaceholder: 'Up to 2000 characters. Formatting like *bold* and links works.',
+  anonLabel: 'Send anonymously',
+  anonHint: 'Reviewers will still see who sent it. The recipient will not.',
+  writeSubmit: 'Send for review',
+  cancel: 'Cancel',
+
+  // --- validation, one copy per failure ---
+  errClosed: 'Submissions are closed for this year. Better luck next Christmas.',
+  errSenderBanned: "You can't send notes right now.",
+  errSenderOptedOut: "You're opted out, so you can't send notes. Opt back in first.",
+  errSelf: "You can't write a note to yourself.",
+  errRecipientNotFound: "I couldn't find that person in this workspace.",
+  errRecipientOptedOut: '{recipient} has opted out of xmas notes.',
+  errEmpty: 'Your note is empty.',
+  errTooLong: "That's over 2000 characters.",
+  errPairCap: "You've already sent {n} notes to {recipient} (limit {cap}).",
+  errSenderCap: "You've hit your limit of {cap} notes this year.",
+  errRecipientCap: "{recipient}'s postbox is full ({cap} notes).",
+
+  // --- sender confirmation (stored ts, threaded) ---
+  onItsWay: 'Your note to {recipient} is on its way to a reviewer.',
+  senderApproved:
+    'Your note to {recipient} was approved. It will arrive at their local midnight on 25 December.',
+
+  // --- review card ---
+  reviewNoteLine: 'Note {n} of {cap} to {recipient}',
+  reviewFrom: 'from <@{sender}>',
+  reviewAnon: '(wants to be anonymous)',
+  reviewPreview: 'Preview:',
+  btnApprove: 'Approve',
+  btnReject: 'Reject',
+  btnRead: 'Read the whole thing',
+  readModalTitle: 'The whole note',
+  close: 'Close',
+  errNotReviewer: "You can't do that. Reviewers only.",
+
+  // --- verdicts on the card ---
+  cardApproved: 'Approved by <@{reviewer}>. Queued for their local midnight on 25 December.',
+  btnRetract: 'Retract',
+  retractModalTitle: 'Retract approval',
+  retractReasonLabel: 'Why is it going back?',
+  retractReasonPlaceholder: 'Short reason',
+  retractSubmit: 'Retract',
+  cardRetracted: 'Approval retracted by *{by}*: {reason}',
+  cardRejected: 'Rejected ({reason})',
+  cardRejectedDetail: '{detail}',
+  cardWithdrawn: 'Withdrawn by the sender.',
+  cardCancelled: 'Cancelled ({reason}).',
+  cardHeld: 'Held: the review window closed before review.',
+
+  // --- reject modal ---
+  rejectModalTitle: 'Reject this note',
+  rejectReasonLabel: 'Why reject it?',
+  rejectOptUnkind: 'Unkind',
+  rejectOptSpam: 'Spam',
+  rejectOptOther: 'Other',
+  rejectOtherLabel: 'Tell them more (only for "other")',
+  rejectSubmit: 'Reject',
+  rejectReasonUnkind: 'unkind',
+  rejectReasonSpam: 'spam',
+  rejectReasonOther: 'other',
+  senderRejected: 'Your note to {recipient} was rejected ({reason}).',
+  senderRejectedOther: 'Your note to {recipient} was rejected (other): {detail}',
+  errRejectReason: 'Pick a reason.',
+  errRejectDetail: 'Add a short explanation for "other".',
+  errRetractReason: 'Give a reason for putting it back.',
+
+  // --- withdraw ---
+  btnWithdraw: 'Withdraw',
+  withdrawModalTitle: 'Withdraw this note?',
+  withdrawBody: 'Your note to {recipient} will be pulled out before it is sent. This cannot be undone.',
+  withdrawSubmit: 'Yes, withdraw',
+  withdrawTooLate: 'Too late to withdraw: it goes out at midnight, {recipient} time.',
+  errWithdrawTooLate: 'Too late to withdraw this note.',
+  errWithdrawState: 'This note can no longer be withdrawn.',
+
+  // --- status lines in "your notes" ---
+  statusPending: 'Waiting for review',
+  statusApproved: 'Approved, queued for midnight on 25 December',
+  statusSent: 'Delivered on 25 December',
+  statusHeld: 'Held: the review window closed first',
+  statusWithdrawn: 'Withdrawn by you',
+  statusRejected: 'Rejected ({reason})',
+  statusCancelled: 'Cancelled ({reason})',
+
+  // --- opt out / opt in ---
+  btnOptOut: 'Opt out of xmas notes',
+  btnOptIn: 'Opt back in',
+  optOutWarnTitle: 'Opt out?',
+  optOutWarnBody:
+    'This stops Christmas notes coming to you, and it also stops you sending them. Any notes already waiting for you get cancelled. You can opt back in before your local midnight on 25 December.',
+  optOutSubmit: 'Yes, opt out',
+  optOutDone: "You're opted out. No notes were waiting for you.",
+  optOutDoneN: "You're opted out. The {n} notes waiting for you were cancelled. Opt back in before your local midnight to get them back.",
+  optOutCancelledSender: 'Your note to {recipient} was cancelled: they opted out of xmas notes.',
+  optInDone: "You're opted back in.",
+  optInDoneN: "You're opted back in. {n} notes were restored.",
+  optInTooLate: "You're opted back in, but your midnight has passed, so the cancelled notes stay cancelled.",
+
+  // --- ban ---
+  bannedNotice: "You're banned from sending notes: {reason}. You can still receive them.",
+  banDone: "You've been banned from sending xmas notes: {reason}. You can still receive notes.",
+  banDoneN: "You've been banned from sending xmas notes: {reason}. Your {n} unfinished notes were rejected. You can still receive notes.",
+  errBanReason: 'Give a reason for the ban.',
+
+  // --- heads-up (23 December) ---
+  headsUp:
+    'Heads up: {n} Christmas notes are waiting for you. They start arriving at your local midnight on 25 December, one at a time. You can opt out any time before then from my home tab.',
+
+  // --- announcement at local midnight ---
+  announcement:
+    '{n} Christmas notes are on their way! One every {cadence}, starting now. You can opt out any time from my home tab.',
+  cadenceHourly: 'hour',
+  cadence30: '30 minutes',
+  cadence15: '15 minutes',
+
+  // --- each delivered note ---
+  noteFrom: 'from <@{sender}>',
+  noteFromAnon: 'from an anon of christmas notes',
+  noteMore: 'Only {n} more to go.',
+  noteLast: "That was the last one. Happy Christmas!",
+
+  // --- held notes (review_close) ---
+  heldN: '{n} of your notes were held: the review window closed before they were reviewed. They will not be sent.',
+  heldOne: 'One of your notes was held: the review window closed before it was reviewed. It will not be sent.',
+
+  // --- pinned digest ---
+  digestN: '{n} notes waiting for review',
+  digestOne: '1 note waiting for review',
+  digestZero: 'Nothing waiting for review',
+  digestButton: 'Open the oldest one',
+
+  // --- admin block ---
+  adminSettings: 'Settings',
+  adminRoles: 'Reviewers and admins',
+  adminBans: 'Bans',
+  adminAudit: 'Audit log',
+  adminNumbers: 'Numbers',
+  errNotAdmin: "You're not an admin.",
+
+  // --- admin settings modal ---
+  settingsModalTitle: 'Settings',
+  setSubmissionsClose: 'Submissions close (UTC)',
+  setReviewClose: 'Review closes (UTC)',
+  setHeadsUp: 'Heads-up time (UTC)',
+  setCapPair: 'Max notes per sender to one person',
+  setCapSender: 'Max notes per sender',
+  setCapRecipient: 'Max notes per recipient',
+  setSubmit: 'Save',
+  errBadTime: '{label} needs to be a UTC time like 2026-12-23T12:00:00Z.',
+  errBadCap: '{label} needs to be a whole number of 1 or more.',
+
+  // --- admin roles modal ---
+  rolesModalTitle: 'Reviewers and admins',
+  roleAddReviewer: 'Add reviewer',
+  roleRemoveReviewer: 'Remove reviewer',
+  roleAddAdmin: 'Add admin',
+  roleRemoveAdmin: 'Remove admin',
+  roleSubmit: 'Apply',
+  errRoleNone: 'Pick at least one change to apply.',
+  errOwnerProtected: 'The owner cannot be demoted.',
+
+  // --- admin bans modal ---
+  bansModalTitle: 'Bans',
+  banUserLabel: 'Ban this person',
+  banReasonLabel: 'Reason (they see it)',
+  banSubmit: 'Ban',
+  errBanUser: 'Pick someone to ban.',
+  unbanButtonNamed: 'Unban {name}',
+  unbanButton: 'Unban',
+  bannedListTitle: 'Banned right now',
+  bannedNone: 'Nobody is banned.',
+
+  // --- admin audit modal ---
+  auditModalTitle: 'Audit log',
+  auditEmpty: 'Nothing logged yet.',
+  auditRow: '{when} · <@{actor}> {action}',
+  auditRowTarget: '{when} · <@{actor}> {action} {target}',
+  auditRowDetail: '{when} · <@{actor}> {action} {target}: {detail}',
+  auditSettings: 'updated settings',
+  auditReviewerAdd: 'added a reviewer',
+  auditReviewerRemove: 'removed a reviewer',
+  auditAdminAdd: 'gave admin to',
+  auditAdminRemove: 'took admin from',
+  auditBan: 'banned',
+  auditUnban: 'unbanned',
+
+  // --- admin numbers modal ---
+  numbersModalTitle: 'Numbers',
+  numPending: 'Pending',
+  numApproved: 'Approved',
+  numSent: 'Sent',
+  numRejected: 'Rejected',
+  numHeld: 'Held',
+  numWithdrawn: 'Withdrawn',
+  numCancelled: 'Cancelled',
+  numSenders: 'Distinct senders',
+  numRecipients: 'Distinct recipients',
+  numOptedOut: 'Opted out',
+  numBanned: 'Banned',
+  numAdmins: 'Admins',
+}

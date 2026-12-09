@@ -1,8 +1,14 @@
-// Every user-facing string lives here, one key per slot, {placeholders} in
-// braces. Nothing else in the codebase contains literal user-facing copy.
-// This ships with draft wording; the owner replaces it wholesale.
+// Every user-facing string has a slot here, {placeholders} in braces. The
+// wording itself lives in copy.js (the file the owner edits); the text below
+// is the FALLBACK used whenever copy.js leaves a key empty, so a blanked key
+// still renders a sensible sentence instead of a hole.
+//
+// Every value is also run through emojify(), so :santa: works in any slot.
 
-export const M = {
+import copy from '../copy.js'
+import { emojify } from './emoji'
+
+const DRAFTS = {
   // --- routes / health ---
   health: 'xmas notes is running',
 
@@ -230,7 +236,27 @@ export const M = {
   numAdmins: 'Admins',
 } as const
 
-export type MessageKey = keyof typeof M
+export type MessageKey = keyof typeof DRAFTS
+
+// copy.js overrides the drafts one key at a time: a blank or missing value
+// keeps the draft, an unknown key is logged once so a typo does not silently
+// do nothing, and :emoji: shortcodes resolve here so no call site cares.
+const OVERRIDES: Record<string, unknown> = copy as Record<string, unknown>
+
+function build(): Record<MessageKey, string> {
+  const out: Record<string, string> = {}
+  for (const key of Object.keys(DRAFTS) as MessageKey[]) {
+    const override = OVERRIDES[key]
+    const value = typeof override === 'string' && override.trim() !== '' ? override : DRAFTS[key]
+    out[key] = emojify(value)
+  }
+  for (const key of Object.keys(OVERRIDES)) {
+    if (!(key in DRAFTS)) console.error(`copy.js has an unknown key: ${key}`)
+  }
+  return out as Record<MessageKey, string>
+}
+
+export const M: Record<MessageKey, string> = build()
 
 // Substitute {placeholders}. A missing key is left visible as {key} so tests
 // and eyeballs catch it instead of silently rendering an empty gap.
