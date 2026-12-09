@@ -77,7 +77,10 @@ export function buildDeliveryMessages(notes: Note[]): DeliveryMessage[] {
         })
       )
     )
-    if (last) blocks.push(context(M.deliveryClosing, M.creditLine))
+    if (last) {
+      blocks.push(context(M.deliveryClosing))
+      blocks.push(context(M.creditLine))
+    }
     return {
       text: total === 1 ? M.deliveryFallbackOne : fmt(M.deliveryFallback, { n: total }),
       blocks,
