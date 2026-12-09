@@ -17,4 +17,4 @@ crons = ["*/10 * * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "xmas-notes"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "0ff0cb68-440a-465e-beaa-306d62f45944"
