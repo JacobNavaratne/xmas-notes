@@ -1,0 +1,20 @@
+{
+  "name": "xmas-notes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A Slack bot for one Hack Club workspace: DM a Christmas note, human review, delivered at the recipient's local midnight.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "check": "npm run typecheck && npm test",
+    "db:schema:local": "wrangler d1 execute xmas-notes --local --file migrations/0001_init.sql",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4",
+    "typescript": "^5.9.0",
+    "wrangler": "^4"
+  }
+}
