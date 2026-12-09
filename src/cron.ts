@@ -5,6 +5,7 @@
 import { heldCard } from './cards'
 import type { Env } from './config'
 import { revealFeedNote } from './feed'
+import { logDebug } from './debug'
 import { demoLog, demoState, virtualNow } from './demo'
 import { refreshDigest } from './digest'
 import { editCard } from './flow-review'
@@ -311,6 +312,7 @@ async function deliverDue(env: Env, now: Date): Promise<void> {
     } catch (err) {
       // A failed send stays approved and retries next run.
       console.error('note delivery failed', String(err))
+      await logDebug(env.DB, 'deliver failed', `note ${note.id} ${String(err)}`)
     }
   }
 }

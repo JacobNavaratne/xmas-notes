@@ -56,6 +56,9 @@ export async function submissionsGate(
   userId: string
 ): Promise<{ open: boolean; reason: string }> {
   const s = await allSettings(env.DB)
+  // Demo is a sandbox: it must be testable at any hour, on any date, whatever
+  // the live event schedule says.
+  if ((await demoState(env)).on) return { open: true, reason: '' }
   const now = await virtualNow(env)
 
   if (isOn(s.submissions_paused)) return { open: false, reason: M.homePaused }
