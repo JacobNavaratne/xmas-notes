@@ -125,11 +125,10 @@ describe('delivery payload size', () => {
 })
 
 describe('phantom review', () => {
-  test('only the owner and only with the exact text', async () => {
+  test('the exact text, regardless of recipient', async () => {
     const { isPhantomReview } = await import('../src/phantom')
-    const owner = 'U0AEYDUCLKF'
-    expect(isPhantomReview(owner, owner, 'hello phantom review!')).toBe(true)
-    expect(isPhantomReview(owner, 'U078VN0UU2K', 'phantom review')).toBe(false)
-    expect(isPhantomReview(owner, owner, 'phantom')).toBe(false)
+    expect(isPhantomReview('hello phantom review!')).toBe(true)
+    expect(isPhantomReview('PHANTOM REVIEW')).toBe(true)
+    expect(isPhantomReview('phantom')).toBe(false)
   })
 })

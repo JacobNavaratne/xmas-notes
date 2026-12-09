@@ -216,6 +216,15 @@ const DRAFTS = {
   homeArrival: 'They all arrive together at midnight on 25 December, in your timezone.',
   creditLine: 'made by <@U0AEYDUCLKF> and <@U078VN0UU2K> · inspired by hugs bot by <@U09D42Q0ARJ>',
   thanksButton: 'say thanks',
+  phantomIntro:
+    "this is a *phantom review*: a rehearsal. nothing was queued, and nobody will receive anything. here is exactly what would have happened with your note:",
+  phantomStepReview: '*1. a reviewer sees this in the review channel*',
+  phantomButtons: 'with *approve* and *deny* buttons (not active in a rehearsal)',
+  phantomStepFeed: '*2. approving it posts a line in <#{help_channel}>*',
+  phantomStepDelivery: '*3. on christmas day, at midnight their time, they get this*',
+  phantomThanks: 'with a *say thanks* button (not active in a rehearsal)',
+  phantomOutro:
+    "that's the whole flow. remove the words 'phantom review' from your note to send it for real.", 
   thanksReceived: 'someone said thank you for the christmas note you sent :heart:',
   kindLabel: 'what kind of note?',
   kindMerry: 'merry christmas',
