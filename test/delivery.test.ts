@@ -70,6 +70,17 @@ describe('buildDeliveryMessages', () => {
     for (let i = 1; i <= 80; i++) expect(all).toContain(`> ${'x'.repeat(40)}`)
   })
 
+  test('each message names exactly the notes it carries', () => {
+    const notes = Array.from({ length: 60 }, (_, i) => note({ id: i + 1 }))
+    const messages = buildDeliveryMessages(notes)
+    expect(messages.length).toBeGreaterThan(1)
+    expect(messages.flatMap((m) => m.noteIds)).toEqual(notes.map((n) => n.id))
+    for (const message of messages) {
+      const dividers = message.blocks.filter((b) => b.type === 'divider').length
+      expect(dividers).toBe(message.noteIds.length)
+    }
+  })
+
   test('the closing line only appears on the last message', () => {
     const notes = Array.from({ length: 60 }, (_, i) => note({ id: i + 1 }))
     const messages = buildDeliveryMessages(notes)

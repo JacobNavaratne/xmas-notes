@@ -19,6 +19,7 @@ import {
   type Block,
 } from './blocks'
 import { rejectedCard } from './cards'
+import { dropFeedNote } from './feed'
 import type { Env } from './config'
 import {
   demoState,
@@ -55,7 +56,7 @@ import {
   updateMessage,
   updateView,
 } from './slack'
-import { userDisplayMrkdwn } from './users'
+import { userDisplayMrkdwn, userDisplayPlain } from './users'
 import { fmtUtc } from './time'
 
 async function guardAdmin(env: Env, actorId: string): Promise<boolean> {
@@ -400,7 +401,8 @@ export async function adminBansModal(env: Env): Promise<Record<string, unknown>>
     blocks.push(section(M.bannedNone))
   } else {
     blocks.push(section(M.bannedListTitle))
-    const names = await Promise.all(banned.map((p) => userDisplayMrkdwn(env, p.user_id)))
+    // Button labels are plain text: no escaping, no mentions.
+    const names = await Promise.all(banned.map((p) => userDisplayPlain(env, p.user_id)))
     blocks.push(
       actions(
         ...banned.map((p, i) =>
@@ -455,6 +457,8 @@ async function runBan(env: Env, actorId: string, target: string, reason: string)
   const active = await listSenderActiveNotes(env.DB, target)
   for (const note of active) {
     await rejectNote(env.DB, note.id, { by: actorId, reason: 'banned' })
+    // An approved note already has a help-channel line: it is not going out.
+    await dropFeedNote(env, note)
   }
   await setBanned(env.DB, target, actorId, reason)
 
@@ -819,7 +823,7 @@ export async function adminDemoModal(env: Env): Promise<Record<string, unknown>>
     blocks.push(section(M.demoNone))
   } else {
     blocks.push(section(M.demoListTitle))
-    const names = await Promise.all(members.map((p) => userDisplayMrkdwn(env, p.user_id)))
+    const names = await Promise.all(members.map((p) => userDisplayPlain(env, p.user_id)))
     for (let i = 0; i < members.length; i += 5) {
       const slice = members.slice(i, i + 5)
       blocks.push(

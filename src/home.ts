@@ -4,11 +4,11 @@
 
 import { actions, button, context, divider, header, section, sectionFields, type Block } from './blocks'
 import { demoState, inDemo, virtualNow } from './demo'
-import { escapeNames, snippet } from './escape'
+import { escapeNames } from './escape'
 import { M, fmt } from './messages'
 import { listSenderNotes, oldestPendingCard, statusCounts, type Note } from './notes'
 import { countOptedOut, ensurePerson } from './people'
-import { renderBody } from './render'
+import { previewText } from './render'
 import { isAdmin } from './roles'
 import { allSettings, isOn, parseAllowList } from './settings'
 import { publishHome } from './slack'
@@ -240,7 +240,9 @@ export async function homeBlocks(
         return {
           note,
           name: recipientName,
-          body: snippet(renderBody(note.body), 80),
+          // Cut the raw body, then escape: the other order can slice an
+          // entity in half and print "&am…".
+          body: previewText(note.body, 80),
           status: statusLineFor(note, recipientName, late),
           canWithdraw: canWithdraw && !late,
         }

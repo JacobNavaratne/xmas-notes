@@ -77,26 +77,36 @@ export async function setReviewTs(
     .run()
 }
 
-export async function approveNote(db: D1Database, id: number, by: string): Promise<void> {
-  await db
+// The decision writes below only apply from the status they expect and say
+// whether they did. Two clicks on the same card, or a click racing a
+// withdrawal, must not both win: the caller acts only on true.
+function changed(result: D1Result): boolean {
+  return (result.meta?.changes ?? 0) > 0
+}
+
+export async function approveNote(db: D1Database, id: number, by: string): Promise<boolean> {
+  const result = await db
     .prepare(
-      "UPDATE notes SET status = 'approved', reject_reason = NULL, reject_detail = NULL, reviewed_by = ?2, reviewed_at = ?3 WHERE id = ?1"
+      "UPDATE notes SET status = 'approved', reject_reason = NULL, reject_detail = NULL, reviewed_by = ?2, reviewed_at = ?3 WHERE id = ?1 AND status = 'pending'"
     )
     .bind(id, by, nowIso())
     .run()
+  return changed(result)
 }
 
 export async function rejectNote(
   db: D1Database,
   id: number,
-  opts: { by: string; reason: string; detail?: string | null }
-): Promise<void> {
-  await db
+  opts: { by: string; reason: string; detail?: string | null; pendingOnly?: boolean }
+): Promise<boolean> {
+  const from = opts.pendingOnly ? "('pending')" : "('pending', 'approved')"
+  const result = await db
     .prepare(
-      "UPDATE notes SET status = 'rejected', reject_reason = ?2, reject_detail = ?3, reviewed_by = ?4, reviewed_at = ?5 WHERE id = ?1"
+      `UPDATE notes SET status = 'rejected', reject_reason = ?2, reject_detail = ?3, reviewed_by = ?4, reviewed_at = ?5 WHERE id = ?1 AND status IN ${from}`
     )
     .bind(id, opts.reason, opts.detail ?? null, opts.by, nowIso())
     .run()
+  return changed(result)
 }
 
 export async function withdrawNote(db: D1Database, id: number): Promise<void> {
@@ -145,20 +155,22 @@ export async function restoreNoteAfterOptIn(
 
 // Back to pending after a retraction: keep the card's retraction line data
 // out of the row itself, the card text carries it.
-export async function retractToPending(db: D1Database, id: number): Promise<void> {
-  await db
+export async function retractToPending(db: D1Database, id: number): Promise<boolean> {
+  const result = await db
     .prepare(
-      "UPDATE notes SET status = 'pending', reject_reason = NULL, reject_detail = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?1"
+      "UPDATE notes SET status = 'pending', reject_reason = NULL, reject_detail = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?1 AND status = 'approved'"
     )
     .bind(id)
     .run()
+  return changed(result)
 }
 
-export async function markSent(db: D1Database, id: number): Promise<void> {
-  await db
-    .prepare("UPDATE notes SET status = 'sent', sent_at = ?2 WHERE id = ?1")
-    .bind(id, nowIso())
-    .run()
+// Everything that travelled in one delivered message, marked in one write.
+export async function markSentMany(db: D1Database, ids: number[]): Promise<void> {
+  if (ids.length === 0) return
+  const at = nowIso()
+  const statement = db.prepare("UPDATE notes SET status = 'sent', sent_at = ?2 WHERE id = ?1")
+  await db.batch(ids.map((id) => statement.bind(id, at)))
 }
 
 export async function setSendAt(db: D1Database, id: number, iso: string): Promise<void> {

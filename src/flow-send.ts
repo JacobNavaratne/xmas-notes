@@ -326,12 +326,18 @@ async function postToReview(env: Env, noteId: number): Promise<void> {
   const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
 
   // The "on its way" DM first: its ts is the thread anchor for every decision.
-  const dmChannel = await openDm(env, note.sender_id)
-  const senderTs = await postMessage(env, {
-    channel: dmChannel,
-    text: fmt(M.onItsWay, { recipient: recipientName }),
-  })
-  await setSenderTs(env.DB, noteId, senderTs)
+  // Best effort: if it fails the note still needs its card, or it would sit
+  // pending with nothing for a reviewer to click.
+  try {
+    const dmChannel = await openDm(env, note.sender_id)
+    const senderTs = await postMessage(env, {
+      channel: dmChannel,
+      text: fmt(M.onItsWay, { recipient: recipientName }),
+    })
+    await setSenderTs(env.DB, noteId, senderTs)
+  } catch (err) {
+    console.error('on its way dm failed', String(err))
+  }
 
   const n = await countRecipientTotal(env.DB, note.recipient_id)
   const cap = await getNumberSetting(env.DB, 'cap_recipient')

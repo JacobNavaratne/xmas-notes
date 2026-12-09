@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { SECTION_MAX } from '../src/blocks'
-import { chunkText, noteSections, previewText, renderBody } from '../src/render'
+import { chunkText, noteSections, previewText, quotedSections, renderBody } from '../src/render'
 
 describe('renderBody', () => {
   test('is the delivery path: escapes mention injections only', () => {
@@ -58,6 +58,29 @@ describe('noteSections', () => {
     for (const s of bodySections) expect(s.text.text.length).toBeLessThanOrEqual(SECTION_MAX)
     expect(bodySections.map((s) => s.text.text).join('')).toBe('&amp;'.repeat(2000))
     expect(sections.at(-1)?.type).toBe('context')
+  })
+})
+
+describe('quotedSections', () => {
+  const texts = (body: string) => quotedSections(body).map((s) => s.text.text as string)
+
+  test('quotes every line of a short body in one section', () => {
+    expect(texts('hello\n\nfrom santa')).toEqual(['> hello\n> \n> from santa'])
+  })
+  test('the quote marks count towards the section limit', () => {
+    // Escaped, each of these is over one section; the "> " has to fit too.
+    for (const body of ['&'.repeat(2000), 'a\n'.repeat(1000), `${'x'.repeat(1990)}\n&&&&&&&&`]) {
+      const parts = texts(body)
+      for (const part of parts) {
+        expect(part.length).toBeLessThanOrEqual(SECTION_MAX)
+        for (const line of part.split('\n')) expect(line.startsWith('> ')).toBe(true)
+      }
+      const unquoted = parts
+        .flatMap((part) => part.split('\n'))
+        .map((line) => line.slice(2))
+        .join('')
+      expect(unquoted).toBe(renderBody(body).replace(/\n/g, ''))
+    }
   })
 })
 

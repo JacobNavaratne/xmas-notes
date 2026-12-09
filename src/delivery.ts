@@ -11,6 +11,9 @@ import { quotedSections } from './render'
 export interface DeliveryMessage {
   text: string
   blocks: Block[]
+  // The notes this one message carries, so each can be marked sent the
+  // moment its own message lands.
+  noteIds: number[]
 }
 
 // Header, dividers and the closing line need room too.
@@ -59,6 +62,7 @@ export function buildDeliveryMessages(notes: Note[]): DeliveryMessage[] {
     return {
       text: total === 1 ? M.deliveryFallbackOne : fmt(M.deliveryFallback, { n: total }),
       blocks,
+      noteIds: group.map((note) => note.id),
     }
   })
 }

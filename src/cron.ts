@@ -11,7 +11,7 @@ import { demoLog, demoState, virtualNow } from './demo'
 import { refreshDigest } from './digest'
 import { editCard } from './flow-review'
 import { cardInfoFor } from './flow-send'
-import { DELIVERY_DAY, localMidnightUTC } from './time'
+import { DELIVERY_DAY, FIRST_MIDNIGHT_MS, LAST_MIDNIGHT_MS, localMidnightUTC } from './time'
 import { M, fmt } from './messages'
 import {
   getNote,
@@ -19,16 +19,19 @@ import {
   listNotesDueFor,
   listPendingHeldNotes,
   listRecipientsDue,
-  markSent,
+  markSentMany,
   statusCounts,
 } from './notes'
 import { getPerson } from './people'
 import { buildDeliveryMessages } from './delivery'
-import { allSettings, getIsoSetting, setSettings } from './settings'
+import { allSettings, clearSettingsCache, getIsoSetting, setSettings } from './settings'
 import { addPin, openDm, postMessage } from './slack'
-import { userTz } from './users'
+import { userTzOrNull } from './users'
 
 export async function runCron(env: Env): Promise<void> {
+  // Another isolate may have changed a setting (demo off, a new digest) that
+  // this one still has cached: every run starts from what the database says.
+  clearSettingsCache()
   // When demo is on the whole run works off the demo clock, so a scheduled
   // release can be tested at any date without touching the real one.
   const now = new Date(await virtualNow(env))
@@ -55,7 +58,9 @@ export async function runCron(env: Env): Promise<void> {
 
 async function announceUp(env: Env, now: Date): Promise<void> {
   const settings = await allSettings(env.DB)
-  if (settings.last_deploy === env.BUILD_TAG) return
+  // No tag (a manual wrangler deploy): there is nothing to record, and
+  // without this every single run would post the line again.
+  if (!env.BUILD_TAG || settings.last_deploy === env.BUILD_TAG) return
   const counts = await statusCounts(env.DB)
   await postMessage(env, {
     channel: env.REVIEW_CHANNEL_ID,
@@ -85,16 +90,26 @@ async function holdClosedReviews(env: Env, now: Date): Promise<void> {
   for (const note of pending) {
     bySender.set(note.sender_id, (bySender.get(note.sender_id) ?? 0) + 1)
   }
+  // The notes are held already and this never runs for them again, so one
+  // failed DM or card edit must not cost everyone after it theirs.
   for (const [sender, count] of bySender) {
-    const dmChannel = await openDm(env, sender)
-    const text = count === 1 ? M.heldOne : fmt(M.heldN, { n: count })
-    await postMessage(env, { channel: dmChannel, text })
+    try {
+      const dmChannel = await openDm(env, sender)
+      const text = count === 1 ? M.heldOne : fmt(M.heldN, { n: count })
+      await postMessage(env, { channel: dmChannel, text })
+    } catch (err) {
+      console.error('held dm failed', String(err))
+    }
   }
 
   for (const note of pending) {
     if (!note.review_ts) continue
-    const fresh = await getNote(env.DB, note.id)
-    if (fresh) await editCard(env, fresh, heldCard(fresh, await cardInfoFor(env, fresh.recipient_id)))
+    try {
+      const fresh = await getNote(env.DB, note.id)
+      if (fresh) await editCard(env, fresh, heldCard(fresh, await cardInfoFor(env, fresh.recipient_id)))
+    } catch (err) {
+      console.error('held card failed', String(err))
+    }
   }
   await refreshDigest(env)
 }
@@ -104,20 +119,32 @@ async function holdClosedReviews(env: Env, now: Date): Promise<void> {
 // notes land together, in one go. ---
 
 async function scheduleChristmas(env: Env, now: Date): Promise<void> {
+  // Demo wants it now, not on 25 December.
+  const demo = await demoState(env)
+
+  // Until 25 December has started somewhere nobody can be due, so the run
+  // skips a users.info lookup per recipient, every minute, for weeks.
+  if (!demo.on && now.getTime() < FIRST_MIDNIGHT_MS) return
+
   const rows = await env.DB
     .prepare(
       "SELECT DISTINCT recipient_id FROM notes WHERE status = 'approved' AND send_at IS NULL"
     )
     .all<{ recipient_id: string }>()
 
-  // Demo wants it now, not on 25 December.
-  const demo = await demoState(env)
-
   for (const row of rows.results ?? []) {
     const recipientId = row.recipient_id
-    const midnight = demo.on
-      ? new Date(now.getTime())
-      : localMidnightUTC(DELIVERY_DAY, await userTz(env, recipientId))
+    let midnight: Date
+    if (demo.on) {
+      midnight = new Date(now.getTime())
+    } else {
+      const tz = await userTzOrNull(env, recipientId)
+      // The lookup failed: guessing UTC could deliver hours before their
+      // midnight, so wait for the next run. Once it is 25 December everywhere
+      // the timezone no longer matters and nothing is left waiting on it.
+      if (tz === null && now.getTime() < LAST_MIDNIGHT_MS) continue
+      midnight = localMidnightUTC(DELIVERY_DAY, tz ?? 'UTC')
+    }
 
     // Not their christmas yet: leave the notes waiting.
     if (!demo.on && now < midnight) continue
@@ -145,19 +172,20 @@ async function deliverAll(env: Env, now: Date): Promise<void> {
       const dmChannel = await openDm(env, recipientId)
       for (const message of buildDeliveryMessages(notes)) {
         await postMessage(env, { channel: dmChannel, text: message.text, blocks: message.blocks })
+        // Marked as soon as it lands, in one write, before anything else can
+        // fail: a note that was delivered is never delivered again.
+        await markSentMany(env.DB, message.noteIds)
       }
 
-      for (const note of notes) {
-        await markSent(env.DB, note.id)
-        // The help-channel line flips from "added to the list" to "sent".
-        await revealFeedNote(env, note)
-      }
+      // The help-channel line flips from "added to the list" to "sent".
+      for (const note of notes) await revealFeedNote(env, note)
 
       if (demo.on) {
         await demoLog(env, fmt(M.demoLogRelease, { recipient: recipientId, n: notes.length }))
       }
     } catch (err) {
-      // Nothing is marked sent on failure, so the next run retries cleanly.
+      // Only what actually landed is marked sent, so the next run picks up
+      // exactly the rest.
       console.error('delivery failed', String(err))
       await logDebug(env.DB, 'deliver failed', `${recipientId} ${String(err)}`)
     }

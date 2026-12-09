@@ -176,6 +176,7 @@ const DRAFTS = {
   optOutDone: "You're opted out. No notes were waiting for you.",
   optOutDoneN: "You're opted out. The {n} notes waiting for you were cancelled. Opt back in before your local midnight to get them back.",
   optOutCancelledSender: 'Your note to {recipient} was cancelled: they opted out of xmas notes.',
+  optInRestoredSender: 'Your note to {recipient} is back on: they opted back in to xmas notes.',
   optInDone: "You're opted back in.",
   optInDoneN: "You're opted back in. {n} notes were restored.",
   optInTooLate: "You're opted back in, but your midnight has passed, so the cancelled notes stay cancelled.",
