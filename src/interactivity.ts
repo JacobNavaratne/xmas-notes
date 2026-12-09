@@ -6,9 +6,15 @@ import {
   adminAuditModal,
   adminBansModal,
   adminDemoModal,
+  adminLimitsModal,
+  adminMailboxPickModal,
   adminNumbersModal,
+  adminPermissionsModal,
   adminRolesModal,
-  adminSettingsModal,
+  adminScheduleModal,
+  mailboxClearConfirm,
+  submitAdminMailbox,
+  submitMailboxClear,
   runDemoAdvance,
   runDemoRemove,
   runDemoToggle,
@@ -34,7 +40,7 @@ import { openWriteModal, submitWrite } from './flow-send'
 import { openWithdrawModal, submitWithdraw } from './flow-withdraw'
 import { ensurePerson, setHomeTab } from './people'
 import { isAdmin } from './roles'
-import { openView } from './slack'
+import { openView, updateView } from './slack'
 
 const log = (what: string, err: unknown) => console.error(what, String(err))
 
@@ -103,8 +109,18 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
       return openReadModal(env, actor, Number(action.value), trigger)
     case 'review_retract':
       return openRetractModal(env, actor, Number(action.value), trigger)
-    case 'admin_settings':
-      return openView(env, actor, await adminSettingsModal(env), trigger)
+    case 'admin_settings_schedule':
+      return openView(env, actor, await adminScheduleModal(env), trigger)
+    case 'admin_settings_permissions':
+      return openView(env, actor, await adminPermissionsModal(env), trigger)
+    case 'admin_settings_limits':
+      return openView(env, actor, await adminLimitsModal(env), trigger)
+    case 'admin_mailbox':
+      return openView(env, actor, adminMailboxPickModal(), trigger)
+    case 'admin_mailbox_back':
+      return updateView(env, payload.view?.id, adminMailboxPickModal())
+    case 'admin_mailbox_clear':
+      return updateView(env, payload.view?.id, await mailboxClearConfirm(env, action.value))
     case 'admin_roles':
       return openView(env, actor, await adminRolesModal(env), trigger)
     case 'admin_bans':
@@ -156,8 +172,14 @@ async function dispatchView(
     case 'opt_out_confirm':
       ctx.waitUntil(runOptOut(env, payload.user.id).catch((err) => log('opt out failed', err)))
       return {}
-    case 'admin_settings':
+    case 'admin_settings_schedule':
+    case 'admin_settings_permissions':
+    case 'admin_settings_limits':
       return submitAdminSettings(env, payload, ctx)
+    case 'admin_mailbox':
+      return submitAdminMailbox(env, payload)
+    case 'mailbox_clear_confirm':
+      return submitMailboxClear(env, payload, ctx)
     case 'admin_roles':
       return submitAdminRoles(env, payload, ctx)
     case 'admin_bans':

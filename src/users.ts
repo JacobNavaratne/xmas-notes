@@ -4,6 +4,7 @@
 import type { Env } from './config'
 import { logDebug } from './debug'
 import { escapeNames } from './escape'
+import { M } from './messages'
 import { api } from './slack'
 
 export interface SlackUser {
@@ -64,6 +65,13 @@ export async function userDisplayName(env: Env, userId: string): Promise<string>
 export async function userDisplayMrkdwn(env: Env, userId: string): Promise<string> {
   const name = displayName(await slackUser(env, userId), userId)
   return name.startsWith('<@') ? name : escapeNames(name)
+}
+
+// Plain text (button labels): mentions would show literally there, so an
+// unknown person reads as "someone" rather than as an id.
+export async function userDisplayPlain(env: Env, userId: string): Promise<string> {
+  const name = displayName(await slackUser(env, userId), userId)
+  return name.startsWith('<@') ? M.personFallback : name
 }
 
 // Timezone from users.info (tz), fallback UTC.

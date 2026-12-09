@@ -249,6 +249,42 @@ export async function oldestPendingCard(
     .first<{ id: number; review_ts: string }>()
 }
 
+// An admin looking into one person's postbox: everything, newest first.
+export async function listRecipientNotes(
+  db: D1Database,
+  recipientId: string,
+  limit = 15
+): Promise<Note[]> {
+  const rows = await db
+    .prepare('SELECT * FROM notes WHERE recipient_id = ?1 ORDER BY id DESC LIMIT ?2')
+    .bind(recipientId, limit)
+    .all<Note>()
+  return rows.results ?? []
+}
+
+export async function countSentForRecipient(
+  db: D1Database,
+  recipientId: string
+): Promise<number> {
+  const row = await db
+    .prepare("SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND status = 'sent'")
+    .bind(recipientId)
+    .first<{ n: number }>()
+  return row?.n ?? 0
+}
+
+// Wipe the delivered history for one person. Destructive, admin only.
+export async function clearSentForRecipient(
+  db: D1Database,
+  recipientId: string
+): Promise<number> {
+  const res = await db
+    .prepare("DELETE FROM notes WHERE recipient_id = ?1 AND status = 'sent'")
+    .bind(recipientId)
+    .run()
+  return res.meta?.changes ?? 0
+}
+
 export async function listDueNotes(db: D1Database, nowIsoStr: string, limit = 50): Promise<Note[]> {
   const rows = await db
     .prepare(

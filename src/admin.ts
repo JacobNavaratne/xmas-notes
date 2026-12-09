@@ -32,7 +32,16 @@ import { permalink, refreshDigest } from './digest'
 import { cardInfoFor } from './flow-send'
 import { republishHome } from './home'
 import { M, fmt } from './messages'
-import { getNote, listSenderActiveNotes, rejectNote } from './notes'
+import {
+  clearSentForRecipient,
+  countSentForRecipient,
+  getNote,
+  listRecipientNotes,
+  listSenderActiveNotes,
+  rejectNote,
+  type Note,
+} from './notes'
+import { previewText } from './render'
 import { clearBan, countOptedOut, ensurePerson, listBanned, listDemoMembers, setBanned, setIsAdmin } from './people'
 import { isOwner, isAdmin } from './roles'
 import { recentAudit, writeAudit } from './audit'
@@ -45,7 +54,7 @@ import {
   updateMessage,
   updateView,
 } from './slack'
-import { userDisplayName } from './users'
+import { userDisplayMrkdwn } from './users'
 import { fmtUtc } from './time'
 
 async function guardAdmin(env: Env, actorId: string): Promise<boolean> {
@@ -119,54 +128,67 @@ function settingsField(field: SettingsField, current: Record<string, string>): B
   })
 }
 
-export async function adminSettingsModal(env: Env): Promise<Record<string, unknown>> {
+const TIME_FIELDS = () => SETTINGS_FIELDS.filter((f) => f.kind === 'time')
+const PERM_FIELDS = () => SETTINGS_FIELDS.filter((f) => f.kind === 'toggle')
+const CAP_FIELDS = () => SETTINGS_FIELDS.filter((f) => f.kind === 'cap')
+const ALLOW_FIELD = () => SETTINGS_FIELDS.find((f) => f.kind === 'users')!
+
+// Three small screens instead of one long one. Each opens on its own, reads
+// top to bottom without scrolling, and saves just its own group.
+export async function adminScheduleModal(env: Env): Promise<Record<string, unknown>> {
   const s = await allSettings(env.DB)
-  const times = SETTINGS_FIELDS.filter((f) => f.kind === 'time')
-  const permToggles = SETTINGS_FIELDS.filter((f) => f.kind === 'toggle')
-  const caps = SETTINGS_FIELDS.filter((f) => f.kind === 'cap')
-  const allowField = SETTINGS_FIELDS.find((f) => f.kind === 'users')!
-
-  const initialTicks = permToggles.filter((f) => isOn(s[f.key])).map((f) => f.key)
-  const blocks: Block[] = [
-    header(M.setGroupSchedule),
-    context(M.setTimeHint),
-    ...times.map((f) => settingsField(f, s)),
-    header(M.setGroupPermissions),
-    input({
-      block_id: 'block_set_flags',
-      label: M.setFlagsLabel,
-      optional: true,
-      element: checkboxes({
-        action_id: 'flags',
-        options: permToggles.map((f) => ({ text: M[f.label], value: f.key })),
-        initial: initialTicks,
-      }),
-    }),
-    settingsField(allowField, s),
-    header(M.setGroupLimits),
-    ...caps.map((f) => settingsField(f, s)),
-  ]
-
   return modal({
-    callback_id: 'admin_settings',
-    title: M.settingsModalTitle,
+    callback_id: 'admin_settings_schedule',
+    title: M.setGroupSchedule,
     submit: M.setSubmit,
     close: M.cancel,
-    blocks,
+    blocks: [context(M.setTimeHint), ...TIME_FIELDS().map((f) => settingsField(f, s))],
   })
 }
 
-export async function submitAdminSettings(
-  env: Env,
-  payload: any,
-  ctx: ExecutionContext
-): Promise<{ response_action: 'errors'; errors: Record<string, string> } | Record<string, never>> {
-  if (!(await guardAdmin(env, payload.user.id))) return {}
-  const values = payload.view.state.values ?? {}
-  const errors: Record<string, string> = {}
-  const updates: Record<string, string> = {}
+export async function adminPermissionsModal(env: Env): Promise<Record<string, unknown>> {
+  const s = await allSettings(env.DB)
+  const perms = PERM_FIELDS()
+  return modal({
+    callback_id: 'admin_settings_permissions',
+    title: M.setGroupPermissions,
+    submit: M.setSubmit,
+    close: M.cancel,
+    blocks: [
+      input({
+        block_id: 'block_set_flags',
+        label: M.setFlagsLabel,
+        optional: true,
+        element: checkboxes({
+          action_id: 'flags',
+          options: perms.map((f) => ({ text: M[f.label], value: f.key })),
+          initial: perms.filter((f) => isOn(s[f.key])).map((f) => f.key),
+        }),
+      }),
+      settingsField(ALLOW_FIELD(), s),
+    ],
+  })
+}
 
-  for (const f of SETTINGS_FIELDS) {
+export async function adminLimitsModal(env: Env): Promise<Record<string, unknown>> {
+  const s = await allSettings(env.DB)
+  return modal({
+    callback_id: 'admin_settings_limits',
+    title: M.setGroupLimits,
+    submit: M.setSubmit,
+    close: M.cancel,
+    blocks: CAP_FIELDS().map((f) => settingsField(f, s)),
+  })
+}
+
+// Read one group of fields back out of a submission.
+function collectSettings(
+  fields: SettingsField[],
+  values: Record<string, any>,
+  errors: Record<string, string>
+): Record<string, string> {
+  const updates: Record<string, string> = {}
+  for (const f of fields) {
     const state = values[f.block]?.[f.action]
     const label = M[f.label]
     if (f.kind === 'users') {
@@ -191,15 +213,33 @@ export async function submitAdminSettings(
       } else updates[f.key] = String(n)
     }
   }
+  return updates
+}
 
-  // One tick list holds every permission switch.
-  const ticks: string[] = (values.block_set_flags?.flags?.selected_options ?? []).map(
-    (o: { value: string }) => o.value
-  )
-  for (const f of SETTINGS_FIELDS) {
-    if (f.kind !== 'toggle') continue
-    updates[f.key] = ticks.includes(f.key) ? '1' : '0'
+export async function submitAdminSettings(
+  env: Env,
+  payload: any,
+  ctx: ExecutionContext
+): Promise<{ response_action: 'errors'; errors: Record<string, string> } | Record<string, never>> {
+  if (!(await guardAdmin(env, payload.user.id))) return {}
+  const values = payload.view.state.values ?? {}
+  const errors: Record<string, string> = {}
+  const callback: string = payload.view.callback_id ?? ''
+
+  let updates: Record<string, string> = {}
+  if (callback === 'admin_settings_schedule') {
+    updates = collectSettings(TIME_FIELDS(), values, errors)
+  } else if (callback === 'admin_settings_limits') {
+    updates = collectSettings(CAP_FIELDS(), values, errors)
+  } else {
+    updates = collectSettings([ALLOW_FIELD()], values, errors)
+    // One tick list holds every permission switch.
+    const ticks: string[] = (values.block_set_flags?.flags?.selected_options ?? []).map(
+      (o: { value: string }) => o.value
+    )
+    for (const f of PERM_FIELDS()) updates[f.key] = ticks.includes(f.key) ? '1' : '0'
   }
+
   if (Object.keys(errors).length > 0) return { response_action: 'errors', errors }
 
   const actorId: string = payload.user.id
@@ -249,7 +289,7 @@ export async function adminRolesModal(env: Env): Promise<Record<string, unknown>
     )
     .bind(env.OWNER_ID)
     .all<{ user_id: string }>()
-  const names = await Promise.all((admins.results ?? []).map((p) => userDisplayName(env, p.user_id)))
+  const names = await Promise.all((admins.results ?? []).map((p) => userDisplayMrkdwn(env, p.user_id)))
 
   const field = (block: string, action: string, label: string) =>
     input({
@@ -361,13 +401,13 @@ export async function adminBansModal(env: Env): Promise<Record<string, unknown>>
     blocks.push(section(M.bannedNone))
   } else {
     blocks.push(section(M.bannedListTitle))
-    const names = await Promise.all(banned.map((p) => userDisplayName(env, p.user_id)))
+    const names = await Promise.all(banned.map((p) => userDisplayMrkdwn(env, p.user_id)))
     blocks.push(
       actions(
         ...banned.map((p, i) =>
           button({
             action_id: 'admin_unban',
-            text: fmt(M.unbanButtonNamed, { name: escapeNames(names[i] ?? p.user_id) }),
+            text: fmt(M.unbanButtonNamed, { name: names[i] ?? p.user_id }),
             style: 'danger',
             value: p.user_id,
           })
@@ -455,6 +495,142 @@ export async function runUnban(
   if (viewId) await updateView(env, viewId, await adminBansModal(env))
 }
 
+// --- mailboxes ---
+//
+// An admin can look into one person's postbox and, if needed, clear the notes
+// that have already been delivered. The picker submits into the same modal,
+// so looking someone up never costs a second window.
+
+function statusLabel(note: Note): string {
+  switch (note.status) {
+    case 'pending':
+      return M.statusPending
+    case 'approved':
+      return M.statusApproved
+    case 'sent':
+      return M.statusSent
+    case 'held':
+      return M.statusHeld
+    case 'withdrawn':
+      return M.statusWithdrawn
+    case 'rejected':
+      return fmt(M.statusRejected, { reason: note.reject_reason ?? '' })
+    case 'cancelled':
+      return fmt(M.statusCancelled, { reason: note.reject_reason ?? '' })
+    default:
+      return note.status
+  }
+}
+
+export function adminMailboxPickModal(): Record<string, unknown> {
+  return modal({
+    callback_id: 'admin_mailbox',
+    title: M.mailboxModalTitle,
+    submit: M.mailboxLookup,
+    close: M.cancel,
+    blocks: [
+      input({
+        block_id: 'block_mailbox_user',
+        label: M.mailboxPickLabel,
+        element: usersSelect({ action_id: 'user' }),
+      }),
+    ],
+  })
+}
+
+export async function mailboxView(env: Env, recipientId: string): Promise<Record<string, unknown>> {
+  const [name, notes, sent] = await Promise.all([
+    userDisplayMrkdwn(env, recipientId),
+    listRecipientNotes(env.DB, recipientId, 15),
+    countSentForRecipient(env.DB, recipientId),
+  ])
+
+  const blocks: Block[] = [header(fmt(M.mailboxTitle, { name }))]
+  if (notes.length === 0) {
+    blocks.push(section(fmt(M.mailboxNone, { name })))
+  } else {
+    for (const note of notes) {
+      const when = note.created_at.slice(0, 16).replace('T', ' ')
+      blocks.push(section(`*${statusLabel(note)}*\n${previewText(note.body, 300)}`))
+      const sender = note.anonymous ? M.mailboxFromAnon : `<@${note.sender_id}>`
+      blocks.push(
+        context(
+          fmt(M.mailboxFromTo, { sender, recipient: `<@${note.recipient_id}>` }),
+          when
+        )
+      )
+    }
+  }
+
+  const row: Block[] = [button({ action_id: 'admin_mailbox_back', text: M.mailboxBack })]
+  if (sent > 0) {
+    row.push(
+      button({
+        action_id: 'admin_mailbox_clear',
+        text: fmt(M.mailboxClear, { n: sent }),
+        style: 'danger',
+        value: recipientId,
+      })
+    )
+  } else {
+    blocks.push(context(M.mailboxClearNone))
+  }
+  blocks.push(actions(...row))
+
+  return modal({
+    callback_id: 'admin_mailbox',
+    title: M.mailboxModalTitle,
+    close: M.close,
+    blocks,
+  })
+}
+
+// The picker's one submit: swap the view for that person's mailbox.
+export async function submitAdminMailbox(
+  env: Env,
+  payload: any
+): Promise<Record<string, unknown>> {
+  if (!(await guardAdmin(env, payload.user.id))) return {}
+  const target: string | undefined = payload.view.state.values?.block_mailbox_user?.user?.selected_user
+  if (!target) return {}
+  return { response_action: 'update', view: await mailboxView(env, target) }
+}
+
+export async function mailboxClearConfirm(
+  env: Env,
+  recipientId: string
+): Promise<Record<string, unknown>> {
+  const [name, sent] = await Promise.all([
+    userDisplayMrkdwn(env, recipientId),
+    countSentForRecipient(env.DB, recipientId),
+  ])
+  return modal({
+    callback_id: 'mailbox_clear_confirm',
+    title: M.mailboxClearConfirmTitle,
+    submit: M.mailboxClearSubmit,
+    close: M.cancel,
+    private_metadata: recipientId,
+    blocks: [section(fmt(M.mailboxClearConfirmBody, { n: sent, name }))],
+  })
+}
+
+// Destructive and deliberate: delete the delivered rows, audit it, and land
+// back on the (now shorter) mailbox.
+export async function submitMailboxClear(
+  env: Env,
+  payload: any,
+  ctx: ExecutionContext
+): Promise<Record<string, unknown>> {
+  const actorId: string = payload.user.id
+  if (!(await guardAdmin(env, actorId))) return {}
+  const recipientId = String(payload.view.private_metadata ?? '')
+  if (!recipientId) return {}
+  const removed = await clearSentForRecipient(env.DB, recipientId)
+  await writeAudit(env.DB, actorId, 'mailbox.clear', recipientId, String(removed))
+  ctx.waitUntil(republishHome(env, recipientId).catch(() => {}))
+  return { response_action: 'update', view: await mailboxView(env, recipientId) }
+}
+
 // --- audit ---
 
 const AUDIT_ACTIONS: Record<string, string> = {
@@ -465,6 +641,7 @@ const AUDIT_ACTIONS: Record<string, string> = {
   'admin.remove': M.auditAdminRemove,
   ban: M.auditBan,
   unban: M.auditUnban,
+  'mailbox.clear': M.auditMailboxClear,
 }
 
 export async function adminAuditModal(env: Env): Promise<Record<string, unknown>> {
@@ -585,7 +762,7 @@ export async function adminDemoModal(env: Env): Promise<Record<string, unknown>>
     blocks.push(section(M.demoNone))
   } else {
     blocks.push(section(M.demoListTitle))
-    const names = await Promise.all(members.map((p) => userDisplayName(env, p.user_id)))
+    const names = await Promise.all(members.map((p) => userDisplayMrkdwn(env, p.user_id)))
     for (let i = 0; i < members.length; i += 5) {
       const slice = members.slice(i, i + 5)
       blocks.push(
@@ -594,7 +771,7 @@ export async function adminDemoModal(env: Env): Promise<Record<string, unknown>>
             button({
               action_id: 'admin_demo_remove',
               text: fmt(M.demoRemoveNamed, {
-                name: escapeNames(names[i + j] ?? p.user_id),
+                name: names[i + j] ?? p.user_id,
               }),
               style: 'danger',
               value: p.user_id,

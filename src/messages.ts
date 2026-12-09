@@ -71,6 +71,7 @@ const DRAFTS = {
   // --- roles modal extras ---
   rolesCurrentAdmins: 'Admins: {names}',
   rolesCurrentNone: 'No extra admins yet.',
+  personFallback: 'someone',
 
   // --- write note modal ---
   writeModalTitle: 'Write a note',
@@ -274,6 +275,28 @@ const DRAFTS = {
   demoLogInvite: 'invited <@{user}> to demo mode',
   demoLogRemove: 'removed <@{user}> from demo mode',
   demoLogJump: 'demo clock moved to {when}',
+  // Demo delivery is deliberately fast: the heads-up says a minute, and the
+  // note lands about a minute later.
+  demoHeadsUp:
+    'heyo! {n} christmas note is arriving in about a minute. Merry demo christmas :)',
+
+  // --- admin: mailboxes ---
+  adminMailboxes: 'Mailboxes',
+  mailboxModalTitle: 'Mailboxes',
+  mailboxPickLabel: 'Whose mailbox?',
+  mailboxLookup: 'Look up',
+  mailboxTitle: "{name}'s notes",
+  mailboxNone: '{name} has no notes yet.',
+  mailboxClear: 'Clear {n} sent',
+  mailboxClearNone: 'No sent notes to clear.',
+  mailboxClearConfirmTitle: 'Clear sent?',
+  mailboxClearConfirmBody:
+    "This deletes {n} delivered notes from {name}'s mailbox. It cannot be undone.",
+  mailboxClearSubmit: 'Delete them',
+  mailboxCleared: 'Cleared {n} delivered notes from {name}.',
+  mailboxBack: 'Somebody else',
+  mailboxFromAnon: 'anon',
+  mailboxFromTo: 'from {sender} to {recipient}',
 
   // --- heartbeat in the review channel after every deploy ---
   botUp:
@@ -313,6 +336,7 @@ const DRAFTS = {
   auditAdminRemove: 'took admin from',
   auditBan: 'banned',
   auditUnban: 'unbanned',
+  auditMailboxClear: 'cleared delivered notes for',
 
   // --- admin numbers modal ---
   numbersModalTitle: 'Numbers',

@@ -138,14 +138,25 @@ async function adminPage(env: Env): Promise<Block[]> {
     ),
     actions(
       ...reviewButton,
-      button({ action_id: 'admin_settings', text: M.adminSettings, style: 'primary' }),
       button({ action_id: 'admin_numbers', text: M.adminNumbers })
+    ),
+    actions(
+      button({
+        action_id: 'admin_settings_schedule',
+        text: M.setGroupSchedule,
+        style: 'primary',
+      }),
+      button({ action_id: 'admin_settings_permissions', text: M.setGroupPermissions }),
+      button({ action_id: 'admin_settings_limits', text: M.setGroupLimits })
     ),
     divider(),
     actions(
       button({ action_id: 'admin_roles', text: M.adminRoles }),
       button({ action_id: 'admin_bans', text: M.adminBans }),
       button({ action_id: 'admin_audit', text: M.adminAudit }),
+      button({ action_id: 'admin_mailbox', text: M.adminMailboxes })
+    ),
+    actions(
       button({
         action_id: demo.on ? 'admin_demo_off' : 'admin_demo_on',
         text: demo.on ? M.demoOff : M.demoOn,

@@ -101,6 +101,9 @@ async function holdClosedReviews(env: Env, now: Date): Promise<void> {
 // --- 23 December: one heads-up per recipient holding approved notes ---
 
 async function sendHeadsUps(env: Env, now: Date): Promise<void> {
+  // Demo sends its own heads-up at approval time (a minute before delivery),
+  // so the 24-hour heads-up must not fire on top of it.
+  if ((await demoState(env)).on) return
   const headsUpAt = await getIsoSetting(env.DB, 'heads_up_at')
   if (!headsUpAt || now < headsUpAt) return
 
@@ -159,6 +162,19 @@ async function sendHeadsUps(env: Env, now: Date): Promise<void> {
 // --- the recipient's local midnight: announcement row, send_at pass, DM ---
 
 async function scheduleMidnights(env: Env, now: Date): Promise<void> {
+  // In demo the whole point is speed: anything approved and unscheduled goes
+  // out a minute from the demo clock instead of waiting for real midnight.
+  if ((await demoState(env)).on) {
+    const demoRows = await env.DB
+      .prepare(
+        "SELECT id FROM notes WHERE status = 'approved' AND send_at IS NULL ORDER BY id ASC"
+      )
+      .all<{ id: number }>()
+    const at = new Date(now.getTime() + 60_000).toISOString()
+    for (const row of demoRows.results ?? []) await setSendAt(env.DB, row.id, at)
+    return
+  }
+
   const rows = await env.DB
     .prepare(
       "SELECT recipient_id, COUNT(*) AS n FROM notes WHERE status = 'approved' AND send_at IS NULL GROUP BY recipient_id"

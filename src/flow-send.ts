@@ -4,7 +4,7 @@
 import { pendingCard } from './cards'
 import type { Env } from './config'
 import { logDebug } from './debug'
-import { demoLog, inDemo } from './demo'
+import { demoLog, inDemo, virtualNow } from './demo'
 import { escapeBody, escapeNames, snippet } from './escape'
 import { refreshDigest } from './digest'
 import {
@@ -21,12 +21,14 @@ import { M, fmt } from './messages'
 import { richTextToMarkdown } from './richtext'
 import {
   approveNote,
+  countApprovedFor,
   countCaps,
   countPair,
   countRecipientTotal,
   getNote,
   insertNote,
   setReviewTs,
+  setSendAt,
   setSenderTs,
 } from './notes'
 import { ensurePerson, getPerson } from './people'
@@ -286,7 +288,9 @@ export async function submitWrite(
 }
 
 // Demo approval: same end state as a reviewer clicking Approve, minus the
-// review card, plus the demo channel record of what was written.
+// review card, plus the demo channel record of what was written. Demo also
+// runs the whole delivery in a minute: the recipient gets the heads-up at
+// once and the note itself on the next cron tick after 60 seconds.
 async function postDemoApproval(
   env: Env,
   noteId: number,
@@ -295,6 +299,21 @@ async function postDemoApproval(
   body: string
 ): Promise<void> {
   await approveNote(env.DB, noteId, 'demo')
+
+  // One minute from the demo clock, which is what the drip compares against.
+  const now = await virtualNow(env)
+  await setSendAt(env.DB, noteId, new Date(now + 60_000).toISOString())
+
+  // Heads-up straight away, but only for the first note in a batch, so three
+  // quick notes do not send three heads-ups.
+  const waiting = await countApprovedFor(env.DB, recipientId, noteId)
+  if (waiting === 0) {
+    const dmChannel = await openDm(env, recipientId)
+    await postMessage(env, {
+      channel: dmChannel,
+      text: fmt(M.demoHeadsUp, { n: 1 }),
+    })
+  }
 
   const recipientName = await userDisplayMrkdwn(env, recipientId)
   const dmChannel = await openDm(env, senderId)
