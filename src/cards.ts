@@ -80,7 +80,7 @@ function verdictCard(note: Note, info: CardInfo, verdict: string): Block[] {
 export function rejectedCard(note: Note, info: CardInfo): Block[] {
   const reason = note.reject_reason ?? ''
   const text =
-    reason === 'other' && note.reject_detail
+    reason === M.rejectReasonOther && note.reject_detail
       ? `${fmt(M.cardRejected, { reason })}\n${escapeNames(note.reject_detail)}`
       : fmt(M.cardRejected, { reason })
   return verdictCard(note, info, text)
