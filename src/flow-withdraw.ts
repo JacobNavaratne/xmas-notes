@@ -1,0 +1,97 @@
+// Flow: withdraw. The sender can pull their own note until 1 hour before the
+// recipient's local midnight; after that the button is gone and the copy says
+// it is too late. A withdrawal pulls the note out of the queue and the drip
+// count.
+
+import { modal, section } from './blocks'
+import { withdrawnCard } from './cards'
+import type { Env } from './config'
+import { escapeNames } from './escape'
+import { refreshDigest } from './digest'
+import { cardInfoFor } from './flow-send'
+import { republishHome } from './home'
+import { M, fmt } from './messages'
+import { getNote, withdrawNote } from './notes'
+import { openView, updateMessage } from './slack'
+import { withdrawDeadline } from './time'
+import { userDisplayName, userTz } from './users'
+
+function tooLateView(copy: string): Record<string, unknown> {
+  return modal({
+    callback_id: 'withdraw_too_late',
+    title: M.withdrawModalTitle,
+    close: M.close,
+    blocks: [section(copy)],
+  })
+}
+
+export function withdrawModal(noteId: number, recipientName: string): Record<string, unknown> {
+  return modal({
+    callback_id: 'withdraw_confirm',
+    title: M.withdrawModalTitle,
+    submit: M.withdrawSubmit,
+    close: M.cancel,
+    private_metadata: String(noteId),
+    blocks: [section(fmt(M.withdrawBody, { recipient: escapeNames(recipientName) }))],
+  })
+}
+
+export async function openWithdrawModal(
+  env: Env,
+  userId: string,
+  noteId: number
+): Promise<void> {
+  const note = await getNote(env.DB, noteId)
+  if (!note) return
+  const recipientName = await userDisplayName(env, note.recipient_id)
+  await openView(env, userId, withdrawModal(noteId, recipientName))
+}
+
+export async function submitWithdraw(
+  env: Env,
+  payload: any,
+  ctx: ExecutionContext
+): Promise<Record<string, unknown>> {
+  const noteId = Number(payload.view.private_metadata)
+  const note = await getNote(env.DB, noteId)
+  if (!note || (note.status !== 'pending' && note.status !== 'approved')) {
+    return { response_action: 'update', view: tooLateView(M.errWithdrawState) }
+  }
+  const tz = await userTz(env, note.recipient_id)
+  if (Date.now() >= withdrawDeadline(tz).getTime()) {
+    return { response_action: 'update', view: tooLateView(M.errWithdrawTooLate) }
+  }
+  const wasPending = note.status === 'pending'
+  const senderId = note.sender_id
+  ctx.waitUntil(
+    runWithdraw(env, noteId, wasPending, senderId).catch((err) =>
+      console.error('withdraw failed', String(err))
+    )
+  )
+  return {}
+}
+
+async function runWithdraw(
+  env: Env,
+  noteId: number,
+  wasPending: boolean,
+  senderId: string
+): Promise<void> {
+  await withdrawNote(env.DB, noteId)
+  const fresh = await getNote(env.DB, noteId)
+  if (!fresh) return
+  if (fresh.review_ts) {
+    const info = await cardInfoFor(env, fresh.recipient_id)
+    await updateMessage(
+      env,
+      fresh.review_channel ?? env.REVIEW_CHANNEL_ID,
+      fresh.review_ts,
+      {
+        text: fmt(M.reviewNoteLine, { n: info.n, cap: info.cap, recipient: info.recipientName }),
+        blocks: withdrawnCard(fresh, info),
+      }
+    )
+  }
+  if (wasPending) await refreshDigest(env)
+  await republishHome(env, senderId)
+}
