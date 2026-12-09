@@ -1,0 +1,123 @@
+// Plain fetch to https://slack.com/api/<method>. No SDK.
+// Errors carry the method and the Slack error code only: never a payload,
+// because payloads can contain note bodies.
+
+import type { Env } from './config'
+
+export class SlackApiError extends Error {
+  constructor(
+    readonly method: string,
+    readonly slackError: string
+  ) {
+    super(`slack ${method}: ${slackError}`)
+    this.name = 'SlackApiError'
+  }
+}
+
+async function call(method: string, token: string, body: Record<string, unknown>): Promise<any> {
+  const res = await fetch(`https://slack.com/api/${method}`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json; charset=utf-8',
+    },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw new SlackApiError(method, `http_${res.status}`)
+  const data = (await res.json()) as { ok?: boolean; error?: string }
+  if (!data.ok) throw new SlackApiError(method, String(data.error ?? 'unknown_error'))
+  return data
+}
+
+export function api(env: Env, method: string, body: Record<string, unknown>): Promise<any> {
+  return call(method, env.SLACK_BOT_TOKEN, body)
+}
+
+export async function postMessage(
+  env: Env,
+  msg: {
+    channel: string
+    text?: string
+    blocks?: Record<string, unknown>[]
+    thread_ts?: string
+    unfurl_links?: boolean
+    unfurl_media?: boolean
+  }
+): Promise<string> {
+  const data = await call('chat.postMessage', env.SLACK_BOT_TOKEN, {
+    ...msg,
+    unfurl_links: false,
+    unfurl_media: false,
+  })
+  return data.ts as string
+}
+
+export async function updateMessage(
+  env: Env,
+  channel: string,
+  ts: string,
+  msg: { text?: string; blocks?: Record<string, unknown>[] }
+): Promise<void> {
+  await call('chat.update', env.SLACK_BOT_TOKEN, { channel, ts, ...msg })
+}
+
+export async function deleteMessage(env: Env, channel: string, ts: string): Promise<void> {
+  await call('chat.delete', env.SLACK_BOT_TOKEN, { channel, ts })
+}
+
+export async function openDm(env: Env, userId: string): Promise<string> {
+  const data = await call('conversations.open', env.SLACK_BOT_TOKEN, { users: [userId] })
+  return data.channel.id as string
+}
+
+export async function publishHome(
+  env: Env,
+  userId: string,
+  blocks: Record<string, unknown>[]
+): Promise<void> {
+  await call('views.publish', env.SLACK_BOT_TOKEN, { user_id: userId, view: { type: 'home', blocks } })
+}
+
+export async function openView(
+  env: Env,
+  userId: string,
+  view: Record<string, unknown>
+): Promise<void> {
+  await call('views.open', env.SLACK_BOT_TOKEN, { user_id: userId, view })
+}
+
+export async function updateView(
+  env: Env,
+  viewId: string,
+  view: Record<string, unknown>
+): Promise<void> {
+  await call('views.update', env.SLACK_BOT_TOKEN, { view_id: viewId, view })
+}
+
+export async function pushView(
+  env: Env,
+  userId: string,
+  view: Record<string, unknown>
+): Promise<void> {
+  await call('views.push', env.SLACK_BOT_TOKEN, { user_id: userId, view })
+}
+
+export async function addPin(env: Env, channel: string, ts: string): Promise<void> {
+  await call('pins.add', env.SLACK_BOT_TOKEN, { channel, ts })
+}
+
+export async function inviteToChannel(
+  env: Env,
+  channel: string,
+  userId: string
+): Promise<void> {
+  await call('conversations.invite', env.SLACK_BOT_TOKEN, { channel, users: userId })
+}
+
+export async function kickFromChannel(
+  env: Env,
+  channel: string,
+  userId: string
+): Promise<void> {
+  await call('conversations.kick', env.SLACK_BOT_TOKEN, { channel, user: userId })
+}

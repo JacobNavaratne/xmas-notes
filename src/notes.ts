@@ -1,0 +1,298 @@
+import { nowIso } from './config'
+
+export type NoteStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'held'
+  | 'sent'
+  | 'withdrawn'
+  | 'cancelled'
+
+export interface Note {
+  id: number
+  sender_id: string
+  recipient_id: string
+  body: string
+  anonymous: number
+  status: NoteStatus
+  reject_reason: string | null
+  reject_detail: string | null
+  reviewed_by: string | null
+  reviewed_at: string | null
+  review_channel: string | null
+  review_ts: string | null
+  sender_ts: string | null
+  send_at: string | null
+  sent_at: string | null
+  created_at: string
+}
+
+// Caps count only pending, approved and sent.
+const CAP_STATUSES = "('pending', 'approved', 'sent')"
+
+export async function getNote(db: D1Database, id: number): Promise<Note | null> {
+  return db.prepare('SELECT * FROM notes WHERE id = ?1').bind(id).first<Note>()
+}
+
+export async function insertNote(
+  db: D1Database,
+  note: { sender_id: string; recipient_id: string; body: string; anonymous: boolean }
+): Promise<number> {
+  const result = await db
+    .prepare(
+      'INSERT INTO notes (sender_id, recipient_id, body, anonymous, status, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)'
+    )
+    .bind(
+      note.sender_id,
+      note.recipient_id,
+      note.body,
+      note.anonymous ? 1 : 0,
+      'pending',
+      nowIso()
+    )
+    .run()
+  return result.meta.last_row_id as number
+}
+
+export async function setSenderTs(db: D1Database, id: number, ts: string): Promise<void> {
+  await db.prepare('UPDATE notes SET sender_ts = ?2 WHERE id = ?1').bind(id, ts).run()
+}
+
+export async function setReviewTs(
+  db: D1Database,
+  id: number,
+  channel: string,
+  ts: string
+): Promise<void> {
+  await db
+    .prepare('UPDATE notes SET review_channel = ?2, review_ts = ?3 WHERE id = ?1')
+    .bind(id, channel, ts)
+    .run()
+}
+
+export async function approveNote(db: D1Database, id: number, by: string): Promise<void> {
+  await db
+    .prepare(
+      "UPDATE notes SET status = 'approved', reject_reason = NULL, reject_detail = NULL, reviewed_by = ?2, reviewed_at = ?3 WHERE id = ?1"
+    )
+    .bind(id, by, nowIso())
+    .run()
+}
+
+export async function rejectNote(
+  db: D1Database,
+  id: number,
+  opts: { by: string; reason: string; detail?: string | null }
+): Promise<void> {
+  await db
+    .prepare(
+      "UPDATE notes SET status = 'rejected', reject_reason = ?2, reject_detail = ?3, reviewed_by = ?4, reviewed_at = ?5 WHERE id = ?1"
+    )
+    .bind(id, opts.reason, opts.detail ?? null, opts.by, nowIso())
+    .run()
+}
+
+export async function withdrawNote(db: D1Database, id: number): Promise<void> {
+  await db
+    .prepare(
+      "UPDATE notes SET status = 'withdrawn', reject_reason = NULL, reject_detail = NULL, send_at = NULL WHERE id = ?1 AND status IN ('pending', 'approved')"
+    )
+    .bind(id)
+    .run()
+}
+
+export async function holdNote(db: D1Database, id: number): Promise<void> {
+  await db
+    .prepare("UPDATE notes SET status = 'held' WHERE id = ?1 AND status = 'pending'")
+    .bind(id)
+    .run()
+}
+
+// Bulk cancellation keeps the ORIGINAL status in reject_detail so opting back
+// in can restore each note to exactly where it was.
+export async function cancelNoteByOptOut(
+  db: D1Database,
+  id: number,
+  originalStatus: NoteStatus
+): Promise<void> {
+  await db
+    .prepare(
+      "UPDATE notes SET status = 'cancelled', reject_reason = 'opted out', reject_detail = ?2 WHERE id = ?1 AND status IN ('pending', 'approved')"
+    )
+    .bind(id, originalStatus)
+    .run()
+}
+
+export async function restoreNoteAfterOptIn(
+  db: D1Database,
+  id: number,
+  originalStatus: NoteStatus
+): Promise<void> {
+  await db
+    .prepare(
+      "UPDATE notes SET status = ?2, reject_reason = NULL, reject_detail = NULL WHERE id = ?1 AND status = 'cancelled' AND reject_reason = 'opted out'"
+    )
+    .bind(id, originalStatus)
+    .run()
+}
+
+// Back to pending after a retraction: keep the card's retraction line data
+// out of the row itself, the card text carries it.
+export async function retractToPending(db: D1Database, id: number): Promise<void> {
+  await db
+    .prepare(
+      "UPDATE notes SET status = 'pending', reject_reason = NULL, reject_detail = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?1"
+    )
+    .bind(id)
+    .run()
+}
+
+export async function markSent(db: D1Database, id: number): Promise<void> {
+  await db
+    .prepare("UPDATE notes SET status = 'sent', sent_at = ?2 WHERE id = ?1")
+    .bind(id, nowIso())
+    .run()
+}
+
+export async function setSendAt(db: D1Database, id: number, iso: string): Promise<void> {
+  await db.prepare('UPDATE notes SET send_at = ?2 WHERE id = ?1').bind(id, iso).run()
+}
+
+export async function countCaps(
+  db: D1Database,
+  who: 'sender' | 'recipient',
+  senderId: string,
+  recipientId: string
+): Promise<number> {
+  const sql =
+    who === 'sender'
+      ? `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND status IN ${CAP_STATUSES}`
+      : `SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND status IN ${CAP_STATUSES}`
+  const row = await db.prepare(sql).bind(senderId).first<{ n: number }>()
+  return row?.n ?? 0
+}
+
+export async function countPair(
+  db: D1Database,
+  senderId: string,
+  recipientId: string
+): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND recipient_id = ?2 AND status IN ${CAP_STATUSES}`
+    )
+    .bind(senderId, recipientId)
+    .first<{ n: number }>()
+  return row?.n ?? 0
+}
+
+export async function countRecipientTotal(
+  db: D1Database,
+  recipientId: string
+): Promise<number> {
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND status IN ${CAP_STATUSES}`)
+    .bind(recipientId)
+    .first<{ n: number }>()
+  return row?.n ?? 0
+}
+
+export async function countApprovedFor(
+  db: D1Database,
+  recipientId: string,
+  excludeId?: number
+): Promise<number> {
+  const sql = excludeId
+    ? "SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND status = 'approved' AND id != ?2"
+    : "SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND status = 'approved'"
+  const row = await db
+    .prepare(sql)
+    .bind(recipientId, ...(excludeId ? [excludeId] : []))
+    .first<{ n: number }>()
+  return row?.n ?? 0
+}
+
+export async function listSenderNotes(
+  db: D1Database,
+  senderId: string,
+  limit = 10
+): Promise<Note[]> {
+  const rows = await db
+    .prepare('SELECT * FROM notes WHERE sender_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2')
+    .bind(senderId, limit)
+    .all<Note>()
+  return rows.results ?? []
+}
+
+export async function listPendingNotes(db: D1Database): Promise<Note[]> {
+  const rows = await db
+    .prepare("SELECT * FROM notes WHERE status = 'pending' ORDER BY id ASC")
+    .all<Note>()
+  return rows.results ?? []
+}
+
+export async function listDueNotes(db: D1Database, nowIsoStr: string, limit = 50): Promise<Note[]> {
+  const rows = await db
+    .prepare(
+      "SELECT * FROM notes WHERE status = 'approved' AND send_at IS NOT NULL AND send_at <= ?1 ORDER BY send_at ASC, id ASC LIMIT ?2"
+    )
+    .bind(nowIsoStr, limit)
+    .all<Note>()
+  return rows.results ?? []
+}
+
+// Statuses for cancelling or restoring in bulk, with their original status
+// preserved in reject_detail so opt-in can put them back exactly.
+export async function listByRecipientAndStatus(
+  db: D1Database,
+  recipientId: string,
+  statuses: NoteStatus[]
+): Promise<Note[]> {
+  const placeholders = statuses.map((_, i) => `?${i + 2}`).join(', ')
+  const rows = await db
+    .prepare(`SELECT * FROM notes WHERE recipient_id = ?1 AND status IN (${placeholders})`)
+    .bind(recipientId, ...statuses)
+    .all<Note>()
+  return rows.results ?? []
+}
+
+export async function listCancelableForRecipient(
+  db: D1Database,
+  recipientId: string
+): Promise<Note[]> {
+  return listByRecipientAndStatus(db, recipientId, ['approved', 'pending'])
+}
+
+export async function listCancelledByOptOut(
+  db: D1Database,
+  recipientId: string
+): Promise<Note[]> {
+  const rows = await db
+    .prepare(
+      "SELECT * FROM notes WHERE recipient_id = ?1 AND status = 'cancelled' AND reject_reason = 'opted out'"
+    )
+    .bind(recipientId)
+    .all<Note>()
+  return rows.results ?? []
+}
+
+export async function listSenderActiveNotes(
+  db: D1Database,
+  senderId: string
+): Promise<Note[]> {
+  const rows = await db
+    .prepare(
+      "SELECT * FROM notes WHERE sender_id = ?1 AND status IN ('pending', 'approved')"
+    )
+    .bind(senderId)
+    .all<Note>()
+  return rows.results ?? []
+}
+
+export async function listPendingHeldNotes(db: D1Database): Promise<Note[]> {
+  const rows = await db
+    .prepare("SELECT * FROM notes WHERE status = 'pending'")
+    .all<Note>()
+  return rows.results ?? []
+}
