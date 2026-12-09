@@ -21,6 +21,29 @@ happens in Slack.
   App Home tab.
 - The review channel keeps one pinned digest message with the live queue count.
 
+## Working on this (read me first)
+
+- **Push to `main` and it deploys.** `.github/workflows/deploy.yml` runs
+  `npm ci`, `npm run typecheck`, `bun test`, then `wrangler deploy` with
+  `BUILD_TAG=sha-<commit>`. A red run deploys nothing.
+- **Secrets** live in Cloudflare, not the repo: `SLACK_BOT_TOKEN`,
+  `SLACK_SIGNING_SECRET` (set once with `wrangler secret put NAME`). The
+  GitHub repo needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+- **All other config** is in `wrangler.toml`: vars, the D1 binding and the
+  single cron (`* * * * *`). Add a var there, not in the dashboard.
+- **Wording** is in `copy.js`. Change the text between the quotes; a blank or
+  missing key falls back to the built-in line. Do not rename keys.
+- **Data** is one D1 database (`notes`, `people`, `settings`, `audit`,
+  `debug_log`). `migrations/*.sql` are applied by hand with
+  `wrangler d1 execute xmas-notes --remote --file migrations/000N_*.sql`.
+- **Debugging without logs:** the worker writes diagnostics to `debug_log`
+  (`debug_log` keeps the newest 300 rows), e.g. every click, every
+  `views.open` failure, every delivery failure.
+- **Delivery** is one pass: at each recipient's local midnight on 25 December
+  every approved note for them goes out in a single message. Demo mode makes
+  that instant so the whole thing can be watched.
+- Local: `npm run typecheck`, `bun test`, `npm run dev` (wrangler dev).
+
 ## Stack
 
 - Cloudflare Worker (TypeScript) + one D1 database.

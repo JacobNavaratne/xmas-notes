@@ -53,7 +53,7 @@ export async function runCron(env: Env): Promise<void> {
 // A restart should be visible in the channel people are already watching,
 // with the queue as it stands. Recorded in last_deploy so it posts once.
 
-async function announceUp(env: Env): Promise<void> {
+async function announceUp(env: Env, now: Date): Promise<void> {
   const settings = await allSettings(env.DB)
   if (settings.last_deploy === env.BUILD_TAG) return
   const counts = await statusCounts(env.DB)
@@ -61,6 +61,7 @@ async function announceUp(env: Env): Promise<void> {
     channel: env.REVIEW_CHANNEL_ID,
     text: fmt(M.botUp, {
       build: env.BUILD_TAG,
+      when: now.toISOString().slice(11, 16),
       pending: counts.pending ?? 0,
       approved: counts.approved ?? 0,
       sent: counts.sent ?? 0,

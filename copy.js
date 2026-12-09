@@ -26,7 +26,7 @@ export default {
   // --- routes / health ---
   health: ":yipee: ho ho ho - xmas notes is up and running !",
   // --- intro, first contact ---
-  intro: ":hii: I'm xmas notes. write a christmas note for anyone in hack club, a reviewer checks it, and they get it at their local midnight on christmas day. Need help? Ask in <#{help_channel}>.",
+  intro: ":hii: I'm xmas notes. write a christmas note for anyone in hack club, a reviewer checks it, and on christmas day they get everything at once, at their local midnight. Need help? Ask in <#{help_channel}>.",
   dmNudge: "oops! don't send the note to me! do you want to send a note?",
   writeButton: "click to create a note for someone",
   // --- app home ---
@@ -179,7 +179,7 @@ export default {
   banDoneN: "You've been banned from sending xmas notes: {reason}. Your {n} unfinished notes were rejected. You can still receive notes.",
   errBanReason: "Give a reason for the ban.",
   // --- heads-up (23 December) ---
-  headsUp: "heyo! just to let ya know - {n} Christmas notes are waiting for you :yay: ! they start arriving at your local midnight on 25 December, one at a time. You can opt out any time before then from my home tab.",
+  headsUp: "",
   // --- announcement at local midnight ---
   announcement: "heyo! {n} ya christmas notes are on their way! one every {cadence}, starting right now! merry christmas :)",
   cadenceHourly: "hour",
@@ -188,8 +188,8 @@ export default {
   // --- each delivered note ---
   noteFrom: "from <@{sender}>",
   noteFromAnon: "from an anon (nice) writer",
-  noteMore: "only {n} more to go :noooovanish:",
-  noteLast: "That was the last one. Merry Christmas! We hope to see you next year!",
+  noteMore: "",
+  noteLast: "",
   // --- christmas morning: every note in one go ---
   deliveryOne: ":christmas_tree: a christmas note for you",
   deliveryMany: ":christmas_tree: {n} christmas notes for you",
@@ -300,7 +300,7 @@ export default {
   mailboxFromAnon: "anon",
   mailboxFromTo: "from {sender} to {recipient}",
   // --- heartbeat in the review channel after every deploy ---
-  botUp: "xmas notes is up ({build}). Queue: {pending} waiting, {approved} approved, {sent} sent.",
+  botUp: "deployed {build} at {when} UTC \u00b7 queue then: {pending} waiting, {approved} approved, {sent} sent.",
   // --- admin roles modal ---
   rolesModalTitle: "Reviewers and admins",
   roleAddReviewer: "Add reviewer",

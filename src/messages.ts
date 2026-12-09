@@ -327,7 +327,7 @@ const DRAFTS = {
 
   // --- heartbeat in the review channel after every deploy ---
   botUp:
-    'xmas notes is up ({build}). Queue: {pending} waiting, {approved} approved, {sent} sent.',
+    'deployed {build} at {when} UTC · queue then: {pending} waiting, {approved} approved, {sent} sent.',
 
   // --- admin roles modal ---
   rolesModalTitle: 'Reviewers and admins',
