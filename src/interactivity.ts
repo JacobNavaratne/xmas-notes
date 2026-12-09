@@ -1,0 +1,122 @@
+// Interactivity routing. Block actions run entirely in ctx.waitUntil after a
+// fast {} ack; view submissions run validation synchronously (Slack needs
+// response_action errors) and push every Slack call into waitUntil.
+
+import {
+  adminAuditModal,
+  adminBansModal,
+  adminNumbersModal,
+  adminRolesModal,
+  adminSettingsModal,
+  runUnban,
+  submitAdminBans,
+  submitAdminRoles,
+  submitAdminSettings,
+} from './admin'
+import type { Env } from './config'
+import { optOutWarnModal, runOptIn, runOptOut } from './flow-optout'
+import {
+  openReadModal,
+  openRejectModal,
+  openRetractModal,
+  runApprove,
+  submitReject,
+  submitRetract,
+} from './flow-review'
+import { openWriteModal, submitWrite } from './flow-send'
+import { openWithdrawModal, submitWithdraw } from './flow-withdraw'
+import { ensurePerson } from './people'
+import { isAdmin } from './roles'
+import { openView } from './slack'
+
+const log = (what: string, err: unknown) => console.error(what, String(err))
+
+export async function handleInteractivity(
+  env: Env,
+  payload: any,
+  ctx: ExecutionContext
+): Promise<Record<string, unknown>> {
+  try {
+    if (payload.type === 'block_actions') {
+      ctx.waitUntil(dispatchAction(env, payload).catch((err) => log('action failed', err)))
+      return {}
+    }
+    if (payload.type === 'view_submission') {
+      return await dispatchView(env, payload, ctx)
+    }
+  } catch (err) {
+    log('interactivity failed', err)
+  }
+  return {}
+}
+
+async function dispatchAction(env: Env, payload: any): Promise<void> {
+  const action = payload.actions?.[0]
+  if (!action) return
+  const actor: string = payload.user.id
+  const actionId: string = action.action_id
+
+  if (actionId.startsWith('admin_')) {
+    const { person } = await ensurePerson(env.DB, actor)
+    if (!isAdmin(env, person)) return
+  }
+
+  switch (actionId) {
+    case 'write_note':
+      return openWriteModal(env, actor)
+    case 'withdraw':
+      return openWithdrawModal(env, actor, Number(action.value))
+    case 'opt_out':
+      return openView(env, actor, optOutWarnModal())
+    case 'opt_in':
+      return runOptIn(env, actor)
+    case 'review_approve':
+      return runApprove(env, actor, Number(action.value))
+    case 'review_reject':
+      return openRejectModal(env, actor, Number(action.value))
+    case 'review_read':
+      return openReadModal(env, actor, Number(action.value))
+    case 'review_retract':
+      return openRetractModal(env, actor, Number(action.value))
+    case 'admin_settings':
+      return openView(env, actor, await adminSettingsModal(env))
+    case 'admin_roles':
+      return openView(env, actor, adminRolesModal())
+    case 'admin_bans':
+      return openView(env, actor, await adminBansModal(env))
+    case 'admin_audit':
+      return openView(env, actor, await adminAuditModal(env))
+    case 'admin_numbers':
+      return openView(env, actor, await adminNumbersModal(env))
+    case 'admin_unban':
+      return runUnban(env, actor, action.value, payload.view?.id)
+  }
+}
+
+async function dispatchView(
+  env: Env,
+  payload: any,
+  ctx: ExecutionContext
+): Promise<Record<string, unknown>> {
+  switch (payload.view.callback_id) {
+    case 'write_note':
+      return submitWrite(env, payload, ctx)
+    case 'reject_reason':
+      return submitReject(env, payload, ctx)
+    case 'retract':
+      return submitRetract(env, payload, ctx)
+    case 'withdraw_confirm':
+      return submitWithdraw(env, payload, ctx)
+    case 'opt_out_confirm':
+      ctx.waitUntil(runOptOut(env, payload.user.id).catch((err) => log('opt out failed', err)))
+      return {}
+    case 'admin_settings':
+      return submitAdminSettings(env, payload, ctx)
+    case 'admin_roles':
+      return submitAdminRoles(env, payload, ctx)
+    case 'admin_bans':
+      return submitAdminBans(env, payload, ctx)
+    default:
+      return {}
+  }
+}
