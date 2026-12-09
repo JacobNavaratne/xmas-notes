@@ -20,7 +20,7 @@ import {
 } from './notes'
 import { getPerson } from './people'
 import { noteSections } from './render'
-import { getIsoSetting } from './settings'
+import { allSettings, getIsoSetting } from './settings'
 import { openDm, postMessage } from './slack'
 import { userTz } from './users'
 
@@ -32,6 +32,7 @@ export async function runCron(env: Env): Promise<void> {
     ['schedule', scheduleMidnights],
     ['deliver', deliverDue],
     ['blank', blankOldBodies],
+    ['digest', ensureDigest],
   ]
   for (const [name, fn] of steps) {
     try {
@@ -275,4 +276,14 @@ async function blankOldBodies(env: Env, now: Date): Promise<void> {
     )
     .bind(cutoff)
     .run()
+}
+
+// --- the pinned digest exists from the first run, even with an empty queue ---
+// refreshDigest only fires when the queue changes, so with no notes ever
+// submitted nothing would ever post it. Once digest_ts is set this is a no-op.
+
+async function ensureDigest(env: Env): Promise<void> {
+  const settings = await allSettings(env.DB)
+  if (settings.digest_ts) return
+  await refreshDigest(env)
 }

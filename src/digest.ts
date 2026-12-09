@@ -1,7 +1,8 @@
 // The review channel keeps one pinned digest message. Slack has no message
 // that sticks to the bottom, so we delete the previous digest, post a new one
 // with the pending count and a link button to the oldest pending card, pin it,
-// and store the new ts. Refreshed whenever the queue changes, never on a timer.
+// and store the new ts. Refreshed whenever the queue changes, and bootstrapped
+// once by the cron when no digest exists yet (an empty queue never changes).
 //
 // Refreshes are chained on a module-level promise so two queue changes in the
 // same isolate cannot interleave into two pinned digests.
