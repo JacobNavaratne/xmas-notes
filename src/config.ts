@@ -5,6 +5,11 @@ export interface Env {
   OWNER_ID: string
   REVIEW_CHANNEL_ID: string
   HELP_CHANNEL_ID: string
+  // Public channel every demo action is logged to.
+  DEMO_CHANNEL_ID: string
+  // Deployment tag, changed on every upload: the first cron run after a
+  // deploy posts an "I'm up" line so the review channel shows restarts.
+  BUILD_TAG: string
 }
 
 export function nowIso(): string {

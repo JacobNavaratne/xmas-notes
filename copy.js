@@ -40,6 +40,27 @@ export default {
   homeAdmin: 'Admin',
   homeHelp: 'Need help? Ask in <#{help_channel}>.',
 
+  // --- home tabs (admins only; everyone else only ever sees the notes page) ---
+  homeTabNotes: 'Notes',
+  homeTabAdmin: 'Admin',
+  homeAdminIntro: 'Everything for running the event. This page is invisible to everyone else.',
+  homeNotOpen: 'Submissions open {when}. Check back then.',
+  homePaused: 'Submissions are paused for a moment. Check back soon.',
+  homeDemoBanner: 'Demo mode is on: the clock is at {when} and notes are auto-approved.',
+
+  // --- admin page status line ---
+  statusOpen: 'Submissions: open until {when}',
+  statusPaused: 'Submissions: paused',
+  statusClosed: 'Submissions: closed',
+  statusQueue: 'Queue: {pending} waiting, {approved} approved, {sent} sent',
+  statusDemoOn: 'Demo: on, clock at {when}',
+  statusDemoOff: 'Demo: off',
+  adminGroupEvent: 'Event',
+  adminGroupPeople: 'People',
+  adminGroupHistory: 'History',
+  adminGroupDemo: 'Demo',
+  adminDemo: 'Demo mode',
+
   // --- write note modal ---
   writeModalTitle: 'Write a note',
   recipientLabel: 'To',
@@ -120,6 +141,7 @@ export default {
   withdrawTooLate: 'Too late to withdraw: it goes out at midnight, {recipient} time.',
   errWithdrawTooLate: 'Too late to withdraw this note.',
   errWithdrawState: 'This note can no longer be withdrawn.',
+  errWithdrawDisabled: 'Withdrawing is turned off for this event.',
 
   // --- status lines in "your notes" ---
   statusPending: 'Waiting for review',
@@ -187,15 +209,58 @@ export default {
 
   // --- admin settings modal ---
   settingsModalTitle: 'Settings',
+  setGroupSchedule: 'Schedule',
+  setGroupPermissions: 'What people can do',
+  setGroupLimits: 'Limits',
+  setGroupDemo: 'Demo',
+  setHintTimes: 'Times are UTC, written like 2026-12-23T12:00:00Z.',
+  setSubmissionsOpen: 'Event starts (UTC)',
   setSubmissionsClose: 'Submissions close (UTC)',
   setReviewClose: 'Review closes (UTC)',
   setHeadsUp: 'Heads-up time (UTC)',
+  setPaused: 'Pause submissions',
+  setAllowAnonymous: 'Allow anonymous notes',
+  setAllowWithdraw: 'Allow withdrawing after approval',
+  setSenderAllowlist: 'Who may send notes',
+  setAllowlistHint: 'Leave empty to let everyone send.',
+  setToggleOn: 'On',
+  setToggleOff: 'Off',
   setCapPair: 'Max notes per sender to one person',
   setCapSender: 'Max notes per sender',
   setCapRecipient: 'Max notes per recipient',
   setSubmit: 'Save',
   errBadTime: '{label} needs to be a UTC time like 2026-12-23T12:00:00Z.',
   errBadCap: '{label} needs to be a whole number of 1 or more.',
+  errAllowList: 'Sending is invite-only right now.',
+
+  // --- demo mode (admin modal + the public demo channel log) ---
+  demoModalTitle: 'Demo mode',
+  demoIntro:
+    'Demo mode auto-approves notes and runs the release clock from a time you pick, so you can watch a whole 25 December in an afternoon. Only admins can change any of this.',
+  demoDateLabel: 'Demo clock (UTC)',
+  demoDateHint: 'The clock starts here and runs forwards, e.g. 2026-12-25T00:00:00Z.',
+  demoInviteLabel: 'Invite someone to demo',
+  demoInviteSubmit: 'Invite',
+  demoListTitle: 'In demo mode',
+  demoNone: 'Nobody has been invited yet. Admins are always in.',
+  demoRemoveNamed: 'Remove {name}',
+  demoOn: 'Turn demo on',
+  demoOff: 'Turn demo off',
+  demoAdvance1: '+1 hour',
+  demoAdvance6: '+6 hours',
+  demoErrDate: 'Needs a UTC time like 2026-12-25T00:00:00Z.',
+  errDemoOff: 'Turn demo on first.',
+  demoLogOn: 'demo on',
+  demoLogOff: 'demo off',
+  demoLogSent: 'note sent from <@{sender}> to <@{recipient}>, containing message: {body}',
+  demoLogRelease: 'starting release to <@{recipient}>: {n} notes',
+  demoLogInvite: 'invited <@{user}> to demo mode',
+  demoLogRemove: 'removed <@{user}> from demo mode',
+  demoLogJump: 'demo clock moved to {when}',
+
+  // --- heartbeat in the review channel after every deploy ---
+  botUp:
+    'xmas notes is up ({build}). Queue: {pending} waiting, {approved} approved, {sent} sent.',
 
   // --- admin roles modal ---
   rolesModalTitle: 'Reviewers and admins',

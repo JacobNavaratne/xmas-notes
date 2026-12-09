@@ -100,6 +100,18 @@ export function usersSelect(opts: {
   return el
 }
 
+// Pick several people at once (the sender allow-list).
+export function usersMultiSelect(opts: {
+  action_id: string
+  placeholder?: string
+  initial_users?: string[]
+}): Block {
+  const el: Block = { type: 'multi_users_select', action_id: opts.action_id }
+  if (opts.placeholder) el.placeholder = { type: 'plain_text', text: opts.placeholder, emoji: true }
+  if (opts.initial_users && opts.initial_users.length > 0) el.initial_users = opts.initial_users
+  return el
+}
+
 export function radio(opts: {
   action_id: string
   options: { text: string; value: string }[]

@@ -10,6 +10,10 @@ export interface Person {
   banned_by: string | null
   banned_reason: string | null
   is_admin: number
+  home_tab: string
+  demo: number
+  demo_by: string | null
+  demo_at: string | null
 }
 
 export async function getPerson(db: D1Database, userId: string): Promise<Person | null> {
@@ -92,4 +96,39 @@ export async function countAdmins(db: D1Database): Promise<number> {
     .prepare('SELECT COUNT(*) AS n FROM people WHERE is_admin = 1')
     .first<{ n: number }>()
   return row?.n ?? 0
+}
+
+// --- App Home page (notes | admin) ---
+
+export async function setHomeTab(db: D1Database, userId: string, tab: string): Promise<void> {
+  await db.prepare('UPDATE people SET home_tab = ?2 WHERE user_id = ?1').bind(userId, tab).run()
+}
+
+// --- demo mode membership ---
+
+export async function listDemoMembers(db: D1Database): Promise<Person[]> {
+  const rows = await db
+    .prepare('SELECT * FROM people WHERE demo = 1 ORDER BY demo_at DESC')
+    .all<Person>()
+  return rows.results ?? []
+}
+
+export async function setDemoMember(
+  db: D1Database,
+  userId: string,
+  on: boolean,
+  by?: string
+): Promise<void> {
+  await db
+    .prepare('UPDATE people SET demo = ?2, demo_by = ?3, demo_at = ?4 WHERE user_id = ?1')
+    .bind(userId, on ? 1 : 0, on ? (by ?? null) : null, on ? nowIso() : null)
+    .run()
+}
+
+// The master off switch: demo mode stops for everyone at once, invites and all.
+export async function clearAllDemo(db: D1Database): Promise<number> {
+  const res = await db
+    .prepare('UPDATE people SET demo = 0, demo_by = NULL, demo_at = NULL WHERE demo = 1')
+    .run()
+  return res.meta?.changes ?? 0
 }

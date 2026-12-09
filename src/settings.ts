@@ -2,15 +2,40 @@
 // the cron never disagree for longer than a minute.
 
 const DEFAULTS: Record<string, string> = {
+  submissions_open: '2026-12-01T00:00:00Z',
   submissions_close: '2026-12-23T12:00:00Z',
   review_close: '2026-12-23T12:00:00Z',
   heads_up_at: '2026-12-23T18:00:00Z',
+  submissions_paused: '0',
+  allow_anonymous: '1',
+  allow_withdraw: '1',
+  sender_allowlist: '',
   cap_pair: '3',
   cap_sender: '10',
   cap_recipient: '25',
+  demo_on: '0',
+  demo_now: '',
+  demo_set_at: '',
+  last_deploy: '',
   digest_ts: '',
   digest_channel: '',
   digest_pinned: '',
+}
+
+// Settings the admin modal treats as on/off switches rather than text.
+export const TOGGLE_KEYS = ['submissions_paused', 'allow_anonymous', 'allow_withdraw', 'demo_on']
+
+export function isOn(value: string | undefined): boolean {
+  return value === '1'
+}
+
+// The sender allow-list is stored as space separated user ids. Empty means
+// everyone may send.
+export function parseAllowList(raw: string | undefined): string[] {
+  return (raw ?? '')
+    .split(/[\s,]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0)
 }
 
 const TTL_MS = 60_000

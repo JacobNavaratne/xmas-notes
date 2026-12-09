@@ -295,3 +295,13 @@ export async function listPendingHeldNotes(db: D1Database): Promise<Note[]> {
     .all<Note>()
   return rows.results ?? []
 }
+
+// Counts per status, for the admin page status line and the numbers modal.
+export async function statusCounts(db: D1Database): Promise<Record<string, number>> {
+  const rows = await db
+    .prepare('SELECT status, COUNT(*) AS n FROM notes GROUP BY status')
+    .all<{ status: string; n: number }>()
+  const out: Record<string, number> = {}
+  for (const row of rows.results ?? []) out[row.status] = row.n
+  return out
+}

@@ -63,3 +63,27 @@ export function cadenceKey(minutes: number): 'cadenceHourly' | 'cadence30' | 'ca
   if (minutes === 30) return 'cadence30'
   return 'cadenceHourly'
 }
+
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+]
+
+// "25 Dec 00:00 UTC" for status lines and hints. UTC everywhere so an admin
+// in one timezone reads the same clock as the cron.
+export function fmtUtc(ms: number): string {
+  const d = new Date(ms)
+  const hh = String(d.getUTCHours()).padStart(2, '0')
+  const mm = String(d.getUTCMinutes()).padStart(2, '0')
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${hh}:${mm} UTC`
+}
