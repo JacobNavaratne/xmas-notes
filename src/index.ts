@@ -11,6 +11,9 @@ import { M } from './messages'
 import { verifySlackSignature } from './verify'
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' }
+// Slack payloads are kilobytes. Anything far larger is not Slack, and reading
+// it into memory to find that out is the attack.
+const MAX_BODY_BYTES = 1_000_000
 
 async function verifyRequest(request: Request, env: Env, raw: string): Promise<boolean> {
   return verifySlackSignature(
@@ -35,7 +38,12 @@ export default {
       request.method === 'POST' &&
       (url.pathname === '/slack/events' || url.pathname === '/slack/interactivity')
     ) {
+      const declared = Number(request.headers.get('content-length') ?? '0')
+      if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+        return new Response('payload too large', { status: 413 })
+      }
       const raw = await request.text()
+      if (raw.length > MAX_BODY_BYTES) return new Response('payload too large', { status: 413 })
       if (!(await verifyRequest(request, env, raw))) {
         return new Response('invalid signature', { status: 401 })
       }
