@@ -1,5 +1,7 @@
 # xmas notes
 
+[![Hackatime](https://hackatime.hackclub.com/api/v1/badge/U0AEYDUCLKF/xmas-notes)](https://hackatime.hackclub.com/api/v1/badge/U0AEYDUCLKF/xmas-notes)
+
 A Slack bot for one Hack Club workspace. Anyone DMs it a Christmas note for
 another member, a human reviews it, and the recipient gets it at midnight on
 25 December in their own timezone, one at a time through the morning. No
@@ -44,6 +46,8 @@ website, no email, no mobile app. Everything happens in Slack.
 | `OWNER_ID` | var | Workspace owner, always admin, cannot be demoted |
 | `REVIEW_CHANNEL_ID` | var | Private review channel; its membership = reviewers |
 | `HELP_CHANNEL_ID` | var | Help channel linked from the intro copy |
+| `DEMO_CHANNEL_ID` | var | Public channel every demo action is logged to |
+| `BUILD_TAG` | var | Deployment tag; the first cron run after a deploy posts an "up" line |
 | `DB` | binding | D1 database |
 
 ## Install / run
@@ -57,7 +61,11 @@ website, no email, no mobile app. Everything happens in Slack.
 
 ## Where things live
 
-- `src/messages.ts` — every user-facing string, one key per slot. Nothing else
-  contains literal user-facing copy.
+- `copy.js` — every user-facing string, one key per slot. This is the file to
+  edit: change the words between the quotes and deploy. A blank or missing key
+  falls back to the built-in wording, so a half edit never shows a hole.
+- `src/messages.ts` — the fallback wording plus the loader that merges
+  `copy.js` over it and resolves `:emoji:` shortcodes.
 - `src/escape.ts` — the two escaping rules (names vs note bodies).
-- `migrations/0001_init.sql` — the whole schema.
+- `migrations/0001_init.sql` — the whole schema (`0002_*.sql` adds the home
+  tabs and demo mode).
