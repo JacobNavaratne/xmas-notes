@@ -3,9 +3,10 @@
 // line. Only split into several messages when the block limit forces it, and
 // even then they are sent back to back with no pacing.
 
-import { MESSAGE_BLOCKS_MAX, context, divider, section, type Block } from './blocks'
+import { MESSAGE_BLOCKS_MAX, actions, button, context, divider, section, type Block } from './blocks'
 import { M, fmt } from './messages'
 import type { Note } from './notes'
+import { kindEmoji } from './kinds'
 import { quotedSections } from './render'
 
 export interface DeliveryMessage {
@@ -22,9 +23,9 @@ const RESERVE = 4
 const MESSAGE_CHARS_MAX = 20_000
 
 function fromLine(note: Note): Block {
-  return context(
-    note.anonymous ? M.deliveryFromAnon : fmt(M.deliveryFrom, { sender: note.sender_id })
-  )
+  const emoji = kindEmoji(note.kind)
+  const who = note.anonymous ? M.deliveryFromAnon : fmt(M.deliveryFrom, { sender: note.sender_id })
+  return context(emoji ? `${emoji} ${who}` : who)
 }
 
 function noteBlocks(note: Note): Block[] {
@@ -66,7 +67,17 @@ export function buildDeliveryMessages(notes: Note[]): DeliveryMessage[] {
       ? section(total === 1 ? M.deliveryOne : fmt(M.deliveryMany, { n: total }))
       : section(M.deliveryContinued)
     const blocks: Block[] = [head, ...group.flatMap(noteBlocks)]
-    if (last) blocks.push(context(M.deliveryClosing))
+    // One anonymous thank-you per message, covering every note it carried.
+    blocks.push(
+      actions(
+        button({
+          action_id: 'note_thanks',
+          text: M.thanksButton,
+          value: group.map((n) => n.id).join(','),
+        })
+      )
+    )
+    if (last) blocks.push(context(M.deliveryClosing, M.creditLine))
     return {
       text: total === 1 ? M.deliveryFallbackOne : fmt(M.deliveryFallback, { n: total }),
       blocks,

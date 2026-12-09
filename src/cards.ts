@@ -4,6 +4,7 @@
 
 import { actions, button, context, section, type Block } from './blocks'
 import { escapeNames } from './escape'
+import { kindEmoji } from './kinds'
 import { M, fmt } from './messages'
 import { quotedSections } from './render'
 import type { Note } from './notes'
@@ -20,7 +21,8 @@ function requestLine(note: Note): Block {
   const line = note.anonymous
     ? fmt(M.reviewRequestAnon, { sender: note.sender_id, recipient: note.recipient_id })
     : fmt(M.reviewRequest, { sender: note.sender_id, recipient: note.recipient_id })
-  return section(line)
+  const emoji = kindEmoji(note.kind)
+  return section(emoji ? `${emoji} ${line}` : line)
 }
 
 function capLine(note: Note, info: CardInfo): Block {

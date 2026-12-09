@@ -214,6 +214,17 @@ const DRAFTS = {
   deliveryFallback: 'your christmas notes have arrived!',
   deliveryFallbackOne: 'a christmas note has arrived!',
   homeArrival: 'They all arrive together at midnight on 25 December, in your timezone.',
+  creditLine: 'made by <@U0AEYDUCLKF> and <@U078VN0UU2K> · inspired by hugs bot by <@U09D42Q0ARJ>',
+  thanksButton: 'say thanks',
+  thanksReceived: 'someone said thank you for the christmas note you sent :heart:',
+  kindLabel: 'what kind of note?',
+  kindMerry: 'merry christmas',
+  kindThanks: 'thank you',
+  kindCheer: 'cheer',
+  statsCanvasTitle: '{app} stats',
+  statsCanvasButton: 'Stats canvas',
+  statsCanvasLink: 'stats canvas: {url}',
+  statsCanvasFallback: "couldn't create a canvas (the app needs the canvases:write scope), so here are the numbers instead:", 
 
   // --- held notes (review_close) ---
   heldN: '{n} of your notes were held: the review window closed before they were reviewed. They will not be sent.',
@@ -226,7 +237,7 @@ const DRAFTS = {
   digestButton: 'Open the oldest one',
 
   // --- help channel feed (posted on approval, revealed on delivery) ---
-  feedSent: 'a message has been added to the list',
+  feedSent: '<@{sender}> sent a note to someone',
   feedAnonSent: 'a message has been added to the list',
   feedRevealed: '<@{sender}> has sent a thing to <@{recipient}>',
   feedAnonRevealed: 'an anonymous message has been sent to <@{recipient}>',

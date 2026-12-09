@@ -17,7 +17,9 @@ export async function postFeedNote(env: Env, note: Note): Promise<void> {
   try {
     // No names, no sender: just the fact that the list grew. The reveal on
     // christmas morning is where the pair is named (unless it is anon).
-    const text = M.feedSent
+    const text = note.anonymous
+      ? M.feedAnonSent
+      : fmt(M.feedSent, { sender: note.sender_id })
     const ts = await postMessage(env, { channel: env.HELP_CHANNEL_ID, text })
     if (ts) await setFeedTs(env.DB, note.id, ts)
   } catch (err) {

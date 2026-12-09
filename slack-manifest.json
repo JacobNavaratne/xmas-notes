@@ -25,14 +25,18 @@
         "groups:read",
         "groups:write",
         "pins:write",
-        "users:read"
+        "users:read",
+        "canvases:write"
       ]
     }
   },
   "settings": {
     "event_subscriptions": {
       "request_url": "https://xmas-notes.jacob-navaratne.workers.dev/slack/events",
-      "bot_events": ["app_home_opened", "message.im"]
+      "bot_events": [
+        "app_home_opened",
+        "message.im"
+      ]
     },
     "interactivity": {
       "is_enabled": true,

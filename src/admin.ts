@@ -41,6 +41,7 @@ import {
   listRecipientNotes,
   listSenderActiveNotes,
   rejectNote,
+  statusCounts,
   type Note,
 } from './notes'
 import { previewText } from './render'
@@ -49,6 +50,7 @@ import { isOwner, isAdmin } from './roles'
 import { recentAudit, writeAudit } from './audit'
 import { allSettings, isOn, parseAllowList, setSettings } from './settings'
 import {
+  createCanvas,
   inviteToChannel,
   kickFromChannel,
   openDm,
@@ -784,6 +786,51 @@ export async function adminNumbersModal(env: Env): Promise<Record<string, unknow
       sectionFields(...nums.slice(6, 12).map(field)),
     ],
   })
+}
+
+// --- stats canvas ---
+
+async function statsMarkdown(env: Env): Promise<string> {
+  const [counts, optedOut, admins, s] = await Promise.all([
+    statusCounts(env.DB),
+    countOptedOut(env.DB),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM people WHERE is_admin = 1').first<{ n: number }>(),
+    allSettings(env.DB),
+  ])
+  const senders = await env.DB
+    .prepare('SELECT COUNT(DISTINCT sender_id) AS n FROM notes')
+    .first<{ n: number }>()
+  const recipients = await env.DB
+    .prepare('SELECT COUNT(DISTINCT recipient_id) AS n FROM notes')
+    .first<{ n: number }>()
+
+  return [
+    `# ${M.statsCanvasTitle.replace('{app}', M.homeTitle)}`,
+    '',
+    `**Queue** — ${counts.pending ?? 0} waiting · ${counts.approved ?? 0} approved`,
+    `**Delivered** — ${counts.sent ?? 0} sent`,
+    `**Decided** — ${counts.rejected ?? 0} rejected · ${counts.held ?? 0} held · ${counts.withdrawn ?? 0} withdrawn · ${counts.cancelled ?? 0} cancelled`,
+    `**People** — ${senders?.n ?? 0} senders · ${recipients?.n ?? 0} recipients · ${optedOut} opted out · ${admins?.n ?? 0} admins`,
+    '',
+    `**Schedule** — opens ${s.submissions_open ?? ''} · closes ${s.submissions_close ?? ''} · review closes ${s.review_close ?? ''}`,
+    `**Caps** — ${s.cap_pair ?? ''} per pair · ${s.cap_sender ?? ''} per sender · ${s.cap_recipient ?? ''} per recipient`,
+    `**Delivery** — 25 December, local midnight, everything at once`,
+  ].join('\n')
+}
+
+export async function runStatsCanvas(env: Env, actorId: string): Promise<void> {
+  const md = await statsMarkdown(env)
+  const dm = await openDm(env, actorId)
+  try {
+    const id = await createCanvas(env, M.statsCanvasTitle.replace('{app}', M.homeTitle), md)
+    await postMessage(env, {
+      channel: dm,
+      text: fmt(M.statsCanvasLink, { url: `https://app.slack.com/docs/${id}` }),
+    })
+  } catch (err) {
+    console.error('canvas failed', String(err))
+    await postMessage(env, { channel: dm, text: `${M.statsCanvasFallback}\n\n${md}` })
+  }
 }
 
 // --- demo mode ---

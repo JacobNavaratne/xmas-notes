@@ -18,6 +18,7 @@ import {
   submitEraseAll,
   submitMailboxClear,
   runDemoAdvance,
+  runStatsCanvas,
   runDemoRemove,
   runDemoToggle,
   runUnban,
@@ -39,6 +40,7 @@ import {
   submitRetract,
 } from './flow-review'
 import { openWriteModal, submitWrite } from './flow-send'
+import { runThanks } from './flow-thanks'
 import { openWithdrawModal, submitWithdraw } from './flow-withdraw'
 import { ensurePerson, setHomeTab } from './people'
 import { isAdmin } from './roles'
@@ -115,6 +117,10 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
       return openView(env, actor, optOutWarnModal(), trigger)
     case 'opt_in':
       return runOptIn(env, actor)
+    case 'note_thanks':
+      return runThanks(env, actor, String(action.value ?? ''))
+    case 'admin_stats_canvas':
+      return runStatsCanvas(env, actor)
     case 'review_approve':
       return runApprove(env, actor, Number(action.value))
     case 'review_reject':

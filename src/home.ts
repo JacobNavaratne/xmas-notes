@@ -141,7 +141,8 @@ async function adminPage(env: Env): Promise<Block[]> {
     ),
     actions(
       ...reviewButton,
-      button({ action_id: 'admin_numbers', text: M.adminNumbers })
+      button({ action_id: 'admin_numbers', text: M.adminNumbers }),
+      button({ action_id: 'admin_stats_canvas', text: M.statsCanvasButton })
     ),
     actions(
       button({
@@ -265,8 +266,8 @@ export async function homeBlocks(
     }
   }
 
-  // Opting out lives here as well as in the DMs: a switch nobody can find is
-  // the same as no switch at all.
+  blocks.push(divider())
+  blocks.push(context(M.creditLine))
   blocks.push(divider())
   blocks.push(
     actions(

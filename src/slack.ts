@@ -125,6 +125,19 @@ export async function pushView(
   await call('views.push', env.SLACK_BOT_TOKEN, { user_id: userId, view })
 }
 
+// A Slack Canvas, used for the admin stats board. Needs canvases:write.
+export async function createCanvas(
+  env: Env,
+  title: string,
+  markdown: string
+): Promise<string> {
+  const data = await call('canvases.create', env.SLACK_BOT_TOKEN, {
+    title,
+    document_content: { type: 'markdown', markdown },
+  })
+  return data.canvas_id as string
+}
+
 export async function addPin(env: Env, channel: string, ts: string): Promise<void> {
   // pins.add wants the message's `timestamp`, not `ts`.
   await call('pins.add', env.SLACK_BOT_TOKEN, { channel, timestamp: ts })

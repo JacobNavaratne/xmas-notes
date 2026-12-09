@@ -40,8 +40,12 @@ happens in Slack.
   (`debug_log` keeps the newest 300 rows), e.g. every click, every
   `views.open` failure, every delivery failure.
 - **Delivery** is one pass: at each recipient's local midnight on 25 December
-  every approved note for them goes out in a single message. Demo mode makes
-  that instant so the whole thing can be watched.
+  every approved note for them goes out in a single message, with a "say
+  thanks" button that sends the sender an anonymous thank-you. Demo mode makes
+  that instant so the whole thing can be watched, and adds note kinds.
+- **Stats canvas** (Admin) needs the `canvases:write` scope, which is in
+  `slack-manifest.json`; if the scope is missing the bot DMs the numbers
+  instead.
 - Local: `npm run typecheck`, `bun test`, `npm run dev` (wrangler dev).
 
 ## Stack

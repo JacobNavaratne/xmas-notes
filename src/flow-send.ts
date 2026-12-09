@@ -4,12 +4,13 @@
 import { pendingCard } from './cards'
 import type { Env } from './config'
 import { logDebug } from './debug'
-import { demoLog, inDemo, virtualNow } from './demo'
+import { demoLog, demoState, inDemo, virtualNow } from './demo'
 import { escapeBody, escapeNames, snippet } from './escape'
 import { refreshDigest } from './digest'
 import {
   input,
   modal,
+  radio,
   richTextInput,
   section,
   actions,
@@ -43,6 +44,7 @@ const ANON_OPTION = '1'
 
 export async function writeModal(env: Env): Promise<Record<string, unknown>> {
   const settings = await allSettings(env.DB)
+  const demo = await demoState(env)
   const blocks: Block[] = [
     input({
       block_id: 'block_recipient',
@@ -86,6 +88,26 @@ export async function writeModal(env: Env): Promise<Record<string, unknown>> {
             { text: { type: 'plain_text', text: M.anonLabel, emoji: true }, value: ANON_OPTION },
           ],
         },
+      })
+    )
+  }
+
+  // Kinds are a demo-only flourish: the real event stays one kind of note.
+  if (demo.on) {
+    blocks.push(
+      input({
+        block_id: 'block_kind',
+        label: M.kindLabel,
+        optional: true,
+        element: radio({
+          action_id: 'kind',
+          options: [
+            { text: M.kindMerry, value: 'merry' },
+            { text: M.kindThanks, value: 'thanks' },
+            { text: M.kindCheer, value: 'cheer' },
+          ],
+          initial: 'merry',
+        }),
       })
     )
   }
@@ -171,6 +193,7 @@ export async function submitWrite(
   // actually stored.
   const bodyRaw = pickBody(values.block_body?.body)
   const anonRequested: boolean = (values.block_anon?.anon?.selected_options ?? []).length > 0
+  const kind: string | null = values.block_kind?.kind?.selected_option?.value ?? null
 
   const errors: Errors = {}
   const settings = await allSettings(env.DB)
@@ -268,6 +291,7 @@ export async function submitWrite(
     recipient_id: recipientId as string,
     body,
     anonymous: anon,
+    kind,
   })
 
   // Demo: no human in the loop. Approved straight away, one DM to the sender,

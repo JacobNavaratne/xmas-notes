@@ -43,9 +43,11 @@ describe('buildDeliveryMessages', () => {
   })
 
   test('an anonymous note never names the sender', () => {
-    const [message] = buildDeliveryMessages([note({ anonymous: 1 })])
+    const [message] = buildDeliveryMessages([
+      note({ anonymous: 1, sender_id: 'U0ANON00000' }),
+    ])
     const texts = JSON.stringify(message!.blocks)
-    expect(texts).not.toContain('U0AEYDUCLKF')
+    expect(texts).not.toContain('U0ANON00000')
     expect(texts).toContain(M.deliveryFromAnon)
   })
 

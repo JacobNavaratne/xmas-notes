@@ -28,6 +28,8 @@ export interface Note {
   created_at: string
   // Help-channel feed message for this note, once it has been approved.
   feed_ts: string | null
+  // Demo-only note kind: 'merry' | 'thanks' | 'cheer' | null.
+  kind: string | null
 }
 
 // Caps count only pending, approved and sent.
@@ -39,11 +41,17 @@ export async function getNote(db: D1Database, id: number): Promise<Note | null> 
 
 export async function insertNote(
   db: D1Database,
-  note: { sender_id: string; recipient_id: string; body: string; anonymous: boolean }
+  note: {
+    sender_id: string
+    recipient_id: string
+    body: string
+    anonymous: boolean
+    kind?: string | null
+  }
 ): Promise<number> {
   const result = await db
     .prepare(
-      'INSERT INTO notes (sender_id, recipient_id, body, anonymous, status, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)'
+      'INSERT INTO notes (sender_id, recipient_id, body, anonymous, status, created_at, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)'
     )
     .bind(
       note.sender_id,
@@ -51,7 +59,8 @@ export async function insertNote(
       note.body,
       note.anonymous ? 1 : 0,
       'pending',
-      nowIso()
+      nowIso(),
+      note.kind ?? null
     )
     .run()
   return result.meta.last_row_id as number
