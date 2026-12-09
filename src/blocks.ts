@@ -12,6 +12,12 @@ export function section(text: string): Block {
   return { type: 'section', text: { type: 'mrkdwn', text } }
 }
 
+// A two-column grid of short label/value pairs: the fastest way to show six
+// numbers without six paragraphs.
+export function sectionFields(...texts: string[]): Block {
+  return { type: 'section', fields: texts.map((t) => ({ type: 'mrkdwn', text: t })) }
+}
+
 export function plainSection(text: string): Block {
   return { type: 'section', text: { type: 'plain_text', text } }
 }
@@ -145,6 +151,64 @@ export function radio(opts: {
     })),
     ...(opts.initial ? { initial_option: { value: opts.initial } } : {}),
   }
+}
+
+// Several on/off switches in one block: one tick per setting instead of one
+// radio pair each, which halves the height of a settings modal.
+export function checkboxes(opts: {
+  action_id: string
+  options: { text: string; value: string }[]
+  initial?: string[]
+}): Block {
+  const el: Block = {
+    type: 'checkboxes',
+    action_id: opts.action_id,
+    options: opts.options.map((o) => ({
+      text: { type: 'plain_text', text: o.text, emoji: true },
+      value: o.value,
+    })),
+  }
+  const initial = opts.options.filter((o) => opts.initial?.includes(o.value))
+  if (initial.length > 0) {
+    el.initial_options = initial.map((o) => ({
+      text: { type: 'plain_text', text: o.text, emoji: true },
+      value: o.value,
+    }))
+  }
+  return el
+}
+
+// Pick a date and time in a calendar instead of pasting an ISO string.
+// Takes milliseconds (what Date.parse gives) and sends Slack's seconds.
+export function datetimePicker(opts: {
+  action_id: string
+  initial?: number // ms since epoch
+  placeholder?: string
+}): Block {
+  const el: Block = { type: 'datetime_picker', action_id: opts.action_id }
+  if (opts.initial !== undefined) el.initial_date_time = Math.floor(opts.initial / 1000)
+  if (opts.placeholder) {
+    el.placeholder = { type: 'plain_text', text: opts.placeholder, emoji: true }
+  }
+  return el
+}
+
+// A number field with the arrows (and keys) people expect for a cap.
+export function numberInput(opts: {
+  action_id: string
+  initial?: string
+  min?: string
+  max?: string
+}): Block {
+  const el: Block = {
+    type: 'number_input',
+    action_id: opts.action_id,
+    is_decimal_allowed: false,
+  }
+  if (opts.initial !== undefined) el.initial_value = opts.initial
+  if (opts.min !== undefined) el.min_value = opts.min
+  if (opts.max !== undefined) el.max_value = opts.max
+  return el
 }
 
 export function modal(opts: {

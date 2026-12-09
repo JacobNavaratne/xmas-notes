@@ -106,7 +106,7 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
     case 'admin_settings':
       return openView(env, actor, await adminSettingsModal(env), trigger)
     case 'admin_roles':
-      return openView(env, actor, adminRolesModal(), trigger)
+      return openView(env, actor, await adminRolesModal(env), trigger)
     case 'admin_bans':
       return openView(env, actor, await adminBansModal(env), trigger)
     case 'admin_audit':

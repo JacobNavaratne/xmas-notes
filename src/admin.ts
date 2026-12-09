@@ -4,13 +4,16 @@
 import {
   actions,
   button,
+  checkboxes,
   context,
+  datetimePicker,
   header,
   input,
   modal,
+  numberInput,
   plainTextInput,
-  radio,
   section,
+  sectionFields,
   usersMultiSelect,
   usersSelect,
   type Block,
@@ -25,7 +28,7 @@ import {
   setDemoMode,
 } from './demo'
 import { escapeNames } from './escape'
-import { refreshDigest } from './digest'
+import { permalink, refreshDigest } from './digest'
 import { cardInfoFor } from './flow-send'
 import { republishHome } from './home'
 import { M, fmt } from './messages'
@@ -72,6 +75,7 @@ const SETTINGS_FIELDS: SettingsField[] = [
   { block: 'block_set_submissions', action: 'submissions', key: 'submissions_close', label: 'setSubmissionsClose', kind: 'time' },
   { block: 'block_set_review', action: 'review', key: 'review_close', label: 'setReviewClose', kind: 'time' },
   { block: 'block_set_heads', action: 'heads', key: 'heads_up_at', label: 'setHeadsUp', kind: 'time' },
+  // Demo lives in its own modal now: one screen per job.
   { block: 'block_set_paused', action: 'paused', key: 'submissions_paused', label: 'setPaused', kind: 'toggle' },
   { block: 'block_set_anon', action: 'anon', key: 'allow_anonymous', label: 'setAllowAnonymous', kind: 'toggle' },
   { block: 'block_set_withdraw', action: 'withdraw', key: 'allow_withdraw', label: 'setAllowWithdraw', kind: 'toggle' },
@@ -79,34 +83,32 @@ const SETTINGS_FIELDS: SettingsField[] = [
   { block: 'block_cap_pair', action: 'cap_pair', key: 'cap_pair', label: 'setCapPair', kind: 'cap' },
   { block: 'block_cap_sender', action: 'cap_sender', key: 'cap_sender', label: 'setCapSender', kind: 'cap' },
   { block: 'block_cap_recipient', action: 'cap_recipient', key: 'cap_recipient', label: 'setCapRecipient', kind: 'cap' },
-  { block: 'block_demo_on', action: 'demo_on', key: 'demo_on', label: 'adminDemo', kind: 'toggle' },
-  { block: 'block_demo_now', action: 'demo_now', key: 'demo_now', label: 'demoDateLabel', kind: 'time', hint: 'demoDateHint', optional: true },
 ]
 
 function settingsField(field: SettingsField, current: Record<string, string>): Block {
   const value = current[field.key] ?? ''
   let element: Block
-  if (field.kind === 'toggle') {
-    element = radio({
-      action_id: field.action,
-      options: [
-        { text: M.setToggleOn, value: '1' },
-        { text: M.setToggleOff, value: '0' },
-      ],
-      initial: value === '1' ? '1' : '0',
-    })
-  } else if (field.kind === 'users') {
+  if (field.kind === 'users') {
     element = usersMultiSelect({
       action_id: field.action,
       placeholder: M.setAllowlistHint,
       initial_users: parseAllowList(value),
     })
-  } else {
-    element = plainTextInput({
+  } else if (field.kind === 'time') {
+    const parsed = Date.parse(value)
+    element = datetimePicker({
       action_id: field.action,
-      initial_value: value,
-      placeholder: field.kind === 'time' ? '2026-12-23T12:00:00Z' : undefined,
+      initial: Number.isNaN(parsed) ? undefined : parsed,
+      placeholder: '2026-12-23T12:00:00Z',
     })
+  } else if (field.kind === 'cap') {
+    element = numberInput({
+      action_id: field.action,
+      initial: value === '' ? undefined : value,
+      min: '1',
+    })
+  } else {
+    element = plainTextInput({ action_id: field.action, initial_value: value })
   }
   return input({
     block_id: field.block,
@@ -119,24 +121,30 @@ function settingsField(field: SettingsField, current: Record<string, string>): B
 
 export async function adminSettingsModal(env: Env): Promise<Record<string, unknown>> {
   const s = await allSettings(env.DB)
-  const byKey = (kind: SettingsField['kind']) => SETTINGS_FIELDS.filter((f) => f.kind === kind)
-  const times = SETTINGS_FIELDS.filter((f) => f.kind === 'time' && f.key !== 'demo_now')
-  const perms = SETTINGS_FIELDS.filter((f) => f.kind === 'toggle' && f.key !== 'demo_on')
-  const caps = byKey('cap')
-  const demoFields = SETTINGS_FIELDS.filter((f) => f.key === 'demo_on' || f.key === 'demo_now')
+  const times = SETTINGS_FIELDS.filter((f) => f.kind === 'time')
+  const permToggles = SETTINGS_FIELDS.filter((f) => f.kind === 'toggle')
+  const caps = SETTINGS_FIELDS.filter((f) => f.kind === 'cap')
+  const allowField = SETTINGS_FIELDS.find((f) => f.kind === 'users')!
 
+  const initialTicks = permToggles.filter((f) => isOn(s[f.key])).map((f) => f.key)
   const blocks: Block[] = [
     header(M.setGroupSchedule),
-    context(M.setHintTimes),
+    context(M.setTimeHint),
     ...times.map((f) => settingsField(f, s)),
     header(M.setGroupPermissions),
-    ...perms.map((f) => settingsField(f, s)),
-    SETTINGS_FIELDS.find((f) => f.kind === 'users')!,
+    input({
+      block_id: 'block_set_flags',
+      label: M.setFlagsLabel,
+      optional: true,
+      element: checkboxes({
+        action_id: 'flags',
+        options: permToggles.map((f) => ({ text: M[f.label], value: f.key })),
+        initial: initialTicks,
+      }),
+    }),
+    settingsField(allowField, s),
     header(M.setGroupLimits),
     ...caps.map((f) => settingsField(f, s)),
-    header(M.setGroupDemo),
-    section(M.demoIntro),
-    ...demoFields.map((f) => settingsField(f, s)),
   ]
 
   return modal({
@@ -161,24 +169,36 @@ export async function submitAdminSettings(
   for (const f of SETTINGS_FIELDS) {
     const state = values[f.block]?.[f.action]
     const label = M[f.label]
-    if (f.kind === 'toggle') {
-      updates[f.key] = state?.selected_option?.value === '1' ? '1' : '0'
-    } else if (f.kind === 'users') {
+    if (f.kind === 'users') {
       updates[f.key] = (state?.selected_users ?? []).join(' ')
-    } else {
-      const raw: string = (state?.value ?? '').trim()
-      if (raw === '' && f.optional) continue
-      if (f.kind === 'time') {
+    } else if (f.kind === 'time') {
+      const picked = state?.selected_date_time
+      if (typeof picked === 'number') {
+        updates[f.key] = new Date(picked * 1000).toISOString()
+      } else {
+        const raw = String(state?.value ?? '').trim()
+        if (raw === '' && f.optional) continue
         const t = Date.parse(raw)
         if (Number.isNaN(t)) errors[f.block] = fmt(M.errBadTime, { label })
         else updates[f.key] = new Date(t).toISOString()
-      } else {
-        const n = Number.parseInt(raw, 10)
-        if (!/^\d+$/.test(raw) || !Number.isFinite(n) || n < 1) {
-          errors[f.block] = fmt(M.errBadCap, { label })
-        } else updates[f.key] = String(n)
       }
+    } else {
+      const raw = String(state?.value ?? '').trim()
+      if (raw === '' && f.optional) continue
+      const n = Number.parseInt(raw, 10)
+      if (!/^\d+$/.test(raw) || !Number.isFinite(n) || n < 1) {
+        errors[f.block] = fmt(M.errBadCap, { label })
+      } else updates[f.key] = String(n)
     }
+  }
+
+  // One tick list holds every permission switch.
+  const ticks: string[] = (values.block_set_flags?.flags?.selected_options ?? []).map(
+    (o: { value: string }) => o.value
+  )
+  for (const f of SETTINGS_FIELDS) {
+    if (f.kind !== 'toggle') continue
+    updates[f.key] = ticks.includes(f.key) ? '1' : '0'
   }
   if (Object.keys(errors).length > 0) return { response_action: 'errors', errors }
 
@@ -222,7 +242,15 @@ async function applySettings(
 
 // --- roles ---
 
-export function adminRolesModal(): Record<string, unknown> {
+export async function adminRolesModal(env: Env): Promise<Record<string, unknown>> {
+  const admins = await env.DB
+    .prepare(
+      'SELECT user_id FROM people WHERE is_admin = 1 AND user_id != ?1 ORDER BY user_id LIMIT 12'
+    )
+    .bind(env.OWNER_ID)
+    .all<{ user_id: string }>()
+  const names = await Promise.all((admins.results ?? []).map((p) => userDisplayName(env, p.user_id)))
+
   const field = (block: string, action: string, label: string) =>
     input({
       block_id: block,
@@ -230,12 +258,18 @@ export function adminRolesModal(): Record<string, unknown> {
       optional: true,
       element: usersSelect({ action_id: action }),
     })
+
   return modal({
     callback_id: 'admin_roles',
     title: M.rolesModalTitle,
     submit: M.roleSubmit,
     close: M.cancel,
     blocks: [
+      context(
+        names.length > 0
+          ? fmt(M.rolesCurrentAdmins, { names: names.join(', ') })
+          : M.rolesCurrentNone
+      ),
       field('block_add_reviewer', 'add_reviewer', M.roleAddReviewer),
       field('block_remove_reviewer', 'remove_reviewer', M.roleRemoveReviewer),
       field('block_add_admin', 'add_admin', M.roleAddAdmin),
@@ -484,25 +518,29 @@ export async function adminNumbersModal(env: Env): Promise<Record<string, unknow
     .bind(env.OWNER_ID)
     .first<{ n: number }>()
 
-  const lines = [
-    `${M.numPending}: ${by.pending ?? 0}`,
-    `${M.numApproved}: ${by.approved ?? 0}`,
-    `${M.numSent}: ${by.sent ?? 0}`,
-    `${M.numRejected}: ${by.rejected ?? 0}`,
-    `${M.numHeld}: ${by.held ?? 0}`,
-    `${M.numWithdrawn}: ${by.withdrawn ?? 0}`,
-    `${M.numCancelled}: ${by.cancelled ?? 0}`,
-    `${M.numSenders}: ${senders?.n ?? 0}`,
-    `${M.numRecipients}: ${recipients?.n ?? 0}`,
-    `${M.numOptedOut}: ${optedOut}`,
-    `${M.numBanned}: ${banned?.n ?? 0}`,
-    `${M.numAdmins}: ${admins?.n ?? 0}`,
+  const nums: { label: string; value: number }[] = [
+    { label: M.numPending, value: by.pending ?? 0 },
+    { label: M.numApproved, value: by.approved ?? 0 },
+    { label: M.numSent, value: by.sent ?? 0 },
+    { label: M.numRejected, value: by.rejected ?? 0 },
+    { label: M.numHeld, value: by.held ?? 0 },
+    { label: M.numWithdrawn, value: by.withdrawn ?? 0 },
+    { label: M.numCancelled, value: by.cancelled ?? 0 },
+    { label: M.numSenders, value: senders?.n ?? 0 },
+    { label: M.numRecipients, value: recipients?.n ?? 0 },
+    { label: M.numOptedOut, value: optedOut },
+    { label: M.numBanned, value: banned?.n ?? 0 },
+    { label: M.numAdmins, value: admins?.n ?? 0 },
   ]
+  const field = (n: { label: string; value: number }) => `*${n.label}*\n${n.value}`
   return modal({
     callback_id: 'admin_numbers',
     title: M.numbersModalTitle,
     close: M.close,
-    blocks: [section(lines.join('\n'))],
+    blocks: [
+      sectionFields(...nums.slice(0, 6).map(field)),
+      sectionFields(...nums.slice(6, 12).map(field)),
+    ],
   })
 }
 
@@ -520,11 +558,14 @@ export async function adminDemoModal(env: Env): Promise<Record<string, unknown>>
       label: M.demoDateLabel,
       hint: M.demoDateHint,
       optional: true,
-      element: plainTextInput({
+      element: datetimePicker({
         action_id: 'clock',
-        placeholder: '2026-12-25T00:00:00Z',
-        initial_value:
-          demo.clock !== null ? new Date(demo.clock).toISOString() : (s.demo_now ?? ''),
+        initial:
+          demo.clock !== null
+            ? demo.clock
+            : Number.isNaN(Date.parse(s.demo_now ?? ''))
+              ? undefined
+              : Date.parse(s.demo_now ?? ''),
       }),
     }),
     section(
@@ -592,14 +633,21 @@ export async function submitAdminDemo(
 ): Promise<{ response_action: 'errors'; errors: Record<string, string> } | Record<string, never>> {
   if (!(await guardAdmin(env, payload.user.id))) return {}
   const values = payload.view.state.values ?? {}
-  const clockRaw: string = (values.block_demo_clock?.clock?.value ?? '').trim()
+  const clockState = values.block_demo_clock?.clock
   const invite: string | undefined = values.block_demo_invite?.invite?.selected_user
 
   let clockIso = ''
-  if (clockRaw !== '') {
-    const t = Date.parse(clockRaw)
-    if (Number.isNaN(t)) return { response_action: 'errors', errors: { block_demo_clock: M.demoErrDate } }
-    clockIso = new Date(t).toISOString()
+  if (typeof clockState?.selected_date_time === 'number') {
+    clockIso = new Date(clockState.selected_date_time * 1000).toISOString()
+  } else {
+    const clockRaw: string = (clockState?.value ?? '').trim()
+    if (clockRaw !== '') {
+      const t = Date.parse(clockRaw)
+      if (Number.isNaN(t)) {
+        return { response_action: 'errors', errors: { block_demo_clock: M.demoErrDate } }
+      }
+      clockIso = new Date(t).toISOString()
+    }
   }
 
   const actorId: string = payload.user.id

@@ -2,16 +2,17 @@
 // Tabs are buttons at the top; a user who is not an admin is never shown a
 // tab bar at all, so they only ever see the notes page.
 
-import { actions, button, context, divider, header, section, type Block } from './blocks'
+import { actions, button, context, divider, header, section, sectionFields, type Block } from './blocks'
 import { demoState, inDemo, virtualNow } from './demo'
 import { escapeNames, snippet } from './escape'
 import { M, fmt } from './messages'
-import { listSenderNotes, statusCounts, type Note } from './notes'
-import { ensurePerson } from './people'
+import { listSenderNotes, oldestPendingCard, statusCounts, type Note } from './notes'
+import { countOptedOut, ensurePerson } from './people'
 import { renderBody } from './render'
 import { isAdmin } from './roles'
 import { allSettings, isOn, parseAllowList } from './settings'
 import { publishHome } from './slack'
+import { permalink } from './digest'
 import { fmtUtc, withdrawDeadline } from './time'
 import { userDisplayMrkdwn, userTz } from './users'
 import type { Env } from './config'
@@ -91,67 +92,67 @@ function tabBar(current: HomePage): Block {
   )
 }
 
-// One glance: is the event open, what is in the queue, is demo running.
-async function adminStatus(env: Env): Promise<string> {
-  const s = await allSettings(env.DB)
+// The admin page: one glance grid (event, queue, people, demo), the actions
+// that matter most in reach, then the rest of the tools. Every read runs in
+// parallel, so the page costs one round trip, not six.
+async function adminPage(env: Env): Promise<Block[]> {
+  const [s, counts, demo, oldest, optedOut, banned] = await Promise.all([
+    allSettings(env.DB),
+    statusCounts(env.DB),
+    demoState(env),
+    oldestPendingCard(env.DB),
+    countOptedOut(env.DB),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM people WHERE banned = 1').first<{ n: number }>(),
+  ])
   const now = await virtualNow(env)
-  const counts = await statusCounts(env.DB)
-  const lines: string[] = []
 
   const openAt = Date.parse(s.submissions_open ?? '')
   const closeAt = Date.parse(s.submissions_close ?? '')
-  if (isOn(s.submissions_paused)) lines.push(M.statusPaused)
+  let event: string
+  if (isOn(s.submissions_paused)) event = M.adminEventPaused
   else if (!Number.isNaN(openAt) && now < openAt) {
-    lines.push(fmt(M.homeNotOpen, { when: fmtUtc(openAt) }))
-  } else if (!Number.isNaN(closeAt) && now >= closeAt) lines.push(M.statusClosed)
-  else lines.push(fmt(M.statusOpen, { when: fmtUtc(Number.isNaN(closeAt) ? now : closeAt) }))
+    event = fmt(M.adminEventNotYet, { when: fmtUtc(openAt) })
+  } else if (!Number.isNaN(closeAt) && now >= closeAt) event = M.adminEventClosed
+  else event = fmt(M.adminEventOpen, { when: fmtUtc(Number.isNaN(closeAt) ? now : closeAt) })
 
-  lines.push(
-    fmt(M.statusQueue, {
-      pending: counts.pending ?? 0,
-      approved: counts.approved ?? 0,
-      sent: counts.sent ?? 0,
-    })
-  )
-
-  const demo = await demoState(env)
-  lines.push(
+  const demoLine =
     demo.on && demo.clock !== null
       ? fmt(M.statusDemoOn, { when: fmtUtc(demo.clock) })
-      : M.statusDemoOff
-  )
-  return lines.join('\n')
-}
+      : M.adminDemoLine
 
-// The admin page: status first, then the five tools grouped by what they do.
-async function adminPage(env: Env): Promise<Block[]> {
-  const demo = await demoState(env)
-  const demoLine = demo.on
-    ? fmt(M.statusDemoOn, { when: fmtUtc(demo.clock ?? Date.now()) })
-    : M.statusDemoOff
+  const reviewButton = oldest?.review_ts
+    ? [button({ action_id: 'digest_open', text: M.adminGlanceReview, url: permalink(env.REVIEW_CHANNEL_ID, oldest.review_ts) })]
+    : []
 
   return [
-    section(M.homeAdminIntro),
-    section(await adminStatus(env)),
-    divider(),
-    header(M.adminGroupEvent),
+    sectionFields(
+      `*${M.adminGlanceEvent}*\n${event}`,
+      `*${M.adminGlanceQueue}*\n${counts.pending ?? 0}`,
+      `*${M.adminGlanceApproved}*\n${counts.approved ?? 0}`,
+      `*${M.adminGlanceSent}*\n${counts.sent ?? 0}`,
+      `*${M.adminGlancePeople}*\n${fmt(M.adminPeopleLine, {
+        out: optedOut,
+        banned: banned?.n ?? 0,
+      })}`,
+      `*${M.adminGlanceDemo}*\n${demoLine}`
+    ),
     actions(
+      ...reviewButton,
       button({ action_id: 'admin_settings', text: M.adminSettings, style: 'primary' }),
       button({ action_id: 'admin_numbers', text: M.adminNumbers })
     ),
     divider(),
-    header(M.adminGroupPeople),
     actions(
       button({ action_id: 'admin_roles', text: M.adminRoles }),
-      button({ action_id: 'admin_bans', text: M.adminBans })
+      button({ action_id: 'admin_bans', text: M.adminBans }),
+      button({ action_id: 'admin_audit', text: M.adminAudit }),
+      button({
+        action_id: demo.on ? 'admin_demo_off' : 'admin_demo_on',
+        text: demo.on ? M.demoOff : M.demoOn,
+        style: demo.on ? 'danger' : undefined,
+      }),
+      button({ action_id: 'admin_demo', text: M.adminDemo })
     ),
-    divider(),
-    header(M.adminGroupHistory),
-    actions(button({ action_id: 'admin_audit', text: M.adminAudit })),
-    divider(),
-    header(M.adminGroupDemo),
-    section(demoLine),
-    actions(button({ action_id: 'admin_demo', text: M.adminDemo, style: 'primary' })),
   ]
 }
 

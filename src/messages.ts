@@ -49,6 +49,29 @@ const DRAFTS = {
   adminGroupDemo: 'Demo',
   adminDemo: 'Demo mode',
 
+  // --- admin glance grid (home tab, admin page) ---
+  adminGlanceEvent: 'Event',
+  adminGlanceQueue: 'Waiting for review',
+  adminGlanceApproved: 'Approved',
+  adminGlanceSent: 'Delivered',
+  adminGlancePeople: 'People',
+  adminGlanceDemo: 'Demo mode',
+  adminGlanceReview: 'Review the oldest one',
+  adminPeopleLine: '{out} opted out · {banned} banned',
+  adminDemoLine: 'off',
+  adminEventOpen: 'open until {when}',
+  adminEventPaused: 'paused',
+  adminEventClosed: 'closed',
+  adminEventNotYet: 'opens {when}',
+
+  // --- settings modal extras ---
+  setFlagsLabel: 'Tick what is allowed',
+  setTimeHint: 'Pick a date and time in your own timezone.',
+
+  // --- roles modal extras ---
+  rolesCurrentAdmins: 'Admins: {names}',
+  rolesCurrentNone: 'No extra admins yet.',
+
   // --- write note modal ---
   writeModalTitle: 'Write a note',
   recipientLabel: 'To',

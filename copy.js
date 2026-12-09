@@ -56,6 +56,26 @@ export default {
   adminGroupHistory: "History",
   adminGroupDemo: "Demo",
   adminDemo: "Demo mode",
+  // --- admin glance grid (home tab, admin page) ---
+  adminGlanceEvent: 'Event',
+  adminGlanceQueue: 'Waiting for review',
+  adminGlanceApproved: 'Approved',
+  adminGlanceSent: 'Delivered',
+  adminGlancePeople: 'People',
+  adminGlanceDemo: 'Demo mode',
+  adminGlanceReview: 'Review the oldest one',
+  adminPeopleLine: '{out} opted out · {banned} banned',
+  adminDemoLine: 'off',
+  adminEventOpen: 'open until {when}',
+  adminEventPaused: 'paused',
+  adminEventClosed: 'closed',
+  adminEventNotYet: 'opens {when}',
+  // --- settings modal extras ---
+  setFlagsLabel: 'Tick what is allowed',
+  setTimeHint: 'Pick a date and time in your own timezone.',
+  // --- roles modal extras ---
+  rolesCurrentAdmins: 'Admins: {names}',
+  rolesCurrentNone: 'No extra admins yet.',
   // --- write note modal ---
   writeModalTitle: "write a handcrafted note",
   recipientLabel: "To...",
@@ -176,10 +196,10 @@ export default {
   digestZero: "Nothing waiting for review",
   digestButton: "Open the oldest one",
   // --- help channel feed (posted on approval, revealed on delivery) ---
-  feedSent: '<@{sender}> sent a note to someone',
-  feedAnonSent: 'someone sent a note to someone',
-  feedRevealed: '<@{sender}> sent a note to <@{recipient}>',
-  feedAnonRevealed: 'an anonymous note arrived for <@{recipient}>',
+  feedSent: "<@{sender}> sent a note to someone",
+  feedAnonSent: "someone sent a note to someone",
+  feedRevealed: "<@{sender}> sent a note to <@{recipient}>",
+  feedAnonRevealed: "an anonymous note arrived for <@{recipient}>",
   // --- admin block ---
   adminSettings: "Settings",
   adminRoles: "Reviewers and admins",

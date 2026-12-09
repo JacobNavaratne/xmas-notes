@@ -237,6 +237,18 @@ export async function listPendingNotes(db: D1Database): Promise<Note[]> {
   return rows.results ?? []
 }
 
+// The oldest pending note that has a card in the review channel: the admin
+// page links straight to it instead of making someone hunt for it.
+export async function oldestPendingCard(
+  db: D1Database
+): Promise<{ id: number; review_ts: string } | null> {
+  return db
+    .prepare(
+      "SELECT id, review_ts FROM notes WHERE status = 'pending' AND review_ts IS NOT NULL ORDER BY id ASC LIMIT 1"
+    )
+    .first<{ id: number; review_ts: string }>()
+}
+
 export async function listDueNotes(db: D1Database, nowIsoStr: string, limit = 50): Promise<Note[]> {
   const rows = await db
     .prepare(
