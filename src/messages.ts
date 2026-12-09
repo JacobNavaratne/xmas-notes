@@ -48,6 +48,8 @@ export const M = {
 
   // --- sender confirmation (stored ts, threaded) ---
   onItsWay: 'Your note to {recipient} is on its way to a reviewer.',
+  senderApproved:
+    'Your note to {recipient} was approved. It will arrive at their local midnight on 25 December.',
 
   // --- review card ---
   reviewNoteLine: 'Note {n} of {cap} to {recipient}',
@@ -62,7 +64,7 @@ export const M = {
   errNotReviewer: "You can't do that. Reviewers only.",
 
   // --- verdicts on the card ---
-  cardApproved: 'Approved by <@{reviewer}>. Queued for {recipient} local midnight.',
+  cardApproved: 'Approved by <@{reviewer}>. Queued for their local midnight on 25 December.',
   btnRetract: 'Retract',
   retractModalTitle: 'Retract approval',
   retractReasonLabel: 'Why is it going back?',
@@ -89,6 +91,8 @@ export const M = {
   senderRejected: 'Your note to {recipient} was rejected ({reason}).',
   senderRejectedOther: 'Your note to {recipient} was rejected (other): {detail}',
   errRejectReason: 'Pick a reason.',
+  errRejectDetail: 'Add a short explanation for "other".',
+  errRetractReason: 'Give a reason for putting it back.',
 
   // --- withdraw ---
   btnWithdraw: 'Withdraw',
@@ -105,6 +109,8 @@ export const M = {
   statusSent: 'Delivered on 25 December',
   statusHeld: 'Held: the review window closed first',
   statusWithdrawn: 'Withdrawn by you',
+  statusRejected: 'Rejected ({reason})',
+  statusCancelled: 'Cancelled ({reason})',
 
   // --- opt out / opt in ---
   btnOptOut: 'Opt out of xmas notes',
@@ -188,6 +194,8 @@ export const M = {
   banUserLabel: 'Ban this person',
   banReasonLabel: 'Reason (they see it)',
   banSubmit: 'Ban',
+  errBanUser: 'Pick someone to ban.',
+  unbanButtonNamed: 'Unban {name}',
   unbanButton: 'Unban',
   bannedListTitle: 'Banned right now',
   bannedNone: 'Nobody is banned.',
@@ -197,6 +205,7 @@ export const M = {
   auditEmpty: 'Nothing logged yet.',
   auditRow: '{when} · <@{actor}> {action}',
   auditRowTarget: '{when} · <@{actor}> {action} {target}',
+  auditRowDetail: '{when} · <@{actor}> {action} {target}: {detail}',
   auditSettings: 'updated settings',
   auditReviewerAdd: 'added a reviewer',
   auditReviewerRemove: 'removed a reviewer',
