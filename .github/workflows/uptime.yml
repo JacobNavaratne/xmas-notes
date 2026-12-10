@@ -3,6 +3,9 @@ name: uptime
 on:
   schedule:
     - cron: '*/10 * * * *'
+  # Also on every push, so the monitor path itself is exercised each deploy.
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
