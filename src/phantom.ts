@@ -7,7 +7,6 @@ import type { Env } from './config'
 import { context, divider, section, type Block } from './blocks'
 import { M, fmt } from './messages'
 import { quotedSections } from './render'
-import { userDisplayMrkdwn } from './users'
 
 export const PHANTOM_TEXT = 'phantom review'
 
@@ -18,7 +17,7 @@ export function isPhantomReview(body: string): boolean {
 // The DM. Pure: the caller does the sending.
 export function phantomExplainer(opts: {
   senderId: string
-  recipientName: string
+  recipientId: string
   body: string
   anonymous: boolean
   helpChannel: string
@@ -33,9 +32,9 @@ export function phantomExplainer(opts: {
       opts.anonymous
         ? fmt(M.reviewRequestAnon, {
             sender: opts.senderId,
-            recipient: opts.recipientName,
+            recipient: opts.recipientId,
           })
-        : fmt(M.reviewRequest, { sender: opts.senderId, recipient: opts.recipientName })
+        : fmt(M.reviewRequest, { sender: opts.senderId, recipient: opts.recipientId })
     ),
     ...quotedSections(opts.body),
     context(M.phantomButtons),
@@ -66,10 +65,9 @@ export async function sendPhantomExplainer(
 ): Promise<void> {
   const { openDm, postMessage } = await import('./slack')
   const dm = await openDm(env, senderId)
-  const recipientName = await userDisplayMrkdwn(env, recipientId)
   const message = phantomExplainer({
     senderId,
-    recipientName,
+    recipientId,
     body,
     anonymous,
     helpChannel: env.HELP_CHANNEL_ID,
