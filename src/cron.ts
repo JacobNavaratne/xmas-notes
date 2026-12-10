@@ -15,6 +15,7 @@ import { DELIVERY_DAY, FIRST_MIDNIGHT_MS, LAST_MIDNIGHT_MS, localMidnightUTC } f
 import { M, fmt } from './messages'
 import {
   backOffDue,
+  claimDueNote,
   getNote,
   holdNote,
   listNotesDueFor,
@@ -209,7 +210,16 @@ async function deliverAll(env: Env, now: Date): Promise<void> {
 
   for (const recipientId of recipients) {
     try {
-      const notes = await listNotesDueFor(env.DB, recipientId, now.toISOString())
+      const due = await listNotesDueFor(env.DB, recipientId, now.toISOString())
+      if (due.length === 0) continue
+
+      // Claim each note before sending it: an overlapping run cannot claim the
+      // same row, so the same note is never delivered twice.
+      const retryAt = new Date(now.getTime() + 30 * 60_000).toISOString()
+      const notes: typeof due = []
+      for (const note of due) {
+        if (await claimDueNote(env.DB, note.id, retryAt)) notes.push(note)
+      }
       if (notes.length === 0) continue
 
       const dmChannel = await openDm(env, recipientId)

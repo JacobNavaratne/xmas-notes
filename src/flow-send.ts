@@ -198,6 +198,50 @@ export async function submitWrite(
 
   const errors: Errors = {}
   const settings = await allSettings(env.DB)
+  const body = bodyRaw.trim()
+  const phantom = isPhantomReview(body)
+
+  // Recipient first: the rehearsal example needs it, and self-notes are never
+  // allowed. The event gate comes after, so a rehearsal is possible while the
+  // real event is closed or paused.
+  let recipientId: string | null = await resolveRecipient(env, recipientInput)
+  if (recipientId === userId) {
+    errors.block_recipient = M.errSelf
+    recipientId = null
+  } else if (!recipientId) {
+    errors.block_recipient = M.errRecipientNotFound
+  }
+
+  if (body.length === 0) errors.block_body = M.errEmpty
+  else if (body.length > BODY_MAX) errors.block_body = M.errTooLong
+
+  // Phantom review: a rehearsal, explained in DMs. Nothing is stored, so it
+  // is allowed to run even outside the event window.
+  if (Object.keys(errors).length === 0 && phantom) {
+    ctx.waitUntil(
+      sendPhantomExplainer(
+        env,
+        userId,
+        recipientId as string,
+        body,
+        anonRequested && isOn(settings.allow_anonymous)
+      ).catch((err) =>
+        console.error('phantom explainer failed', String(err))
+      )
+    )
+    return {}
+  }
+
+  if (Object.keys(errors).length > 0) {
+    ctx.waitUntil(
+      logDebug(
+        env.DB,
+        'submit write',
+        `shape=${shapeOf(values)} errs=${Object.keys(errors).join(',')} rec=${recipientInput ? 'id' : 'empty'} body=${bodyRaw.length}`
+      ).catch(() => {})
+    )
+    return { response_action: 'errors', errors }
+  }
 
   // 1. the event gate: start time, pause, close time, sender allow-list
   const gate = await submissionsGate(env, userId)
@@ -210,20 +254,8 @@ export async function submitWrite(
     else if (sender.opted_out) errors.block_recipient = M.errSenderOptedOut
   }
 
-  // 3 + 4. self-note before recipient-not-found
-  let recipientId: string | null = null
-  if (!errors.block_recipient) {
-    recipientId = await resolveRecipient(env, recipientInput)
-    if (recipientId === userId) {
-      errors.block_recipient = M.errSelf
-      recipientId = null
-    } else if (!recipientId) {
-      errors.block_recipient = M.errRecipientNotFound
-    }
-  }
-
   // recipients who opted out are off limits too
-  if (recipientId) {
+  if (recipientId && !errors.block_recipient) {
     const recipient = await getPerson(env.DB, recipientId)
     if (recipient?.opted_out) {
       errors.block_recipient = fmt(M.errRecipientOptedOut, {
@@ -232,11 +264,6 @@ export async function submitWrite(
       recipientId = null
     }
   }
-
-  // 5 + 6. body
-  const body = bodyRaw.trim()
-  if (body.length === 0) errors.block_body = M.errEmpty
-  else if (body.length > BODY_MAX) errors.block_body = M.errTooLong
 
   // 7 + 8 + 9. caps: pair, sender, recipient postbox
   if (recipientId && !errors.block_recipient) {

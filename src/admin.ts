@@ -46,7 +46,7 @@ import {
 } from './notes'
 import { previewText } from './render'
 import { clearBan, countOptedOut, ensurePerson, listBanned, listDemoMembers, setBanned, setIsAdmin } from './people'
-import { isOwner, isAdmin } from './roles'
+import { clearReviewerCache, isOwner, isAdmin } from './roles'
 import { recentAudit, writeAudit } from './audit'
 import { allSettings, isOn, parseAllowList, setSettings } from './settings'
 import {
@@ -366,6 +366,7 @@ async function applyRoles(
     })
     await writeAudit(env.DB, actorId, 'reviewer.add', changes.addReviewer)
   }
+  clearReviewerCache()
   if (changes.removeReviewer) {
     await kickFromChannel(env, env.REVIEW_CHANNEL_ID, changes.removeReviewer).catch((err) => {
       if (err?.slackError !== 'not_in_channel') throw err

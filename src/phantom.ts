@@ -40,7 +40,9 @@ export function phantomExplainer(opts: {
     context(M.phantomButtons),
     divider(),
     section(fmt(M.phantomStepFeed, { help_channel: opts.helpChannel })),
-    section(fmt(M.feedSent, { sender: opts.senderId })),
+    section(
+      opts.anonymous ? M.feedAnonSent : fmt(M.feedSent, { sender: opts.senderId })
+    ),
     divider(),
     section(M.phantomStepDelivery),
     section(opts.body.length > 0 ? M.deliveryOne : M.deliveryFallbackOne),

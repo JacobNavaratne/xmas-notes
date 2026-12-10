@@ -14,8 +14,18 @@ export function isAdmin(env: Env, person: Person): boolean {
   return person.is_admin === 1 || isOwner(env, person.user_id)
 }
 
-// Live check, every time: membership of the review channel.
+// Membership is checked against the channel, cached for a minute so a busy
+// review session does not paginate the member list on every click.
+const reviewerCache = new Map<string, { at: number; ok: boolean }>()
+const REVIEWER_TTL_MS = 60_000
+
+export function clearReviewerCache(): void {
+  reviewerCache.clear()
+}
+
 export async function isReviewer(env: Env, userId: string): Promise<boolean> {
+  const hit = reviewerCache.get(userId)
+  if (hit && Date.now() - hit.at < REVIEWER_TTL_MS) return hit.ok
   let cursor = ''
   do {
     const data = await api(env, 'conversations.members', {
@@ -24,9 +34,13 @@ export async function isReviewer(env: Env, userId: string): Promise<boolean> {
       ...(cursor ? { cursor } : {}),
     })
     const members = data.members as string[] | undefined
-    if (members?.includes(userId)) return true
+    if (members?.includes(userId)) {
+      reviewerCache.set(userId, { at: Date.now(), ok: true })
+      return true
+    }
     cursor = data.response_metadata?.next_cursor || ''
   } while (cursor)
+  reviewerCache.set(userId, { at: Date.now(), ok: false })
   return false
 }
 

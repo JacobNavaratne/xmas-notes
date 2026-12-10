@@ -269,6 +269,19 @@ export async function listPendingWithoutCard(
   return rows.results ?? []
 }
 
+// Claim a due note: move its send time forward, but only if it is still due.
+// Two cron runs that overlap can both list the same note; exactly one of them
+// gets a change here, so exactly one of them sends it.
+export async function claimDueNote(db: D1Database, id: number, untilIso: string): Promise<boolean> {
+  const res = await db
+    .prepare(
+      "UPDATE notes SET send_at = ?2 WHERE id = ?1 AND status = 'approved' AND send_at <= ?3"
+    )
+    .bind(id, untilIso, nowIso())
+    .run()
+  return (res.meta?.changes ?? 0) > 0
+}
+
 // Push a due note's send time out: a recipient whose DM cannot be opened (left
 // the workspace, deactivated) must not be retried every single minute forever.
 export async function backOffDue(db: D1Database, ids: number[], untilIso: string): Promise<void> {
