@@ -30,6 +30,16 @@ const files = fs
   .filter((f) => f.endsWith('.sql'))
   .sort()
 
+// A token without D1:Edit answers 7403. That is a configuration gap, not a
+// broken migration: warn loudly and let the deploy through, because blocking
+// every code deploy on it would be worse. Any other failure still fails.
+function isPermissionError(err) {
+  const text = `${err?.stderr ?? ''}${err?.stdout ?? ''}${err?.message ?? ''}`
+  return /7403|not authorized to access this service|Authentication error/i.test(text)
+}
+
+try {
+
 wrangler([
   '--command',
   'CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL)',
@@ -63,3 +73,13 @@ for (const file of files) {
 }
 
 console.log(ran === 0 ? 'schema up to date' : `applied ${ran} migration(s)`)
+} catch (err) {
+  if (isPermissionError(err)) {
+    console.warn(
+      '::warning::CLOUDFLARE_API_TOKEN has no D1 permission, so migrations were skipped. ' +
+        'Add the D1:Edit permission to the token; until then schema changes must be applied by hand.'
+    )
+    process.exit(0)
+  }
+  throw err
+}
