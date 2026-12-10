@@ -60,18 +60,6 @@ export function chunkText(text: string, max = SECTION_MAX): string[] {
   return chunks
 }
 
-// The delivered note: body as mrkdwn, then the from line, then the progress
-// line. Chunked so a pathological body of 2000 ampersands still fits Slack's
-// section limit without losing a character.
-export function noteSections(opts: {
-  body: string
-  fromLine: string
-  moreLine: string
-}): Block[] {
-  const sections = chunkText(renderBody(opts.body)).map(section)
-  return [...sections, context(opts.fromLine, opts.moreLine)]
-}
-
 // Review preview: truncate the RAW body first, then render it through the
 // same function as delivery.
 export function previewText(body: string, max = 500): string {

@@ -8,7 +8,9 @@ import { logDebug } from './debug'
 export class SlackApiError extends Error {
   constructor(
     readonly method: string,
-    readonly slackError: string
+    readonly slackError: string,
+    // Set when Slack answered 429: the number of seconds it asked us to wait.
+    readonly retryAfter?: number
   ) {
     super(`slack ${method}: ${slackError}`)
     this.name = 'SlackApiError'
@@ -24,7 +26,14 @@ async function call(method: string, token: string, body: Record<string, unknown>
     },
     body: JSON.stringify(body),
   })
-  if (!res.ok) throw new SlackApiError(method, `http_${res.status}`)
+  if (!res.ok) {
+    const retryAfter = Number(res.headers.get('retry-after') ?? '')
+    throw new SlackApiError(
+      method,
+      `http_${res.status}`,
+      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined
+    )
+  }
   const data = (await res.json()) as { ok?: boolean; error?: string }
   if (!data.ok) throw new SlackApiError(method, String(data.error ?? 'unknown_error'))
   return data
@@ -117,14 +126,6 @@ export async function updateView(
   await call('views.update', env.SLACK_BOT_TOKEN, { view_id: viewId, view })
 }
 
-export async function pushView(
-  env: Env,
-  userId: string,
-  view: Record<string, unknown>
-): Promise<void> {
-  await call('views.push', env.SLACK_BOT_TOKEN, { user_id: userId, view })
-}
-
 // Replace a canvas's whole document. Needs canvases:write.
 export async function editCanvas(env: Env, canvasId: string, markdown: string): Promise<void> {
   await call('canvases.edit', env.SLACK_BOT_TOKEN, {
@@ -134,11 +135,7 @@ export async function editCanvas(env: Env, canvasId: string, markdown: string): 
 }
 
 // A Slack Canvas, used for the admin stats board. Needs canvases:write.
-export async function createCanvas(
-  env: Env,
-  title: string,
-  markdown: string
-): Promise<string> {
+export async function createCanvas(env: Env, title: string, markdown: string): Promise<string> {
   const data = await call('canvases.create', env.SLACK_BOT_TOKEN, {
     title,
     document_content: { type: 'markdown', markdown },

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { SECTION_MAX } from '../src/blocks'
-import { chunkText, noteSections, previewText, quotedSections, renderBody } from '../src/render'
+import { chunkText, previewText, quotedSections, renderBody } from '../src/render'
 
 describe('renderBody', () => {
   test('is the delivery path: escapes mention injections only', () => {
@@ -33,33 +33,6 @@ describe('chunkText', () => {
   })
 })
 
-describe('noteSections', () => {
-  test('is body sections plus one context line with both lines', () => {
-    const sections = noteSections({
-      body: 'line1\nline2',
-      fromLine: 'from <@U1>',
-      moreLine: 'Only 2 more to go.',
-    })
-    expect(sections).toHaveLength(2)
-    expect(sections[0]).toEqual({ type: 'section', text: { type: 'mrkdwn', text: 'line1\nline2' } })
-    expect(sections[1]?.type).toBe('context')
-    expect(sections[1]?.elements).toEqual([
-      { type: 'mrkdwn', text: 'from <@U1>' },
-      { type: 'mrkdwn', text: 'Only 2 more to go.' },
-    ])
-  })
-  test('a body of 2000 ampersands still fits the section limit', () => {
-    const sections = noteSections({
-      body: '&'.repeat(2000),
-      fromLine: 'from <@U1>',
-      moreLine: 'Only 1 more to go.',
-    })
-    const bodySections = sections.filter((s) => s.type === 'section')
-    for (const s of bodySections) expect(s.text.text.length).toBeLessThanOrEqual(SECTION_MAX)
-    expect(bodySections.map((s) => s.text.text).join('')).toBe('&amp;'.repeat(2000))
-    expect(sections.at(-1)?.type).toBe('context')
-  })
-})
 
 describe('quotedSections', () => {
   const texts = (body: string) => quotedSections(body).map((s) => s.text.text as string)

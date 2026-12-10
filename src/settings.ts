@@ -23,9 +23,6 @@ const DEFAULTS: Record<string, string> = {
   stats_canvas_url: '',
 }
 
-// Settings the admin modal treats as on/off switches rather than text.
-export const TOGGLE_KEYS = ['submissions_paused', 'allow_anonymous', 'allow_withdraw', 'demo_on']
-
 export function isOn(value: string | undefined): boolean {
   return value === '1'
 }

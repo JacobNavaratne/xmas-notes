@@ -34,8 +34,12 @@ happens in Slack.
 - **Wording** is in `copy.js`. Change the text between the quotes; a blank or
   missing key falls back to the built-in line. Do not rename keys.
 - **Data** is one D1 database (`notes`, `people`, `settings`, `audit`,
-  `debug_log`). `migrations/*.sql` are applied by hand with
-  `wrangler d1 execute xmas-notes --remote --file migrations/000N_*.sql`.
+  `debug_log`, `events_seen`, `schema_migrations`). Migrations apply
+  themselves: the deploy workflow runs `scripts/migrate.mjs`, which records
+  each file in `schema_migrations` and only runs what is new.
+- **Monitoring:** `.github/workflows/uptime.yml` pings `/` every ten minutes
+  and opens an `uptime` issue (mentioning the owner) if it stops answering
+  200. `/` touches D1, so a dead database is a 503, not a false green.
 - **Debugging without logs:** the worker writes diagnostics to `debug_log`
   (`debug_log` keeps the newest 300 rows), e.g. every click, every
   `views.open` failure, every delivery failure.
@@ -47,9 +51,11 @@ happens in Slack.
   `slack-manifest.json`; if the scope is missing the bot DMs the numbers
   instead. When `stats_canvas_url` is set it rewrites that one canvas instead
   of creating a new one each click.
-- **Phantom review**: a note addressed to the owner whose body contains
-  `phantom review` approves itself and is delivered about a minute later, so
-  the whole flow can be tested without a reviewer.
+- **Phantom review**: a note whose body contains `phantom review` is a
+  rehearsal. Nothing is stored or delivered; the sender gets a DM walking
+  through the review card, the feed line and the christmas delivery. Works
+  even when the event is closed.
+- **Retention:** delivered note bodies are blanked two weeks after sending.
 - Local: `npm run typecheck`, `bun test`, `npm run dev` (wrangler dev).
 
 ## Stack

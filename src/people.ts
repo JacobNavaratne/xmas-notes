@@ -91,13 +91,6 @@ export async function countOptedOut(db: D1Database): Promise<number> {
   return row?.n ?? 0
 }
 
-export async function countAdmins(db: D1Database): Promise<number> {
-  const row = await db
-    .prepare('SELECT COUNT(*) AS n FROM people WHERE is_admin = 1')
-    .first<{ n: number }>()
-  return row?.n ?? 0
-}
-
 // --- App Home page (notes | admin) ---
 
 export async function setHomeTab(db: D1Database, userId: string, tab: string): Promise<void> {

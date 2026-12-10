@@ -24,6 +24,28 @@ function digestText(count: number): string {
   return fmt(M.digestN, { n: count })
 }
 
+// A D1-backed lock: only one isolate may rebuild the digest at a time, so two
+// of them cannot both post and leave two pinned messages.
+const LOCK_KEY = 'digest_lock'
+const LOCK_MS = 30_000
+
+async function takeLock(env: Env): Promise<boolean> {
+  const now = new Date().toISOString()
+  const stale = new Date(Date.now() - LOCK_MS).toISOString()
+  const res = await env.DB
+    .prepare(
+      `INSERT INTO settings (key, value) VALUES ('${LOCK_KEY}', ?1)
+       ON CONFLICT(key) DO UPDATE SET value = ?1 WHERE settings.value < ?2 OR settings.value = ''`
+    )
+    .bind(now, stale)
+    .run()
+  return (res.meta?.changes ?? 0) > 0
+}
+
+async function releaseLock(env: Env): Promise<void> {
+  await env.DB.prepare("UPDATE settings SET value = '' WHERE key = ?1").bind(LOCK_KEY).run()
+}
+
 async function buildDigest(env: Env): Promise<void> {
   const pending = await listPendingNotes(env.DB)
   const blocks: Block[] = [section(digestText(pending.length))]
@@ -85,7 +107,14 @@ async function buildDigest(env: Env): Promise<void> {
 let chain: Promise<void> = Promise.resolve()
 
 export function refreshDigest(env: Env): Promise<void> {
-  chain = chain.then(() => buildDigest(env)).catch((err) => {
+  chain = chain.then(async () => {
+    if (!(await takeLock(env))) return
+    try {
+      await buildDigest(env)
+    } finally {
+      await releaseLock(env).catch(() => {})
+    }
+  }).catch((err) => {
     console.error('digest refresh failed', String(err))
   })
   return chain

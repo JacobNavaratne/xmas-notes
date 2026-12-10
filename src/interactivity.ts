@@ -32,7 +32,6 @@ import { logDebug } from './debug'
 import { optOutWarnModal, runOptIn, runOptOut } from './flow-optout'
 import { republishHome } from './home'
 import {
-  openReadModal,
   openRejectModal,
   openRetractModal,
   runApprove,
@@ -125,8 +124,6 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
       return runApprove(env, actor, Number(action.value))
     case 'review_reject':
       return openRejectModal(env, actor, Number(action.value), trigger)
-    case 'review_read':
-      return openReadModal(env, actor, Number(action.value), trigger)
     case 'review_retract':
       return openRetractModal(env, actor, Number(action.value), trigger)
     case 'admin_settings_schedule':

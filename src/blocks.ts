@@ -18,10 +18,6 @@ export function sectionFields(...texts: string[]): Block {
   return { type: 'section', fields: texts.map((t) => ({ type: 'mrkdwn', text: t })) }
 }
 
-export function plainSection(text: string): Block {
-  return { type: 'section', text: { type: 'plain_text', text } }
-}
-
 export function context(...texts: string[]): Block {
   return {
     type: 'context',

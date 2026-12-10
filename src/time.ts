@@ -55,20 +55,6 @@ export function withdrawDeadline(tz: string): Date {
   return new Date(localMidnightUTC(DELIVERY_DAY, tz).getTime() - WITHDRAW_LEAD_MS)
 }
 
-// Over 24 notes every 15 minutes, over 12 every 30 minutes, otherwise hourly.
-export function intervalMinutesFor(count: number): number {
-  if (count > 24) return 15
-  if (count > 12) return 30
-  return 60
-}
-
-// Which cadence phrase in messages.ts goes with an interval.
-export function cadenceKey(minutes: number): 'cadenceHourly' | 'cadence30' | 'cadence15' {
-  if (minutes === 15) return 'cadence15'
-  if (minutes === 30) return 'cadence30'
-  return 'cadenceHourly'
-}
-
 const MONTHS = [
   'Jan',
   'Feb',

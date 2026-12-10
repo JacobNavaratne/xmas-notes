@@ -176,28 +176,6 @@ async function runReject(
   await republishHome(env, note.sender_id)
 }
 
-// --- read the whole thing ---
-
-export function readModal(note: Note): Record<string, unknown> {
-  return modal({
-    callback_id: 'read_note',
-    title: M.readModalTitle,
-    close: M.close,
-    blocks: chunkText(renderBody(note.body)).map(section),
-  })
-}
-
-export async function openReadModal(
-  env: Env,
-  userId: string,
-  noteId: number,
-  triggerId?: string
-): Promise<void> {
-  const note = await getNote(env.DB, noteId)
-  if (!note) return
-  await openView(env, userId, readModal(note), triggerId)
-}
-
 // --- retract ---
 
 export function retractModal(noteId: number): Record<string, unknown> {

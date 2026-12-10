@@ -8,9 +8,26 @@ import { homeBlocks } from './home'
 import { introBlocks } from './flow-send'
 import { postMessage, publishHome } from './slack'
 
+// Slack retries an event it could not acknowledge within three seconds; doing
+// the work twice would mean two intro DMs. The event id is the guard.
+async function firstSighting(env: Env, eventId: string | undefined): Promise<boolean> {
+  if (!eventId) return true
+  try {
+    const res = await env.DB
+      .prepare('INSERT INTO events_seen (event_id, at) VALUES (?1, ?2) ON CONFLICT(event_id) DO NOTHING')
+      .bind(eventId, new Date().toISOString())
+      .run()
+    return (res.meta?.changes ?? 0) > 0
+  } catch {
+    // Diagnostics must not drop an event.
+    return true
+  }
+}
+
 export async function handleEvent(env: Env, payload: any): Promise<void> {
   const event = payload?.event
   if (!event) return
+  if (!(await firstSighting(env, payload?.event_id))) return
 
   if (event.type === 'app_home_opened') {
     const userId: string = event.user

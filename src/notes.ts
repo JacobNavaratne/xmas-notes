@@ -30,6 +30,8 @@ export interface Note {
   feed_ts: string | null
   // Demo-only note kind: 'merry' | 'thanks' | 'cheer' | null.
   kind: string | null
+  // When the recipient tapped "say thanks" for this note.
+  thanked_at: string | null
 }
 
 // Caps count only pending, approved and sent.
@@ -226,21 +228,6 @@ export async function countRecipientTotal(
   return row?.n ?? 0
 }
 
-export async function countApprovedFor(
-  db: D1Database,
-  recipientId: string,
-  excludeId?: number
-): Promise<number> {
-  const sql = excludeId
-    ? "SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND status = 'approved' AND id != ?2"
-    : "SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND status = 'approved'"
-  const row = await db
-    .prepare(sql)
-    .bind(recipientId, ...(excludeId ? [excludeId] : []))
-    .first<{ n: number }>()
-  return row?.n ?? 0
-}
-
 export async function listSenderNotes(
   db: D1Database,
   senderId: string,
@@ -267,6 +254,17 @@ export async function listPendingWithoutCard(
     .bind(olderThanIso, limit)
     .all<Note>()
   return rows.results ?? []
+}
+
+// Claim a thank-you: exactly one tap per note ever reaches the sender.
+export async function claimThanks(db: D1Database, id: number): Promise<boolean> {
+  const res = await db
+    .prepare(
+      "UPDATE notes SET thanked_at = ?2 WHERE id = ?1 AND status = 'sent' AND thanked_at IS NULL"
+    )
+    .bind(id, nowIso())
+    .run()
+  return (res.meta?.changes ?? 0) > 0
 }
 
 // Claim a due note: move its send time forward, but only if it is still due.
@@ -357,16 +355,6 @@ export async function eraseAllNotes(db: D1Database): Promise<number> {
   await db.prepare('DELETE FROM heads_up').run()
   await db.prepare('DELETE FROM notes').run()
   return before?.n ?? 0
-}
-
-export async function listDueNotes(db: D1Database, nowIsoStr: string, limit = 50): Promise<Note[]> {
-  const rows = await db
-    .prepare(
-      "SELECT * FROM notes WHERE status = 'approved' AND send_at IS NOT NULL AND send_at <= ?1 ORDER BY send_at ASC, id ASC LIMIT ?2"
-    )
-    .bind(nowIsoStr, limit)
-    .all<Note>()
-  return rows.results ?? []
 }
 
 // Everyone with notes that are due right now: the delivery pass works one

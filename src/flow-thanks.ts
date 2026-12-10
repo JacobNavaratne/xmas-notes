@@ -4,7 +4,7 @@
 
 import type { Env } from './config'
 import { M } from './messages'
-import { getNote } from './notes'
+import { claimThanks, getNote } from './notes'
 import { openDm, postMessage } from './slack'
 
 export async function runThanks(env: Env, actorId: string, value: string): Promise<void> {
@@ -19,6 +19,8 @@ export async function runThanks(env: Env, actorId: string, value: string): Promi
     const note = await getNote(env.DB, id)
     // Only the person the notes were delivered to can thank anyone.
     if (!note || note.recipient_id !== actorId) continue
+    // One thank-you per note, ever: a repeated tap changes nothing.
+    if (!(await claimThanks(env.DB, id))) continue
     senders.add(note.sender_id)
   }
 

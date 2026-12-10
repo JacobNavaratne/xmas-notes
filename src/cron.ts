@@ -92,10 +92,23 @@ async function repairMissingCards(env: Env, now: Date): Promise<void> {
   const stuck = await listPendingWithoutCard(env.DB, cutoff, 5)
   for (const note of stuck) {
     try {
+      // Claim the repair so two runs cannot both post a card for one note.
+      const claimed = await env.DB
+        .prepare(
+          "UPDATE notes SET review_ts = ?2 WHERE id = ?1 AND status = 'pending' AND review_ts IS NULL"
+        )
+        .bind(note.id, `posting:${now.toISOString()}`)
+        .run()
+      if ((claimed.meta?.changes ?? 0) === 0) continue
       await postCardToReview(env, note)
     } catch (err) {
       console.error('card repair failed', String(err))
       await logDebug(env.DB, 'card repair failed', `note ${note.id} ${String(err)}`)
+      // Released back to pending-only so the next run can try again.
+      await env.DB
+        .prepare("UPDATE notes SET review_ts = NULL WHERE id = ?1 AND review_ts LIKE 'posting:%'")
+        .bind(note.id)
+        .run()
     }
   }
 }
@@ -245,7 +258,10 @@ async function deliverAll(env: Env, now: Date): Promise<void> {
       // (deactivated account) backs off half an hour at a time.
       console.error('delivery failed', String(err))
       await logDebug(env.DB, 'deliver failed', `${recipientId} ${String(err)}`)
-      const until = new Date(now.getTime() + 30 * 60_000).toISOString()
+      // Back off half an hour, or exactly as long as Slack asked.
+      const asked = (err as { retryAfter?: number }).retryAfter
+      const waitMs = asked ? asked * 1000 : 30 * 60_000
+      const until = new Date(now.getTime() + waitMs).toISOString()
       const pendingIds = await listNotesDueFor(env.DB, recipientId, now.toISOString())
       await backOffDue(
         env.DB,
@@ -256,10 +272,14 @@ async function deliverAll(env: Env, now: Date): Promise<void> {
   }
 }
 
-// --- 60 days after sent_at: blank the body, keep the row ---
+// --- two weeks after sent_at: blank the body, keep the row ---
+
+const BODY_RETENTION_DAYS = 14
 
 async function blankOldBodies(env: Env, now: Date): Promise<void> {
-  const cutoff = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000).toISOString()
+  const cutoff = new Date(
+    now.getTime() - BODY_RETENTION_DAYS * 24 * 60 * 60 * 1000
+  ).toISOString()
   await env.DB
     .prepare(
       "UPDATE notes SET body = '' WHERE status = 'sent' AND sent_at IS NOT NULL AND sent_at <= ?1 AND body <> ''"
