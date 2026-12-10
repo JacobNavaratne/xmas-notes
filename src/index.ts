@@ -29,6 +29,17 @@ export default {
     const url = new URL(request.url)
 
     if (request.method === 'GET' && url.pathname === '/') {
+      // A health check that cannot fail is not a health check: touch D1 so a
+      // monitor (and anyone opening the URL) sees a real 503 when the bot's
+      // database is gone.
+      try {
+        await env.DB.prepare('SELECT 1').first()
+      } catch {
+        return new Response('database unavailable', {
+          status: 503,
+          headers: { 'content-type': 'text/plain; charset=utf-8' },
+        })
+      }
       return new Response(M.health, {
         headers: { 'content-type': 'text/plain; charset=utf-8' },
       })
