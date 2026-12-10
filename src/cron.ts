@@ -277,6 +277,12 @@ async function deliverAll(env: Env, now: Date): Promise<void> {
 const BODY_RETENTION_DAYS = 14
 
 async function blankOldBodies(env: Env, now: Date): Promise<void> {
+  // Event ids only matter for a retry window of minutes; keep a month and let
+  // the table stay small forever.
+  await env.DB
+    .prepare('DELETE FROM events_seen WHERE at <= ?1')
+    .bind(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString())
+    .run()
   const cutoff = new Date(
     now.getTime() - BODY_RETENTION_DAYS * 24 * 60 * 60 * 1000
   ).toISOString()
