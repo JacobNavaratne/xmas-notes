@@ -10,6 +10,12 @@
 This a slack-contained bot used for sending optionally anon christmas notes to your friends, delivered on Christmas Day. 
 
 [![Hackatime](https://hackatime.hackclub.com/api/v1/badge/U0AEYDUCLKF/xmas-notes)](https://hackatime.hackclub.com/api/v1/badge/U0AEYDUCLKF/xmas-notes)
+![deploy](https://github.com/JacobNavaratne/xmas-notes/actions/workflows/deploy.yml/badge.svg)
+![checks](https://github.com/JacobNavaratne/xmas-notes/actions/workflows/checks.yml/badge.svg)
+![uptime](https://github.com/JacobNavaratne/xmas-notes/actions/workflows/uptime.yml/badge.svg)
+![bot](https://img.shields.io/website?url=https%3A%2F%2Fxmas-notes.jacob-navaratne.workers.dev%2F&label=bot)
+![last commit](https://img.shields.io/github/last-commit/JacobNavaratne/xmas-notes)
+![built with OpenCode](https://img.shields.io/badge/built%20with-OpenCode-111111)
 
 <img width="1132" height="808" alt="image" src="https://github.com/user-attachments/assets/32568d99-b66c-4b71-8872-65daa32b6651" />
 
@@ -19,7 +25,7 @@ Learn how the bot works and what it does :)
 
 - Send a message to the bot using the App Home or using DMs
 - A human reviewer checks the message, approves or rejects it and it is logged.
-- It is logged, and queued, and can be withdrawn whenever you want, right up to 24 hours before Christmas Day.
+- It is logged, and queued, and can be withdrawn whenever you want, right up to 1 hour before Christmas Day.
 - On christmas day, at local midnight, the bot releases all the notes for them!
 
 - Everything is sent to that person in one got, at midnight their time on Christmas Day!
