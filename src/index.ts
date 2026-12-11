@@ -45,6 +45,32 @@ export default {
       })
     }
 
+    // Machine-readable status for a shields.io endpoint badge: the same D1
+    // check as `/`, in JSON.
+    if (request.method === 'GET' && url.pathname === '/status.json') {
+      let ok = true
+      try {
+        await env.DB.prepare('SELECT 1').first()
+      } catch {
+        ok = false
+      }
+      return new Response(
+        JSON.stringify({
+          schemaVersion: 1,
+          label: 'bot',
+          message: ok ? 'up' : 'db down',
+          color: ok ? 'brightgreen' : 'red',
+        }),
+        {
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            'cache-control': 'no-store',
+            'access-control-allow-origin': '*',
+          },
+        }
+      )
+    }
+
     if (
       request.method === 'POST' &&
       (url.pathname === '/slack/events' || url.pathname === '/slack/interactivity')
