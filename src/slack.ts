@@ -17,15 +17,7 @@ export class SlackApiError extends Error {
   }
 }
 
-async function call(method: string, token: string, body: Record<string, unknown>): Promise<any> {
-  const res = await fetch(`https://slack.com/api/${method}`, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${token}`,
-      'content-type': 'application/json; charset=utf-8',
-    },
-    body: JSON.stringify(body),
-  })
+async function read(method: string, token: string, res: Response): Promise<any> {
   if (!res.ok) {
     const retryAfter = Number(res.headers.get('retry-after') ?? '')
     throw new SlackApiError(
@@ -37,6 +29,34 @@ async function call(method: string, token: string, body: Record<string, unknown>
   const data = (await res.json()) as { ok?: boolean; error?: string }
   if (!data.ok) throw new SlackApiError(method, String(data.error ?? 'unknown_error'))
   return data
+}
+
+async function call(method: string, token: string, body: Record<string, unknown>): Promise<any> {
+  const res = await fetch(`https://slack.com/api/${method}`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json; charset=utf-8',
+    },
+    body: JSON.stringify(body),
+  })
+  return read(method, token, res)
+}
+
+// Some Slack methods are GET-only; sending them a JSON POST body answers
+// `invalid_arguments`, which is how the reviewer membership check was silently
+// failing for every non-admin reviewer.
+export async function apiGet(
+  env: Env,
+  method: string,
+  params: Record<string, string | number | undefined> = {}
+): Promise<any> {
+  const url = new URL(`https://slack.com/api/${method}`)
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) url.searchParams.set(key, String(value))
+  }
+  const res = await fetch(url, { headers: { authorization: `Bearer ${env.SLACK_BOT_TOKEN}` } })
+  return read(method, env.SLACK_BOT_TOKEN, res)
 }
 
 export function api(env: Env, method: string, body: Record<string, unknown>): Promise<any> {

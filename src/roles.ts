@@ -4,7 +4,7 @@
 
 import type { Env } from './config'
 import type { Person } from './people'
-import { api } from './slack'
+import { apiGet } from './slack'
 
 export function isOwner(env: Env, userId: string): boolean {
   return userId === env.OWNER_ID
@@ -33,10 +33,10 @@ export async function listReviewers(env: Env, db: D1Database): Promise<string[]>
   const ids = new Set<string>()
   let cursor = ''
   do {
-    const data = await api(env, 'conversations.members', {
+    const data = await apiGet(env, 'conversations.members', {
       channel: env.REVIEW_CHANNEL_ID,
       limit: 200,
-      ...(cursor ? { cursor } : {}),
+      cursor: cursor || undefined,
     })
     for (const id of (data.members as string[] | undefined) ?? []) ids.add(id)
     cursor = data.response_metadata?.next_cursor || ''
@@ -56,10 +56,10 @@ export async function isReviewer(env: Env, userId: string): Promise<boolean> {
   if (hit && Date.now() - hit.at < REVIEWER_TTL_MS) return hit.ok
   let cursor = ''
   do {
-    const data = await api(env, 'conversations.members', {
+    const data = await apiGet(env, 'conversations.members', {
       channel: env.REVIEW_CHANNEL_ID,
       limit: 200,
-      ...(cursor ? { cursor } : {}),
+      cursor: cursor || undefined,
     })
     const members = data.members as string[] | undefined
     if (members?.includes(userId)) {

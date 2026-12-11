@@ -5,7 +5,7 @@ import type { Env } from './config'
 import { logDebug } from './debug'
 import { escapeNames } from './escape'
 import { M } from './messages'
-import { api } from './slack'
+import { api, apiGet } from './slack'
 
 export interface SlackUser {
   id: string
@@ -28,7 +28,7 @@ export async function slackUser(env: Env, userId: string): Promise<SlackUser | n
   const hit = userCache.get(userId)
   if (hit && Date.now() - hit.at < USER_TTL_MS) return hit.user
   try {
-    const data = await api(env, 'users.info', { user: userId })
+    const data = await apiGet(env, 'users.info', { user: userId })
     const user = (data.user as SlackUser | undefined) ?? null
     userCache.set(userId, { at: Date.now(), user })
     return user
@@ -106,7 +106,7 @@ async function workspaceUsers(env: Env): Promise<SlackUser[]> {
   const users: SlackUser[] = []
   let cursor = ''
   do {
-    const data = await api(env, 'users.list', { limit: 200, ...(cursor ? { cursor } : {}) })
+    const data = await apiGet(env, 'users.list', { limit: 200, cursor: cursor || undefined })
     users.push(...((data.members as SlackUser[] | undefined) ?? []))
     cursor = data.response_metadata?.next_cursor || ''
   } while (cursor && users.length < 5000)
