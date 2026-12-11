@@ -21,18 +21,21 @@ import {
 import { M, fmt } from './messages'
 import { richTextToMarkdown } from './richtext'
 import {
+  addReviewDm,
   approveNote,
   countCaps,
   countPair,
   countRecipientTotal,
   getNote,
   insertNote,
+  setReviewRedacted,
   setReviewTs,
   setSendAt,
   setSenderTs,
   type Note,
 } from './notes'
 import { ensurePerson, getPerson } from './people'
+import { canReview, listReviewers } from './roles'
 import { republishHome, submissionsGate } from './home'
 import { allSettings, getNumberSetting, isOn } from './settings'
 import { openDm, openView, postMessage } from './slack'
@@ -406,10 +409,62 @@ async function postToReview(env: Env, noteId: number): Promise<void> {
   await republishHome(env, note.sender_id)
 }
 
+// A note for someone who can review would spoil itself in the channel, and
+// they could approve their own surprise. Their copy goes to the other
+// reviewers by DM; the channel keeps a redacted line that tracks the status.
+async function postReviewByDm(env: Env, note: Note): Promise<void> {
+  const info = await cardInfoFor(env, note.recipient_id)
+  const blocks = pendingCard(note, info)
+  const text = fmt(M.reviewNoteLine, {
+    n: info.n,
+    cap: info.cap,
+    recipient: info.recipientName,
+  })
+
+  const reviewers = (await listReviewers(env, env.DB)).filter((id) => id !== note.recipient_id)
+  // Nobody else can review: fall back to the channel rather than strand it.
+  if (reviewers.length === 0) {
+    const ts = await postMessage(env, {
+      channel: env.REVIEW_CHANNEL_ID,
+      text: `${text}\n${M.reviewDmFallback}`,
+      blocks,
+    })
+    await setReviewTs(env.DB, note.id, env.REVIEW_CHANNEL_ID, ts)
+    await refreshDigest(env)
+    return
+  }
+
+  const noticeTs = await postMessage(env, {
+    channel: env.REVIEW_CHANNEL_ID,
+    text: fmt(M.reviewDmNotice, { status: M.statusPending }),
+  })
+  await setReviewTs(env.DB, note.id, env.REVIEW_CHANNEL_ID, noticeTs)
+  await setReviewRedacted(env.DB, note.id)
+
+  for (const reviewer of reviewers) {
+    try {
+      const dm = await openDm(env, reviewer)
+      const ts = await postMessage(env, { channel: dm, text, blocks })
+      await addReviewDm(env.DB, note.id, dm, ts)
+    } catch (err) {
+      console.error('review dm failed', String(err))
+    }
+  }
+  await refreshDigest(env)
+}
+
 // The card on its own, so a note whose first card post failed can be repaired
 // by the cron without senting its "on its way" DM twice.
 export async function postCardToReview(env: Env, note: Note): Promise<void> {
   const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
+  // If the recipient can review, the card must not go in the channel.
+  const recipient = await getPerson(env.DB, note.recipient_id)
+  if (recipient && (await canReview(env, recipient))) {
+    await postReviewByDm(env, note)
+    await republishHome(env, note.sender_id)
+    return
+  }
+
   const n = await countRecipientTotal(env.DB, note.recipient_id)
   const cap = await getNumberSetting(env.DB, 'cap_recipient')
   const info = { n, cap, recipientName }

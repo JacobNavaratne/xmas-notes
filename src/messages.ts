@@ -108,6 +108,10 @@ const DRAFTS = {
   reviewAnon: '(wants to be anonymous)',
   reviewPreview: 'Preview:',
   reviewRequest: '<@{sender}> wants to send a note to <@{recipient}>',
+  reviewDmNotice:
+    ':mailbox_with_mail: a note addressed to a reviewer was DM\'d to the other reviewers for review · {status}',
+  reviewDmFallback:
+    'no other reviewers are available, so this one is in the channel as usual.',
   reviewRequestAnon: '<@{sender}> wants to send an anon note to <@{recipient}>',
   btnApprove: 'approve',
   btnReject: 'deny',

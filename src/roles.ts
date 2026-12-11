@@ -19,8 +19,36 @@ export function isAdmin(env: Env, person: Person): boolean {
 const reviewerCache = new Map<string, { at: number; ok: boolean }>()
 const REVIEWER_TTL_MS = 60_000
 
+let listCache: { at: number; ids: string[] } | null = null
+const REVIEWER_LIST_TTL_MS = 60_000
+
 export function clearReviewerCache(): void {
   reviewerCache.clear()
+  listCache = null
+}
+
+// Everyone who can review: the live channel membership plus every admin.
+export async function listReviewers(env: Env, db: D1Database): Promise<string[]> {
+  if (listCache && Date.now() - listCache.at < REVIEWER_LIST_TTL_MS) return listCache.ids
+  const ids = new Set<string>()
+  let cursor = ''
+  do {
+    const data = await api(env, 'conversations.members', {
+      channel: env.REVIEW_CHANNEL_ID,
+      limit: 200,
+      ...(cursor ? { cursor } : {}),
+    })
+    for (const id of (data.members as string[] | undefined) ?? []) ids.add(id)
+    cursor = data.response_metadata?.next_cursor || ''
+  } while (cursor)
+  const admins = await db
+    .prepare('SELECT user_id FROM people WHERE is_admin = 1')
+    .all<{ user_id: string }>()
+  for (const row of admins.results ?? []) ids.add(row.user_id)
+  ids.add(env.OWNER_ID)
+  const list = [...ids]
+  listCache = { at: Date.now(), ids: list }
+  return list
 }
 
 export async function isReviewer(env: Env, userId: string): Promise<boolean> {

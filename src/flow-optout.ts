@@ -69,10 +69,7 @@ export async function runOptOut(env: Env, userId: string): Promise<void> {
     const fresh = await getNote(env.DB, note.id)
     if (fresh?.review_ts) {
       const info = await cardInfoFor(env, fresh.recipient_id)
-      await updateMessage(env, fresh.review_channel ?? env.REVIEW_CHANNEL_ID, fresh.review_ts, {
-        text: fmt(M.reviewNoteLine, { n: info.n, cap: info.cap, recipient: info.recipientName }),
-        blocks: cancelledCard(fresh, info),
-      })
+      await editCard(env, fresh, cancelledCard(fresh, info))
     }
   }
 

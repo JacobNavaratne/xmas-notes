@@ -18,7 +18,15 @@ import { escapeNames } from './escape'
 import { refreshDigest } from './digest'
 import { republishHome } from './home'
 import { M, fmt } from './messages'
-import { getNote, rejectNote, approveNote, retractToPending, type Note } from './notes'
+import {
+  clearReviewDms,
+  getNote,
+  listReviewDms,
+  rejectNote,
+  approveNote,
+  retractToPending,
+  type Note,
+} from './notes'
 import { ensurePerson } from './people'
 import { chunkText, renderBody } from './render'
 import { canReview } from './roles'
@@ -38,12 +46,50 @@ async function cardText(env: Env, note: Note): Promise<string> {
   return fmt(M.reviewNoteLine, { n: info.n, cap: info.cap, recipient: info.recipientName })
 }
 
+function reviewStatus(note: Note): string {
+  switch (note.status) {
+    case 'approved':
+      return M.statusApproved
+    case 'sent':
+      return M.statusSent
+    case 'held':
+      return M.statusHeld
+    case 'withdrawn':
+      return M.statusWithdrawn
+    case 'rejected':
+      return fmt(M.statusRejected, { reason: note.reject_reason ?? '' })
+    case 'cancelled':
+      return fmt(M.statusCancelled, { reason: note.reject_reason ?? '' })
+    default:
+      return M.statusPending
+  }
+}
+
+// Updates the channel card (or its redacted status line) and every reviewer
+// DM holding a copy of the same card.
 export async function editCard(env: Env, note: Note, blocks: Block[]): Promise<void> {
-  if (!note.review_ts) return
-  await updateMessage(env, note.review_channel ?? env.REVIEW_CHANNEL_ID, note.review_ts, {
-    text: await cardText(env, note),
-    blocks,
-  })
+  const text = await cardText(env, note)
+  if (note.review_ts) {
+    const channel = note.review_channel ?? env.REVIEW_CHANNEL_ID
+    if (note.review_redacted === 1) {
+      // Never put the card itself in the channel here: the recipient reads it.
+      await updateMessage(env, channel, note.review_ts, {
+        text: fmt(M.reviewDmNotice, { status: reviewStatus(note) }),
+      })
+    } else {
+      await updateMessage(env, channel, note.review_ts, { text, blocks })
+    }
+  }
+
+  const copies = await listReviewDms(env.DB, note.id)
+  for (const copy of copies) {
+    await updateMessage(env, copy.channel, copy.ts, { text, blocks }).catch((err) =>
+      console.error('review dm update failed', String(err))
+    )
+  }
+  if (['sent', 'rejected', 'withdrawn', 'cancelled', 'held'].includes(note.status)) {
+    await clearReviewDms(env.DB, note.id).catch(() => {})
+  }
 }
 
 // --- approve ---

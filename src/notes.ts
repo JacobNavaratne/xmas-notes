@@ -32,6 +32,8 @@ export interface Note {
   kind: string | null
   // When the recipient tapped "say thanks" for this note.
   thanked_at: string | null
+  // 1 when the review channel holds only a redacted status line.
+  review_redacted: number
 }
 
 // Caps count only pending, approved and sent.
@@ -254,6 +256,41 @@ export async function listPendingWithoutCard(
     .bind(olderThanIso, limit)
     .all<Note>()
   return rows.results ?? []
+}
+
+export interface ReviewDm {
+  id: number
+  note_id: number
+  channel: string
+  ts: string
+}
+
+export async function addReviewDm(
+  db: D1Database,
+  noteId: number,
+  channel: string,
+  ts: string
+): Promise<void> {
+  await db
+    .prepare('INSERT INTO review_dms (note_id, channel, ts) VALUES (?1, ?2, ?3)')
+    .bind(noteId, channel, ts)
+    .run()
+}
+
+export async function listReviewDms(db: D1Database, noteId: number): Promise<ReviewDm[]> {
+  const rows = await db
+    .prepare('SELECT * FROM review_dms WHERE note_id = ?1 ORDER BY id')
+    .bind(noteId)
+    .all<ReviewDm>()
+  return rows.results ?? []
+}
+
+export async function clearReviewDms(db: D1Database, noteId: number): Promise<void> {
+  await db.prepare('DELETE FROM review_dms WHERE note_id = ?1').bind(noteId).run()
+}
+
+export async function setReviewRedacted(db: D1Database, id: number): Promise<void> {
+  await db.prepare('UPDATE notes SET review_redacted = 1 WHERE id = ?1').bind(id).run()
 }
 
 // Claim a thank-you: exactly one tap per note ever reaches the sender.
