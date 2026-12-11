@@ -34,6 +34,8 @@ export interface Note {
   thanked_at: string | null
   // 1 when the review channel holds only a redacted status line.
   review_redacted: number
+  // 1 when the note was written in demo mode: it follows the demo clock.
+  demo: number
 }
 
 // Caps count only pending, approved and sent.
@@ -51,11 +53,12 @@ export async function insertNote(
     body: string
     anonymous: boolean
     kind?: string | null
+    demo?: boolean
   }
 ): Promise<number> {
   const result = await db
     .prepare(
-      'INSERT INTO notes (sender_id, recipient_id, body, anonymous, status, created_at, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)'
+      'INSERT INTO notes (sender_id, recipient_id, body, anonymous, status, created_at, kind, demo) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)'
     )
     .bind(
       note.sender_id,
@@ -64,7 +67,8 @@ export async function insertNote(
       note.anonymous ? 1 : 0,
       'pending',
       nowIso(),
-      note.kind ?? null
+      note.kind ?? null,
+      note.demo ? 1 : 0
     )
     .run()
   return result.meta.last_row_id as number
@@ -403,15 +407,22 @@ export async function eraseAllNotes(db: D1Database): Promise<number> {
 
 // Everyone with notes that are due right now: the delivery pass works one
 // person at a time so all of their notes travel in one message.
-export async function listRecipientsDue(db: D1Database, nowIsoStr: string): Promise<string[]> {
+// Each note is due against its own clock: demo notes follow the rehearsal
+// clock, real notes follow real time, so one cannot drag the other early.
+export async function listRecipientsDue(
+  db: D1Database,
+  realNowIso: string,
+  demoNowIso: string
+): Promise<string[]> {
   const rows = await db
     .prepare(
       `SELECT recipient_id FROM notes
-       WHERE status = 'approved' AND send_at IS NOT NULL AND send_at <= ?1
+       WHERE status = 'approved' AND send_at IS NOT NULL
+         AND ((demo = 0 AND send_at <= ?1) OR (demo = 1 AND send_at <= ?2))
        GROUP BY recipient_id
        ORDER BY recipient_id`
     )
-    .bind(nowIsoStr)
+    .bind(realNowIso, demoNowIso)
     .all<{ recipient_id: string }>()
   return (rows.results ?? []).map((r) => r.recipient_id)
 }
@@ -419,15 +430,17 @@ export async function listRecipientsDue(db: D1Database, nowIsoStr: string): Prom
 export async function listNotesDueFor(
   db: D1Database,
   recipientId: string,
-  nowIsoStr: string
+  realNowIso: string,
+  demoNowIso: string
 ): Promise<Note[]> {
   const rows = await db
     .prepare(
       `SELECT * FROM notes
-       WHERE recipient_id = ?1 AND status = 'approved' AND send_at IS NOT NULL AND send_at <= ?2
+       WHERE recipient_id = ?1 AND status = 'approved' AND send_at IS NOT NULL
+         AND ((demo = 0 AND send_at <= ?2) OR (demo = 1 AND send_at <= ?3))
        ORDER BY id ASC`
     )
-    .bind(recipientId, nowIsoStr)
+    .bind(recipientId, realNowIso, demoNowIso)
     .all<Note>()
   return rows.results ?? []
 }

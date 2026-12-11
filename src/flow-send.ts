@@ -333,6 +333,7 @@ export async function submitWrite(
     body,
     anonymous: anon,
     kind,
+    demo: await inDemo(env, sender),
   })
 
   // Demo: no human in the loop. Approved straight away, one DM to the sender,

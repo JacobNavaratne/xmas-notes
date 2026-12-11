@@ -193,7 +193,7 @@ async function scheduleChristmas(env: Env, now: Date): Promise<void> {
 
   const rows = await env.DB
     .prepare(
-      "SELECT DISTINCT recipient_id FROM notes WHERE status = 'approved' AND send_at IS NULL"
+      "SELECT DISTINCT recipient_id FROM notes WHERE status = 'approved' AND send_at IS NULL AND demo = 0"
     )
     .all<{ recipient_id: string }>()
 
@@ -221,13 +221,26 @@ async function scheduleChristmas(env: Env, now: Date): Promise<void> {
 // --- the delivery: one person, one message, every note at once ---
 
 async function deliverAll(env: Env, now: Date): Promise<void> {
-  const recipients = await listRecipientsDue(env.DB, now.toISOString())
+  // Demo notes are judged on the rehearsal clock, everything else on real
+  // time, so a demo running ahead cannot release a real note early.
+  const realNow = new Date()
   const demo = await demoState(env)
+  const demoNow = new Date(demo.clock ?? realNow.getTime())
+  const recipients = await listRecipientsDue(
+    env.DB,
+    realNow.toISOString(),
+    demoNow.toISOString()
+  )
 
   for (const recipientId of recipients) {
     const claimed: number[] = []
     try {
-      const due = await listNotesDueFor(env.DB, recipientId, now.toISOString())
+      const due = await listNotesDueFor(
+        env.DB,
+        recipientId,
+        realNow.toISOString(),
+        demoNow.toISOString()
+      )
       if (due.length === 0) continue
 
       // Claim each note before sending it: an overlapping run cannot claim the
@@ -235,7 +248,8 @@ async function deliverAll(env: Env, now: Date): Promise<void> {
       const retryAt = new Date(now.getTime() + 30 * 60_000).toISOString()
       const notes: typeof due = []
       for (const note of due) {
-        if (await claimDueNote(env.DB, note.id, retryAt, now.toISOString())) {
+        const clock = note.demo === 1 ? demoNow : realNow
+        if (await claimDueNote(env.DB, note.id, retryAt, clock.toISOString())) {
           notes.push(note)
           claimed.push(note.id)
         }
@@ -268,7 +282,7 @@ async function deliverAll(env: Env, now: Date): Promise<void> {
       // Back off half an hour, or exactly as long as Slack asked.
       const asked = (err as { retryAfter?: number }).retryAfter
       const waitMs = asked ? asked * 1000 : 30 * 60_000
-      const until = new Date(now.getTime() + waitMs).toISOString()
+      const until = new Date(realNow.getTime() + waitMs).toISOString()
       // The claim already moved these out of "due", so they are named here
       // rather than listed again. Notes that did land are sent, not approved,
       // and backOffDue leaves them alone.
