@@ -13,7 +13,7 @@ This a slack-contained bot used for sending optionally anon christmas notes to y
 ![deploy](https://github.com/JacobNavaratne/xmas-notes/actions/workflows/deploy.yml/badge.svg)
 ![checks](https://github.com/JacobNavaratne/xmas-notes/actions/workflows/checks.yml/badge.svg)
 ![uptime](https://github.com/JacobNavaratne/xmas-notes/actions/workflows/uptime.yml/badge.svg)
-![bot](https://img.shields.io/website?url=https%3A%2F%2Fxmas-notes.jacob-navaratne.workers.dev%2F&label=bot)
+[![bot](https://img.shields.io/endpoint?url=https%3A%2F%2Fxmas-notes.jacob-navaratne.workers.dev%2Fstatus.json)](https://xmas-notes.jacob-navaratne.workers.dev/)
 ![last commit](https://img.shields.io/github/last-commit/JacobNavaratne/xmas-notes)
 ![built with OpenCode](https://img.shields.io/badge/built%20with-OpenCode-111111)
 
