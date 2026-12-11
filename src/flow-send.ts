@@ -347,7 +347,10 @@ export async function submitWrite(
   }
 
   ctx.waitUntil(
-    postToReview(env, noteId).catch((err) => console.error('post to review failed', String(err)))
+    postToReview(env, noteId).catch(async (err) => {
+      console.error('post to review failed', String(err))
+      await logDebug(env.DB, 'post to review failed', `note ${noteId} ${String(err)}`)
+    })
   )
   return {}
 }
@@ -421,7 +424,17 @@ async function postReviewByDm(env: Env, note: Note): Promise<void> {
     recipient: info.recipientName,
   })
 
-  const reviewers = (await listReviewers(env, env.DB)).filter((id) => id !== note.recipient_id)
+  // A Slack hiccup while listing reviewers must not strand the note: fall
+  // back to the owner, who can always review.
+  let allReviewers: string[]
+  try {
+    allReviewers = await listReviewers(env, env.DB)
+  } catch (err) {
+    console.error('reviewer list failed', String(err))
+    await logDebug(env.DB, 'reviewer list failed', String(err))
+    allReviewers = [env.OWNER_ID]
+  }
+  const reviewers = allReviewers.filter((id) => id !== note.recipient_id)
   // Nobody else can review: fall back to the channel rather than strand it.
   if (reviewers.length === 0) {
     const ts = await postMessage(env, {
