@@ -2,7 +2,8 @@
 
 <h1 align="center">Christmas Notes</h1>
 
-[!IMPORTANT] Almost all of the code in this project has been created with OpenCode. Use and clone at your own risk as not the entire codebase has been read and checked. 
+[!IMPORTANT]
+Almost all of the code in this project has been created with OpenCode. Use and clone at your own risk as not the entire codebase has been read and checked. 
 
 ## Welcome! 
 
@@ -34,13 +35,15 @@ Learn how the bot works and what it does :)
 <img width="348" height="56" alt="image" src="https://github.com/user-attachments/assets/e6a61576-fcf5-4490-8f67-268bd60310a4" />
 <img width="457" height="193" alt="image" src="https://github.com/user-attachments/assets/32dea7f4-e063-45fe-b852-67189227efff" />
 
-- As you can also see in the screenshots, there is an image of a message in the public [#xmas-notes](https://hackclub.enterprise.slack.com/archives/C0CQAA62MSB) channel on slack! If anon, it says @user sent a note to someone! If not anon, it says Someone sent a note!
+As you can also see in the screenshots, there is an image of a message in the public [#xmas-notes](https://hackclub.enterprise.slack.com/archives/C0CQAA62MSB) channel on slack! If anon, it says @user sent a note to someone! If not anon, it says Someone sent a note!
 
 ## CI and Deploys
 
 - 10 Pr checks
 - auto deploys if on main branch through cloudflare
-[!WARNING] migrations need D1:Edit on the token!
+
+[!WARNING]
+migrations need D1:Edit on the token!
 
 ## Admin + Demo 
 
@@ -48,10 +51,14 @@ Learn how the bot works and what it does :)
 - There is one hardcoded 'super admin'. In this case, its me (@macaroni).
 - Admins can schedule, change permissions, edit limits.
 - They can also set roles, set bans, audit the system, check mail boxes and check up on the [stats canvas](https://hackclub.enterprise.slack.com/docs/T0266FRGM/F0CRZBDT4U8).
-[!CAUTION] if using yourself, the 'Erase ALL' does actually erase all notes, you cannot reverse this!
+- 
+[!CAUTION]
+if using yourself, the 'Erase ALL' does actually erase all notes, you cannot reverse this!
+
 - Demo mode auto approves tickets, separate the real tickets and logs specifically the [demo channel](https://hackclub.enterprise.slack.com/archives/C0CQWJ5HWDT)!
 
-[!TIP] if you are a reviewer, send a note to anyone and contain specifically the text `phantom review` in the note! The bot will not send anyone a note (just in case, send it to @macaroni (me) to make sure it doesn't send it to anyone that doesnt want it! It will walk you through everything in DMs! 
+[!TIP]
+if you are a reviewer, send a note to anyone and contain specifically the text `phantom review` in the note! The bot will not send anyone a note (just in case, send it to @macaroni (me) to make sure it doesn't send it to anyone that doesnt want it! It will walk you through everything in DMs! 
 
 ## Credits 
 
