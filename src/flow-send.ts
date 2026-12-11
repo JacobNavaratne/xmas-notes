@@ -35,10 +35,10 @@ import {
   type Note,
 } from './notes'
 import { ensurePerson, getPerson } from './people'
-import { canReview, listReviewers } from './roles'
+import { canReview, isOwner, isReviewer, listReviewers } from './roles'
 import { republishHome, submissionsGate } from './home'
 import { allSettings, getNumberSetting, isOn } from './settings'
-import { openDm, openView, postMessage } from './slack'
+import { openDm, openView, postMessage, updateMessage } from './slack'
 import { isPhantomReview, sendPhantomExplainer } from './phantom'
 import { resolveRecipient, userDisplayMrkdwn } from './users'
 
@@ -247,11 +247,11 @@ export async function submitWrite(
   }
 
   // 1. the event gate: start time, pause, close time, sender allow-list
-  const gate = await submissionsGate(env, userId)
+  const { person: sender } = await ensurePerson(env.DB, userId)
+  const gate = await submissionsGate(env, sender)
   if (!gate.open) errors.block_recipient = gate.reason
 
   // 2. sender banned (and opted out: the switch is for everything)
-  const { person: sender } = await ensurePerson(env.DB, userId)
   if (!errors.block_recipient) {
     if (sender.banned) errors.block_recipient = M.errSenderBanned
     else if (sender.opted_out) errors.block_recipient = M.errSenderOptedOut
@@ -454,14 +454,25 @@ async function postReviewByDm(env: Env, note: Note): Promise<void> {
   await setReviewTs(env.DB, note.id, env.REVIEW_CHANNEL_ID, noticeTs)
   await setReviewRedacted(env.DB, note.id)
 
+  let landed = 0
   for (const reviewer of reviewers) {
     try {
       const dm = await openDm(env, reviewer)
       const ts = await postMessage(env, { channel: dm, text, blocks })
       await addReviewDm(env.DB, note.id, dm, ts)
+      landed++
     } catch (err) {
       console.error('review dm failed', String(err))
     }
+  }
+  // Not one DM landed (the only other "reviewer" can be the bot itself): the
+  // notice becomes the card, or nobody could ever decide the note.
+  if (landed === 0) {
+    await updateMessage(env, env.REVIEW_CHANNEL_ID, noticeTs, {
+      text: `${text}\n${M.reviewDmFallback}`,
+      blocks,
+    })
+    await setReviewRedacted(env.DB, note.id, false)
   }
   await refreshDigest(env)
 }
@@ -470,9 +481,13 @@ async function postReviewByDm(env: Env, note: Note): Promise<void> {
 // by the cron without senting its "on its way" DM twice.
 export async function postCardToReview(env: Env, note: Note): Promise<void> {
   const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
-  // If the recipient can review, the card must not go in the channel.
+  // If the recipient can review, the card must not go in the channel. A
+  // reviewer who has never opened the app has no row yet and still counts.
   const recipient = await getPerson(env.DB, note.recipient_id)
-  if (recipient && (await canReview(env, recipient))) {
+  const reviews = recipient
+    ? await canReview(env, recipient)
+    : isOwner(env, note.recipient_id) || (await isReviewer(env, note.recipient_id))
+  if (reviews) {
     await postReviewByDm(env, note)
     await republishHome(env, note.sender_id)
     return

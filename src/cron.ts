@@ -38,18 +38,21 @@ export async function runCron(env: Env): Promise<void> {
   // When demo is on the whole run works off the demo clock, so a scheduled
   // release can be tested at any date without touching the real one.
   const now = new Date(await virtualNow(env))
-  const steps: [string, (env: Env, now: Date) => Promise<void>][] = [
-    ['up', announceUp],
-    ['repair', repairMissingCards],
-    ['hold', holdClosedReviews],
-    ['schedule', scheduleChristmas],
-    ['deliver', deliverAll],
-    ['blank', blankOldBodies],
-    ['digest', ensureDigest],
+  // Housekeeping compares against real timestamps (created_at, sent_at), so
+  // it stays on the real clock whatever the demo says.
+  const real = new Date()
+  const steps: [string, (env: Env, now: Date) => Promise<void>, Date][] = [
+    ['up', announceUp, real],
+    ['repair', repairMissingCards, real],
+    ['hold', holdClosedReviews, now],
+    ['schedule', scheduleChristmas, now],
+    ['deliver', deliverAll, now],
+    ['blank', blankOldBodies, real],
+    ['digest', ensureDigest, real],
   ]
-  for (const [name, fn] of steps) {
+  for (const [name, fn, at] of steps) {
     try {
-      await fn(env, now)
+      await fn(env, at)
     } catch (err) {
       console.error(`cron ${name} failed`, String(err))
     }
@@ -222,6 +225,7 @@ async function deliverAll(env: Env, now: Date): Promise<void> {
   const demo = await demoState(env)
 
   for (const recipientId of recipients) {
+    const claimed: number[] = []
     try {
       const due = await listNotesDueFor(env.DB, recipientId, now.toISOString())
       if (due.length === 0) continue
@@ -231,7 +235,10 @@ async function deliverAll(env: Env, now: Date): Promise<void> {
       const retryAt = new Date(now.getTime() + 30 * 60_000).toISOString()
       const notes: typeof due = []
       for (const note of due) {
-        if (await claimDueNote(env.DB, note.id, retryAt)) notes.push(note)
+        if (await claimDueNote(env.DB, note.id, retryAt, now.toISOString())) {
+          notes.push(note)
+          claimed.push(note.id)
+        }
       }
       if (notes.length === 0) continue
 
@@ -262,12 +269,10 @@ async function deliverAll(env: Env, now: Date): Promise<void> {
       const asked = (err as { retryAfter?: number }).retryAfter
       const waitMs = asked ? asked * 1000 : 30 * 60_000
       const until = new Date(now.getTime() + waitMs).toISOString()
-      const pendingIds = await listNotesDueFor(env.DB, recipientId, now.toISOString())
-      await backOffDue(
-        env.DB,
-        pendingIds.map((n) => n.id),
-        until
-      ).catch(() => {})
+      // The claim already moved these out of "due", so they are named here
+      // rather than listed again. Notes that did land are sent, not approved,
+      // and backOffDue leaves them alone.
+      await backOffDue(env.DB, claimed, until).catch(() => {})
     }
   }
 }

@@ -289,8 +289,8 @@ export async function clearReviewDms(db: D1Database, noteId: number): Promise<vo
   await db.prepare('DELETE FROM review_dms WHERE note_id = ?1').bind(noteId).run()
 }
 
-export async function setReviewRedacted(db: D1Database, id: number): Promise<void> {
-  await db.prepare('UPDATE notes SET review_redacted = 1 WHERE id = ?1').bind(id).run()
+export async function setReviewRedacted(db: D1Database, id: number, on = true): Promise<void> {
+  await db.prepare('UPDATE notes SET review_redacted = ?2 WHERE id = ?1').bind(id, on ? 1 : 0).run()
 }
 
 // Claim a thank-you: exactly one tap per note ever reaches the sender.
@@ -307,12 +307,19 @@ export async function claimThanks(db: D1Database, id: number): Promise<boolean> 
 // Claim a due note: move its send time forward, but only if it is still due.
 // Two cron runs that overlap can both list the same note; exactly one of them
 // gets a change here, so exactly one of them sends it.
-export async function claimDueNote(db: D1Database, id: number, untilIso: string): Promise<boolean> {
+// "Due" is judged on the caller's clock: the demo clock can be ahead of real
+// time, and a note stamped with it would never look due against the real one.
+export async function claimDueNote(
+  db: D1Database,
+  id: number,
+  untilIso: string,
+  nowIsoStr: string
+): Promise<boolean> {
   const res = await db
     .prepare(
       "UPDATE notes SET send_at = ?2 WHERE id = ?1 AND status = 'approved' AND send_at <= ?3"
     )
-    .bind(id, untilIso, nowIso())
+    .bind(id, untilIso, nowIsoStr)
     .run()
   return (res.meta?.changes ?? 0) > 0
 }

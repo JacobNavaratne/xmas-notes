@@ -10,7 +10,7 @@
 import type { Env } from './config'
 import { writeAudit } from './audit'
 import { M, fmt } from './messages'
-import { clearAllDemo, setDemoMember, type Person } from './people'
+import { clearAllDemo, ensurePerson, setDemoMember, type Person } from './people'
 import { allSettings, isOn, setSettings } from './settings'
 import { postMessage } from './slack'
 import { fmtUtc } from './time'
@@ -41,6 +41,14 @@ export async function inDemo(env: Env, person: Person): Promise<boolean> {
   const demo = await demoState(env)
   if (!demo.on) return false
   return person.demo === 1 || person.is_admin === 1 || person.user_id === env.OWNER_ID
+}
+
+// The clock one person lives on. Only people in the demo follow the demo
+// clock: a rehearsal set to boxing day must not close withdrawals, or cost
+// someone their notes on opt-in, for everybody else.
+export async function nowFor(env: Env, person: Person | null): Promise<number> {
+  if (person && (await inDemo(env, person))) return virtualNow(env)
+  return Date.now()
 }
 
 // Everything demo does is visible in the public demo channel.
@@ -74,6 +82,8 @@ export async function setDemoMode(env: Env, actor: string, on: boolean): Promise
 }
 
 export async function inviteToDemo(env: Env, actor: string, userId: string): Promise<void> {
+  // Someone who has never opened the app has no row for the invite to land on.
+  await ensurePerson(env.DB, userId)
   await setDemoMember(env.DB, userId, true, actor)
   await writeAudit(env.DB, actor, 'demo.invite', userId)
   await demoLog(env, fmt(M.demoLogInvite, { user: userId }))

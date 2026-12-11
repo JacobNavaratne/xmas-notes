@@ -2,8 +2,9 @@
 // own guard rails: sequential names, real statements, and nothing destructive
 // that would quietly wipe the event.
 import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
-const root = new URL('..', import.meta.url).pathname
+const root = fileURLToPath(new URL('..', import.meta.url))
 const dir = `${root}/migrations`
 const errors = []
 
