@@ -2,8 +2,8 @@
 
 <h1 align="center">Christmas Notes</h1>
 
-[!IMPORTANT]
-Almost all of the code in this project has been created with OpenCode. Use and clone at your own risk as not the entire codebase has been read and checked. 
+> [!IMPORTANT]
+> Almost all of the code in this project has been created with OpenCode. Use and clone at your own risk as not the entire codebase has been read and checked. 
 
 ## Welcome! 
 
@@ -42,8 +42,8 @@ As you can also see in the screenshots, there is an image of a message in the pu
 - 10 Pr checks
 - auto deploys if on main branch through cloudflare
 
-[!WARNING]
-migrations need D1:Edit on the token!
+> [!WARNING]
+> migrations need D1:Edit on the token!
 
 ## Admin + Demo 
 
@@ -51,14 +51,14 @@ migrations need D1:Edit on the token!
 - There is one hardcoded 'super admin'. In this case, its me (@macaroni).
 - Admins can schedule, change permissions, edit limits.
 - They can also set roles, set bans, audit the system, check mail boxes and check up on the [stats canvas](https://hackclub.enterprise.slack.com/docs/T0266FRGM/F0CRZBDT4U8).
-- 
-[!CAUTION]
-if using yourself, the 'Erase ALL' does actually erase all notes, you cannot reverse this!
+
+> [!CAUTION]
+> if using yourself, the 'Erase ALL' does actually erase all notes, you cannot reverse this!
 
 - Demo mode auto approves tickets, separate the real tickets and logs specifically the [demo channel](https://hackclub.enterprise.slack.com/archives/C0CQWJ5HWDT)!
 
-[!TIP]
-if you are a reviewer, send a note to anyone and contain specifically the text `phantom review` in the note! The bot will not send anyone a note (just in case, send it to @macaroni (me) to make sure it doesn't send it to anyone that doesnt want it! It will walk you through everything in DMs! 
+> [!TIP]
+> if you are a reviewer, send a note to anyone and contain specifically the text `phantom review` in the note! The bot will not send anyone a note (just in case, send it to @macaroni (me) to make sure it doesn't send it to anyone that doesnt want it! It will walk you through everything in DMs! 
 
 ## Credits 
 
