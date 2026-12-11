@@ -87,7 +87,9 @@ export async function editCard(env: Env, note: Note, blocks: Block[]): Promise<v
       console.error('review dm update failed', String(err))
     )
   }
-  if (['sent', 'rejected', 'withdrawn', 'cancelled', 'held'].includes(note.status)) {
+  // Not on 'cancelled': opting back in restores the note, and its copies
+  // must still be there to get their buttons back.
+  if (['sent', 'rejected', 'withdrawn', 'held'].includes(note.status)) {
     await clearReviewDms(env.DB, note.id).catch(() => {})
   }
 }
@@ -102,17 +104,27 @@ export async function runApprove(env: Env, actorId: string, noteId: number): Pro
   if (!(await approveNote(env.DB, noteId, actorId))) return
   const fresh = await getNote(env.DB, noteId)
   if (!fresh) return
-  await editCard(env, fresh, approvedCard(fresh, await cardInfoFor(env, fresh.recipient_id)))
+  // The note is approved whatever happens next: a card or DM that fails must
+  // not cost it the feed line, the digest and the sender's home tab.
+  try {
+    await editCard(env, fresh, approvedCard(fresh, await cardInfoFor(env, fresh.recipient_id)))
+  } catch (err) {
+    console.error('approved card failed', String(err))
+  }
 
   // The sender is told, in the right thread, with no reviewer named.
   if (fresh.sender_ts) {
-    const dmChannel = await openDm(env, fresh.sender_id)
-    const recipientName = await userDisplayMrkdwn(env, fresh.recipient_id)
-    await postMessage(env, {
-      channel: dmChannel,
-      text: fmt(M.senderApproved, { recipient: recipientName }),
-      thread_ts: fresh.sender_ts,
-    })
+    try {
+      const dmChannel = await openDm(env, fresh.sender_id)
+      const recipientName = await userDisplayMrkdwn(env, fresh.recipient_id)
+      await postMessage(env, {
+        channel: dmChannel,
+        text: fmt(M.senderApproved, { recipient: recipientName }),
+        thread_ts: fresh.sender_ts,
+      })
+    } catch (err) {
+      console.error('approved dm failed', String(err))
+    }
   }
 
   // The help channel gets a spoiler-free line, revealed on delivery day.
@@ -207,13 +219,18 @@ async function runReject(
 
   // Sender DM, reason only, no note copy, in the right thread.
   if (note.sender_ts) {
-    const dmChannel = await openDm(env, note.sender_id)
-    const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
-    const text =
-      reason === M.rejectReasonOther
-        ? fmt(M.senderRejectedOther, { recipient: recipientName, detail: escapeNames(detail) })
-        : fmt(M.senderRejected, { recipient: recipientName, reason })
-    await postMessage(env, { channel: dmChannel, text, thread_ts: note.sender_ts })
+    try {
+      const dmChannel = await openDm(env, note.sender_id)
+      const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
+      const text =
+        reason === M.rejectReasonOther
+          ? fmt(M.senderRejectedOther, { recipient: recipientName, detail: escapeNames(detail) })
+          : fmt(M.senderRejected, { recipient: recipientName, reason })
+      await postMessage(env, { channel: dmChannel, text, thread_ts: note.sender_ts })
+    } catch (err) {
+      // The card still has to lose its buttons.
+      console.error('rejected dm failed', String(err))
+    }
   }
 
   const fresh = await getNote(env.DB, noteId)

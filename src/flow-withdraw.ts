@@ -9,12 +9,13 @@ import { dropFeedNote } from './feed'
 import type { Env } from './config'
 import { escapeNames } from './escape'
 import { refreshDigest } from './digest'
-import { virtualNow } from './demo'
+import { nowFor } from './demo'
 import { cardInfoFor } from './flow-send'
 import { editCard } from './flow-review'
 import { republishHome } from './home'
 import { M, fmt } from './messages'
 import { getNote, withdrawNote } from './notes'
+import { getPerson } from './people'
 import { allSettings, isOn } from './settings'
 import { openView, updateMessage } from './slack'
 import { withdrawDeadline } from './time'
@@ -72,7 +73,8 @@ export async function submitWithdraw(
     return { response_action: 'update', view: tooLateView(M.errWithdrawDisabled) }
   }
   const tz = await userTz(env, note.recipient_id)
-  if ((await virtualNow(env)) >= withdrawDeadline(tz).getTime()) {
+  const now = await nowFor(env, await getPerson(env.DB, note.sender_id))
+  if (now >= withdrawDeadline(tz).getTime()) {
     return { response_action: 'update', view: tooLateView(M.errWithdrawTooLate) }
   }
   const wasPending = note.status === 'pending'

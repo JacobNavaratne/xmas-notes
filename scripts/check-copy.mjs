@@ -2,8 +2,9 @@
 // Fails on: keys the bot would ignore, duplicate keys, modal titles Slack
 // would reject, and placeholders that do not match the catalog.
 import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
-const root = new URL('..', import.meta.url).pathname
+const root = fileURLToPath(new URL('..', import.meta.url))
 const read = (p) => fs.readFileSync(`${root}/${p}`, 'utf8')
 
 const errors = []

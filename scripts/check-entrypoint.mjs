@@ -2,8 +2,9 @@
 // routes are wired. A refactor that drops one would deploy cleanly and then
 // silently stop answering Slack.
 import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
-const root = new URL('..', import.meta.url).pathname
+const root = fileURLToPath(new URL('..', import.meta.url))
 const index = fs.readFileSync(`${root}/src/index.ts`, 'utf8')
 const errors = []
 

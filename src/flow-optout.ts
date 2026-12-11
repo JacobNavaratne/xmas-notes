@@ -7,7 +7,7 @@
 import { modal, section } from './blocks'
 import { approvedCard, cancelledCard, pendingCard } from './cards'
 import type { Env } from './config'
-import { virtualNow } from './demo'
+import { nowFor } from './demo'
 import { refreshDigest } from './digest'
 import { cardInfoFor } from './flow-send'
 import { dropFeedNote, postFeedNote } from './feed'
@@ -54,22 +54,28 @@ export async function runOptOut(env: Env, userId: string): Promise<void> {
     cancelable.length === 0 ? M.optOutDone : fmt(M.optOutDoneN, { n: cancelable.length })
   await postMessage(env, { channel: dmChannel, text })
 
+  // The notes are cancelled already, so one sender who cannot be reached must
+  // not cost every sender after them their DM and card.
   for (const note of cancelable) {
-    // Tell the sender, in the thread for that specific note.
-    if (note.sender_ts) {
-      const senderDm = await openDm(env, note.sender_id)
-      const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
-      await postMessage(env, {
-        channel: senderDm,
-        text: fmt(M.optOutCancelledSender, { recipient: recipientName }),
-        thread_ts: note.sender_ts,
-      })
-    }
-    // Update the review card so the queue shows why it vanished.
-    const fresh = await getNote(env.DB, note.id)
-    if (fresh?.review_ts) {
-      const info = await cardInfoFor(env, fresh.recipient_id)
-      await editCard(env, fresh, cancelledCard(fresh, info))
+    try {
+      // Tell the sender, in the thread for that specific note.
+      if (note.sender_ts) {
+        const senderDm = await openDm(env, note.sender_id)
+        const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
+        await postMessage(env, {
+          channel: senderDm,
+          text: fmt(M.optOutCancelledSender, { recipient: recipientName }),
+          thread_ts: note.sender_ts,
+        })
+      }
+      // Update the review card so the queue shows why it vanished.
+      const fresh = await getNote(env.DB, note.id)
+      if (fresh?.review_ts) {
+        const info = await cardInfoFor(env, fresh.recipient_id)
+        await editCard(env, fresh, cancelledCard(fresh, info))
+      }
+    } catch (err) {
+      console.error('opt out notice failed', String(err))
     }
   }
 
@@ -82,7 +88,7 @@ export async function runOptIn(env: Env, userId: string): Promise<void> {
   if (!person.opted_out) return
 
   const tz = await userTz(env, userId)
-  const late = (await virtualNow(env)) >= localMidnightUTC(DELIVERY_DAY, tz).getTime()
+  const late = (await nowFor(env, person)) >= localMidnightUTC(DELIVERY_DAY, tz).getTime()
 
   const restoredIds: number[] = []
   let restoredPending = false

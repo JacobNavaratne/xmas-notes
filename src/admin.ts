@@ -375,6 +375,8 @@ async function applyRoles(
     await writeAudit(env.DB, actorId, 'reviewer.remove', changes.removeReviewer)
   }
   if (changes.addAdmin) {
+    // Someone who has never opened the app has no row to mark yet.
+    await ensurePerson(env.DB, changes.addAdmin)
     await setIsAdmin(env.DB, changes.addAdmin, true)
     await writeAudit(env.DB, actorId, 'admin.add', changes.addAdmin)
     await republishHome(env, changes.addAdmin)
@@ -605,13 +607,15 @@ export function adminMailboxPickModal(): Record<string, unknown> {
 }
 
 export async function mailboxView(env: Env, recipientId: string): Promise<Record<string, unknown>> {
-  const [name, notes, sent] = await Promise.all([
+  const [name, plainName, notes, sent] = await Promise.all([
     userDisplayMrkdwn(env, recipientId),
+    userDisplayPlain(env, recipientId),
     listRecipientNotes(env.DB, recipientId, 15),
     countSentForRecipient(env.DB, recipientId),
   ])
 
-  const blocks: Block[] = [header(fmt(M.mailboxTitle, { name }))]
+  // A header is plain text: the mrkdwn name would print its escapes.
+  const blocks: Block[] = [header(fmt(M.mailboxTitle, { name: plainName }))]
   if (notes.length === 0) {
     blocks.push(section(fmt(M.mailboxNone, { name })))
   } else {
@@ -878,6 +882,12 @@ export async function adminDemoModal(env: Env): Promise<Record<string, unknown>>
   const s = await allSettings(env.DB)
   const demo = await demoState(env)
   const members = await listDemoMembers(env.DB)
+  const clockInitial =
+    demo.clock !== null
+      ? demo.clock
+      : Number.isNaN(Date.parse(s.demo_now ?? ''))
+        ? undefined
+        : Date.parse(s.demo_now ?? '')
 
   const blocks: Block[] = [
     section(M.demoIntro),
@@ -888,12 +898,7 @@ export async function adminDemoModal(env: Env): Promise<Record<string, unknown>>
       optional: true,
       element: datetimePicker({
         action_id: 'clock',
-        initial:
-          demo.clock !== null
-            ? demo.clock
-            : Number.isNaN(Date.parse(s.demo_now ?? ''))
-              ? undefined
-              : Date.parse(s.demo_now ?? ''),
+        initial: clockInitial,
       }),
     }),
     section(
@@ -950,6 +955,9 @@ export async function adminDemoModal(env: Env): Promise<Record<string, unknown>>
     title: M.demoModalTitle,
     submit: M.demoInviteSubmit,
     close: M.cancel,
+    // What the picker opened on, so an untouched picker is not read back as
+    // "set the clock to when I opened this".
+    private_metadata: clockInitial === undefined ? '' : String(Math.floor(clockInitial / 1000)),
     blocks,
   })
 }
@@ -966,7 +974,9 @@ export async function submitAdminDemo(
 
   let clockIso = ''
   if (typeof clockState?.selected_date_time === 'number') {
-    clockIso = new Date(clockState.selected_date_time * 1000).toISOString()
+    if (String(clockState.selected_date_time) !== String(payload.view.private_metadata ?? '')) {
+      clockIso = new Date(clockState.selected_date_time * 1000).toISOString()
+    }
   } else {
     const clockRaw: string = (clockState?.value ?? '').trim()
     if (clockRaw !== '') {

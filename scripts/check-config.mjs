@@ -2,8 +2,9 @@
 // wrangler.toml must keep the D1 binding, the vars, the cron and the entry
 // point, and the Slack manifest must keep the scopes the code relies on.
 import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
-const root = new URL('..', import.meta.url).pathname
+const root = fileURLToPath(new URL('..', import.meta.url))
 const errors = []
 
 const wrangler = fs.readFileSync(`${root}/wrangler.toml`, 'utf8')

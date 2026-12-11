@@ -95,6 +95,10 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
     if (!isAdmin(env, person)) return
   }
 
+  // The demo switch also sits on the home tab, and a home view cannot be
+  // updated as a modal.
+  const modalId: string | undefined = payload.view?.type === 'modal' ? payload.view.id : undefined
+
   // Repeat buttons (one per person) carry the target in their id, so these
   // match on the prefix rather than the whole string.
   if (actionId.startsWith('admin_unban')) {
@@ -151,9 +155,9 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
     case 'admin_demo':
       return openView(env, actor, await adminDemoModal(env), trigger)
     case 'admin_demo_on':
-      return runDemoToggle(env, actor, true, payload.view?.id)
+      return runDemoToggle(env, actor, true, modalId)
     case 'admin_demo_off':
-      return runDemoToggle(env, actor, false, payload.view?.id)
+      return runDemoToggle(env, actor, false, modalId)
     case 'home_tab_notes':
     case 'home_tab_admin': {
       const wanted = actionId === 'home_tab_admin' ? 'admin' : 'notes'

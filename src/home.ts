@@ -3,11 +3,11 @@
 // tab bar at all, so they only ever see the notes page.
 
 import { actions, button, context, divider, header, section, sectionFields, type Block } from './blocks'
-import { demoState, inDemo, virtualNow } from './demo'
+import { demoState, inDemo, nowFor, virtualNow } from './demo'
 import { escapeNames } from './escape'
 import { M, fmt } from './messages'
 import { listSenderNotes, oldestPendingCard, statusCounts, type Note } from './notes'
-import { countOptedOut, ensurePerson } from './people'
+import { countOptedOut, ensurePerson, type Person } from './people'
 import { previewText } from './render'
 import { isAdmin } from './roles'
 import { allSettings, isOn, parseAllowList } from './settings'
@@ -53,13 +53,14 @@ export function statusLineFor(note: Note, recipientName: string, late: boolean):
 // why. Start time, pause, close time and the sender allow-list all live here.
 export async function submissionsGate(
   env: Env,
-  userId: string
+  person: Person
 ): Promise<{ open: boolean; reason: string }> {
   const s = await allSettings(env.DB)
   // Demo is a sandbox: it must be testable at any hour, on any date, whatever
-  // the live event schedule says.
-  if ((await demoState(env)).on) return { open: true, reason: '' }
-  const now = await virtualNow(env)
+  // the live event schedule says. Only for the people in it: everyone else
+  // still writes real notes and keeps the real schedule.
+  if (await inDemo(env, person)) return { open: true, reason: '' }
+  const now = Date.now()
 
   if (isOn(s.submissions_paused)) return { open: false, reason: M.homePaused }
 
@@ -74,7 +75,7 @@ export async function submissionsGate(
   }
 
   const allow = parseAllowList(s.sender_allowlist)
-  if (allow.length > 0 && !allow.includes(userId)) {
+  if (allow.length > 0 && !allow.includes(person.user_id)) {
     return { open: false, reason: M.errAllowList }
   }
   return { open: true, reason: '' }
@@ -189,7 +190,7 @@ export async function homeBlocks(
   const admin = isAdmin(env, person)
   const wanted: HomePage = page ?? ((person.home_tab as HomePage) || 'notes')
   const current: HomePage = admin && wanted === 'admin' ? 'admin' : 'notes'
-  const now = await virtualNow(env)
+  const now = await nowFor(env, person)
 
   const blocks: Block[] = [header(M.homeTitle)]
   if (admin) blocks.push(tabBar(current))
@@ -212,7 +213,7 @@ export async function homeBlocks(
   if (person.banned) {
     blocks.push(section(fmt(M.bannedNotice, { reason: escapeNames(person.banned_reason ?? '') })))
   } else {
-    const gate = await submissionsGate(env, userId)
+    const gate = await submissionsGate(env, person)
     if (gate.open) {
       blocks.push(actions(button({ action_id: 'write_note', text: M.writeButton, style: 'primary' })))
     } else {
