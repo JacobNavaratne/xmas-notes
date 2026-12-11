@@ -30,8 +30,8 @@ export default {
   dmNudge: "oops! don't send the note to me! do you want to send a note?",
   writeButton: "click to create a note for someone",
   // --- app home ---
-  homeTitle: ":hii: welcome to christmas notes!",
-  homeIntro: ":hii: welcome! you can write a christmas note for anyone in hack club! they will recieve it on the 25 december, christmas day, and a reviewer will check it is ok before sending! ",
+  homeTitle: ":xmas-notes: welcome to christmas notes!",
+  homeIntro: ":hii: welcome to :xmas-notes:! you can write a christmas note for anyone in hack club! they will recieve it on the 25 december, christmas day, and a reviewer will check it is ok before sending! ",
   homeYourNotes: "your handwritten notes",
   homeNoNotes: "GO SEND A NOTE - YOU HAVEN'T SENT ANY YET!",
   homeSettings: "scary settings /silly",
