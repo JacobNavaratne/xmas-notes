@@ -1,6 +1,58 @@
+<p align="center"><img width="125" height="125" alt="cat-gun-santa-512" src="https://github.com/user-attachments/assets/2e56e747-33ae-4e11-8d7f-f93c8f3f5e53" /></p>
+
+<h1 align="center">Christmas Notes</h1>
+
+[!IMPORTANT] Almost all of the code in this project has been created with OpenCode. Use and clone at your own risk as not the entire codebase has been read and checked. 
+
+## Welcome! 
+
+This a slack-contained bot used for sending optionally anon christmas notes to your friends, delivered on Christmas Day. 
+
 [![Hackatime](https://hackatime.hackclub.com/api/v1/badge/U0AEYDUCLKF/xmas-notes)](https://hackatime.hackclub.com/api/v1/badge/U0AEYDUCLKF/xmas-notes)
 
-<p align="center"><img width="125" height="125" alt="cat-gun-santa-512" src="https://github.com/user-attachments/assets/2e56e747-33ae-4e11-8d7f-f93c8f3f5e53" />
+<img width="1132" height="808" alt="image" src="https://github.com/user-attachments/assets/32568d99-b66c-4b71-8872-65daa32b6651" />
 
-# Christmas Notes
-</p>
+## How it works
+
+Learn how the bot works and what it does :)
+
+- Send a message to the bot using the App Home or using DMs
+- A human reviewer checks the message, approves or rejects it and it is logged.
+- It is logged, and queued, and can be withdrawn whenever you want, right up to 24 hours before Christmas Day.
+- On christmas day, at local midnight, the bot releases all the notes for them!
+
+- Everything is sent to that person in one got, at midnight their time on Christmas Day!
+- Reviewers can see the user that sent it, the recipient, the message and buttons to approve and reject! It doesn't matter if the person is anon - reviewers can still see the user, just in case (to report to shroud if neccesary).
+- Approval queues the message and tells the sender it was approved.
+- Rejection requests the reviewer a reason why, then displays this reason to the user.
+
+**Some images are below of the reviewing side of this bot!**
+
+<img width="539" height="243" alt="image" src="https://github.com/user-attachments/assets/176531a1-8fb8-4b7e-a550-6dbcef117e20" />
+<img width="479" height="409" alt="image" src="https://github.com/user-attachments/assets/fa27613a-4782-4f94-aae5-50da1af069f4" />
+<img width="544" height="119" alt="image" src="https://github.com/user-attachments/assets/ca8e8855-78d8-463e-8bd2-7cfac7806825" />
+<img width="348" height="56" alt="image" src="https://github.com/user-attachments/assets/e6a61576-fcf5-4490-8f67-268bd60310a4" />
+<img width="457" height="193" alt="image" src="https://github.com/user-attachments/assets/32dea7f4-e063-45fe-b852-67189227efff" />
+
+- As you can also see in the screenshots, there is an image of a message in the public [#xmas-notes](https://hackclub.enterprise.slack.com/archives/C0CQAA62MSB) channel on slack! If anon, it says @user sent a note to someone! If not anon, it says Someone sent a note!
+
+## CI and Deploys
+
+- 10 Pr checks
+- auto deploys if on main branch through cloudflare
+[!WARNING] migrations need D1:Edit on the token!
+
+## Admin + Demo 
+
+- Admins **aren't** reviewers. It lets people manage the whole platform.
+- There is one hardcoded 'super admin'. In this case, its me (@macaroni).
+- Admins can schedule, change permissions, edit limits.
+- They can also set roles, set bans, audit the system, check mail boxes and check up on the [stats canvas](https://hackclub.enterprise.slack.com/docs/T0266FRGM/F0CRZBDT4U8).
+[!CAUTION] if using yourself, the 'Erase ALL' does actually erase all notes, you cannot reverse this!
+- Demo mode auto approves tickets, separate the real tickets and logs specifically the [demo channel](https://hackclub.enterprise.slack.com/archives/C0CQWJ5HWDT)!
+
+[!TIP] if you are a reviewer, send a note to anyone and contain specifically the text `phantom review` in the note! The bot will not send anyone a note (just in case, send it to @macaroni (me) to make sure it doesn't send it to anyone that doesnt want it! It will walk you through everything in DMs! 
+
+## Credits 
+
+Created by [Jacob Navaratne](https://jacob.navaratne.uk/) for the [Hack Club Slack](https://hackclub.com/slack/)! Edited by [Freddie Yershon](https://yershon.dev/) with Claude. With inspiration from the [hugs bot](https://github.com/heygideon/hugs-bot/), by [Gideon from Hack Club](https://gideon.sh/)! 
