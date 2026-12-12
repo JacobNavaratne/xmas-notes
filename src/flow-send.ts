@@ -38,7 +38,7 @@ import { ensurePerson, getPerson } from './people'
 import { canReview, isOwner, isReviewer, listReviewers } from './roles'
 import { republishHome, submissionsGate } from './home'
 import { allSettings, getNumberSetting, isOn } from './settings'
-import { openDm, openView, postMessage, updateMessage } from './slack'
+import { inviteToChannel, openDm, openView, postMessage, updateMessage } from './slack'
 import { isPhantomReview, sendPhantomExplainer } from './phantom'
 import { resolveRecipient, userDisplayMrkdwn } from './users'
 
@@ -326,6 +326,9 @@ export async function submitWrite(
     return {}
   }
 
+  // Added once, quietly, the first time they write a note.
+  ctx.waitUntil(inviteSenderToHelpChannel(env, userId).catch(() => {}))
+
   // Success: insert pending, then DM + review card off the request.
   const noteId = await insertNote(env.DB, {
     sender_id: userId,
@@ -354,6 +357,25 @@ export async function submitWrite(
     })
   )
   return {}
+}
+
+// A first-time sender probably has no idea the channel exists. Invite them
+// (Slack answers `already_in_channel` once they are in) and tell them, once.
+export async function inviteSenderToHelpChannel(env: Env, userId: string): Promise<void> {
+  try {
+    await inviteToChannel(env, env.HELP_CHANNEL_ID, userId)
+  } catch (err) {
+    const slackError = (err as { slackError?: string }).slackError
+    if (slackError === 'already_in_channel') return
+    console.error('help channel invite failed', String(err))
+    return
+  }
+  try {
+    const dm = await openDm(env, userId)
+    await postMessage(env, { channel: dm, text: M.autoAddedToChannel })
+  } catch (err) {
+    console.error('help channel welcome failed', String(err))
+  }
 }
 
 // Demo approval: same end state as a reviewer clicking Approve, minus the

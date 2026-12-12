@@ -220,6 +220,8 @@ const DRAFTS = {
   homeArrival: 'They all arrive together at midnight on 25 December, in your timezone.',
   creditLine: 'made by <@U0AEYDUCLKF> and <@U078VN0UU2K> · inspired by hugs bot by <@U09D42Q0ARJ>',
   thanksButton: 'say thanks',
+  autoAddedToChannel:
+    "hey I added you to the channel - you can leave if you want but it should help :)",
   phantomIntro:
     "this is a *phantom review*: a rehearsal. nothing was queued, and nobody will receive anything. here is exactly what would have happened with your note:",
   phantomStepReview: '*1. a reviewer sees this in the review channel*',
