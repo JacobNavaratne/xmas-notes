@@ -1,11 +1,29 @@
 import { describe, expect, test } from 'bun:test'
-import { PDFDict, PDFDocument, PDFName } from 'pdf-lib'
+import { PDFDict, PDFDocument, PDFName, PDFRawStream, PDFRef } from 'pdf-lib'
 import {
   CARD_OPTION_DEFAULTS,
   cleanCardBody,
   normalizeCardOptions,
   renderCardPdf,
 } from '../orchard/card-pdf'
+
+// Byte length of the cover page's embedded template image, so a test can
+// tell which cover art a PDF actually carries.
+function page1ImageLength(doc: PDFDocument): number {
+  const xobjects = doc.getPage(0).node.Resources()?.lookup(PDFName.of('XObject'), PDFDict)
+  if (!xobjects) return -1
+  let total = 0
+  let seen = false
+  for (const [, value] of xobjects.entries()) {
+    const stream =
+      value instanceof PDFRawStream ? value : (doc.context.lookup(value as PDFRef) as PDFRawStream)
+    if (stream) {
+      seen = true
+      total += stream.contents.length
+    }
+  }
+  return seen ? total : -1
+}
 
 describe('card pdf generator', () => {
   test('normalises card options and defaults safely', () => {
@@ -17,6 +35,7 @@ describe('card pdf generator', () => {
         noteStyle: 'compact',
         textSize: 'large',
         showSenders: false,
+        showCat: false,
         foldMarks: true,
         resolution: 600,
       })
@@ -26,6 +45,7 @@ describe('card pdf generator', () => {
       noteStyle: 'compact',
       textSize: 'large',
       showSenders: false,
+      showCat: false,
       foldMarks: true,
       resolution: 600,
     })
@@ -34,6 +54,9 @@ describe('card pdf generator', () => {
       style: 'classic',
       resolution: 300,
     })
+    // The cat stays on unless the card maker clearly asked otherwise.
+    expect(normalizeCardOptions({ showCat: 'false' }).showCat).toBe(false)
+    expect(normalizeCardOptions({ showCat: 'yes' }).showCat).toBe(true)
   })
 
   test('cleans Slack markup into plain card text while keeping emoji shortcodes', () => {
@@ -91,6 +114,21 @@ describe('card pdf generator', () => {
     const doc = await PDFDocument.load(bytes)
     expect(doc.getPageCount()).toBe(2)
     expect(bytes.length).toBeGreaterThan(100_000)
+  })
+
+  test('can leave the cat off the cover', async () => {
+    const notes = [{ sender: 'Alex', body: 'Merry Christmas!', anonymous: false }]
+    const withCat = await renderCardPdf({ toName: 'Jacob Navaratne', notes, options: CARD_OPTION_DEFAULTS })
+    const withoutCat = await renderCardPdf({
+      toName: 'Jacob Navaratne',
+      notes,
+      options: { ...CARD_OPTION_DEFAULTS, showCat: false },
+    })
+    const doc = await PDFDocument.load(withoutCat)
+    expect(doc.getPageCount()).toBe(2)
+    // The cover art actually changed: the embedded page-1 image is the
+    // cat-free template, not the default one.
+    expect(page1ImageLength(doc)).not.toBe(page1ImageLength(await PDFDocument.load(withCat)))
   })
 
   test('renders an A5 card and fits many notes without throwing', async () => {

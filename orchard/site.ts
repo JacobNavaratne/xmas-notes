@@ -365,6 +365,7 @@ function notifyCardGeneration(
       `notes ${options.noteStyle}`,
       `text ${options.textSize}`,
       `senders ${options.showSenders ? 'shown' : 'hidden'}`,
+      `cat ${options.showCat ? 'on' : 'off'}`,
       `fold marks ${options.foldMarks ? 'on' : 'off'}`,
       `${options.resolution} DPI`,
     ].join(' · ')
@@ -2359,6 +2360,7 @@ function renderCardMakerPage(slackId: string): string {
             <label class="field"><span>Text size</span><select class="input" id="opt-textsize"><option value="auto" selected>auto-fit</option><option value="small">small</option><option value="medium">medium</option><option value="large">large</option></select></label>
             <label class="field"><span>Order</span><select class="input" id="opt-order"><option value="newest" selected>newest first</option><option value="oldest">oldest first</option><option value="recipient">by sender</option></select></label>
             <label class="check-row card-check"><input type="checkbox" id="opt-senders" checked><span>show who each note was from</span></label>
+            <label class="check-row card-check"><input type="checkbox" id="opt-cat" checked><span>keep the xmas-notes cat on the cover</span></label>
           </div>
         </section>
 

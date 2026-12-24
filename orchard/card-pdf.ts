@@ -18,6 +18,7 @@ export interface CardOptions {
   noteStyle: 'classic' | 'compact' | 'dividers'
   textSize: 'auto' | 'small' | 'medium' | 'large'
   showSenders: boolean
+  showCat: boolean
   foldMarks: boolean
   resolution: 150 | 300 | 600
 }
@@ -36,6 +37,7 @@ export const CARD_OPTION_DEFAULTS: CardOptions = {
   noteStyle: 'classic',
   textSize: 'auto',
   showSenders: true,
+  showCat: true,
   foldMarks: false,
   resolution: 300,
 }
@@ -102,6 +104,7 @@ export function normalizeCardOptions(raw: Record<string, unknown> | undefined): 
     noteStyle,
     textSize,
     showSenders: r.showSenders !== false && r.showSenders !== 'false' && r.showSenders !== 0,
+    showCat: r.showCat !== false && r.showCat !== 'false' && r.showCat !== 0,
     foldMarks: r.foldMarks === true || r.foldMarks === 'true' || r.foldMarks === 1,
     resolution,
   }
@@ -668,10 +671,13 @@ async function renderCardPdfNow(input: {
   const page1 = pdf.addPage([W, H])
   // JPEG, not PNG: pdf-lib embeds JPEG bytes directly (DCTDecode) without
   // decoding the bitmap. Embedding the 600 DPI PNG decoded ~500 MB and got the
-  // 384 MB pod OOM-killed.
-  const template = await pdf.embedJpg(
-    fs.readFileSync(path.join(ASSET_DIR, `template-page1-${options.resolution}.jpg`))
-  )
+  // 384 MB pod OOM-killed. The -nocat variant is the same art with the
+  // xmas-notes cat patched out of the corner, for senders who would rather
+  // the fella stay off their card.
+  const templateFile = options.showCat
+    ? `template-page1-${options.resolution}.jpg`
+    : `template-page1-nocat-${options.resolution}.jpg`
+  const template = await pdf.embedJpg(fs.readFileSync(path.join(ASSET_DIR, templateFile)))
   page1.drawImage(template, { x: 0, y: 0, width: W, height: H })
   drawBackAddress(page1, font, input.toName, senderNamesForBack(input.notes), s, H)
   if (options.foldMarks) {
