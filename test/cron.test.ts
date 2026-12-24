@@ -428,6 +428,35 @@ describe('late notes at review close', () => {
   })
 })
 
+describe('anonymous replies after review close', () => {
+  for (const late of ['0', '1']) {
+    test(`a reply is written on delivery day, so it is never held (late notes ${late === '1' ? 'on' : 'off'})`, async () => {
+      const h = setup()
+      try {
+        h.sqlite.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('allow_late', ?)").run(late)
+        h.tzMap.UAKL = 'Pacific/Auckland'
+        const original = addNote(h.sqlite, { sender: 'UAKL', recipient: 'USND', status: 'sent' })
+        const reply = addNote(h.sqlite, { sender: 'USND', recipient: 'UAKL', status: 'pending' })
+        const plain = addNote(h.sqlite, { sender: 'USND', recipient: 'UAKL', status: 'pending' })
+        h.sqlite.prepare('UPDATE notes SET reply_to = ? WHERE id = ?').run(original, reply)
+        // After review_close, and already Christmas Day for the person replied to.
+        setSystemTime(new Date('2026-12-24T18:00:00Z'))
+        clearSettingsCache()
+        await runCron(h.env)
+        expect(note(h.sqlite, reply).status).toBe('pending')
+        expect(note(h.sqlite, plain).status).toBe('held')
+
+        // Still reviewable once it is Christmas Day everywhere.
+        setSystemTime(new Date(LAST_MIDNIGHT_MS + 60 * 60_000))
+        await runCron(h.env)
+        expect(note(h.sqlite, reply).status).toBe('pending')
+      } finally {
+        h.restore()
+      }
+    })
+  }
+})
+
 describe('a bulk submit cut off part way', () => {
   test('a group left submitting with its notes written goes to review', async () => {
     const h = setup()
