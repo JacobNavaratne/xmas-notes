@@ -847,7 +847,7 @@
             </select></label>
             <label class="check-row"><input type="checkbox" name="ping_thread_emoji" ${s.ping_thread_emoji === '1' ? 'checked' : ''}><span>send a :thread: emoji line after the message</span></label>
           </div>
-          <div class="form-actions"><button class="btn btn-secondary" type="button" id="send-ping-btn">Send a ping…</button></div>
+          <div class="form-actions"><button class="btn btn-secondary" type="button" id="send-ping-btn">Ping the channel</button></div>
         </div>
         <div class="form-actions"><button class="btn btn-primary" type="submit">Save settings</button></div>
       </form>`

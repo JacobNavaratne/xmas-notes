@@ -66,7 +66,10 @@ export function parsePing(raw: {
   if (message.length > PING_MAX_LENGTH) {
     return { error: fmt(M.pingErrTooLong, { max: PING_MAX_LENGTH }) }
   }
-  const mention = String(raw.mention ?? 'channel')
+  // 'none' is the App Home select's no-@ping choice; the dashboard's select
+  // uses an empty value for the same choice. Missing values keep the
+  // previous default of @channel.
+  const mention = raw.mention === 'none' ? '' : String(raw.mention ?? 'channel')
   if (!['', 'channel', 'here'].includes(mention)) return { error: M.pingErrMention }
   const style = String(raw.style ?? 'inline')
   if (!['inline', 'separate'].includes(style)) return { error: M.pingErrStyle }
@@ -137,7 +140,7 @@ export async function adminPingModal(env: Env): Promise<Record<string, unknown>>
         element: plainTextInput({ action_id: 'message', multiline: true, max_length: PING_MAX_LENGTH }),
       }),
       selectBlock('block_ping_mention', M.pingMentionLabel, 'mention', [
-        { text: M.pingMentionNone, value: '' },
+        { text: M.pingMentionNone, value: 'none' },
         { text: M.pingMentionChannel, value: 'channel' },
         { text: M.pingMentionHere, value: 'here' },
       ], d.mention),

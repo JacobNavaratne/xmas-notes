@@ -153,6 +153,11 @@ describe('parsePing', () => {
     expect('error' in parsePing({ message: 'hi', mention: 'channel', style: 'thread', threadEmoji: false })).toBe(true)
   })
 
+  test("'none' is the App Home's no-@ping choice and means no mention", () => {
+    const r = parsePing({ message: 'hi', mention: 'none', style: 'inline', threadEmoji: false })
+    expect('options' in r && r.options.mention).toBe('')
+  })
+
   test('defaults fill in and the message is trimmed', () => {
     const r = parsePing({ message: '  hi there  ', mention: undefined, style: undefined, threadEmoji: false })
     expect('options' in r && r.options).toEqual({
@@ -210,6 +215,22 @@ describe('adminPingModal', () => {
     expect(d.mention).toBe('channel')
     expect(d.style).toBe('inline')
     expect(d.threadEmoji).toBe(false)
+  })
+
+  test('every select option carries a non-empty value, as Slack requires', async () => {
+    // views.open rejects the whole modal with invalid_arguments when any
+    // static_select option has an empty value — this is the bug that made
+    // the App Home ping button appear dead.
+    const { env } = setup()
+    const view: any = await adminPingModal(env)
+    for (const block of view.blocks) {
+      if (block.element?.type !== 'static_select') continue
+      for (const option of block.element.options) {
+        expect(typeof option.value).toBe('string')
+        expect(option.value.length).toBeGreaterThan(0)
+        expect(option.value.length).toBeLessThanOrEqual(150)
+      }
+    }
   })
 })
 
