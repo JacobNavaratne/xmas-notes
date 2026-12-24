@@ -109,6 +109,11 @@ export function buildDeliveryMessages(
         text: M.thanksButton,
         value: group.map((n) => n.id).join(','),
       }),
+      button({
+        action_id: 'note_wish_back',
+        text: M.wishBackButton,
+        value: group.map((n) => n.id).join(','),
+      }),
     ]
     if (withImages.length > 0) {
       buttons.push(
