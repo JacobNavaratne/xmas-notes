@@ -666,7 +666,13 @@ async function announceDeliveries(env: Env, tick: DeliveryStats): Promise<void> 
   const firstTs = settings.delivery_notice_ts ?? ''
   if (!firstTs) {
     const text = `<!channel> 📬 *christmas notes are going out!* ${sentNotes} notes have been sent to ${sentRecipients} recipients so far, with ${queuedNotes} notes still queued for ${queuedRecipients} recipients as each timezone hits local midnight.`
-    const ts = await postMessage(env, { channel: env.REVIEW_CHANNEL_ID, text })
+    // Broadcast tokens in top-level message text do not notify from apps in
+    // this workspace; they only survive as a live mention inside an
+    // attachment's text field (same as the admin channel ping feature).
+    const ts = await postMessage(env, {
+      channel: env.REVIEW_CHANNEL_ID,
+      attachments: [{ text, fallback: text }],
+    })
     await setSettings(env.DB, {
       delivery_notice_ts: ts,
       delivery_notice_done: queuedNotes === 0 ? '1' : '',
