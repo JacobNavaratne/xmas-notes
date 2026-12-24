@@ -284,6 +284,7 @@ export default {
   feedSent2: "the list just grew, thanks to <@{sender}> :sparkles:",
   feedSent3: "a new note just landed in the pile, from <@{sender}> :envelope:",
   feedAnonSent: "a message has been added to the list :eyes_shaking:",
+  feedBulkSent: "a batch of notes was just added to the list :eyes_shaking:",
   notesMilestone: ":tada: we've just hit *{n} notes* written for christmas! keep them coming :xmas-notes:",
   feedRevealed: ":aww: <@{sender}> has sent a thing to <@{recipient}>",
   feedAnonRevealed: ":ooh: an anonymous message has been sent to <@{recipient}>",

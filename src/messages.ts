@@ -404,6 +404,9 @@ const DRAFTS = {
   feedSent2: 'the list just grew, thanks to <@{sender}>',
   feedSent3: 'a new note just landed in the pile, from <@{sender}>',
   feedAnonSent: 'a message has been added to the list',
+  // Bulk sends never name the sender in the feed: one approval posts one
+  // line per note, and a mention in each pinged the sender N times.
+  feedBulkSent: 'a batch of notes was just added to the list',
   notesMilestone:
     ":tada: we've just hit *{n} notes* written for christmas! keep them coming :xmas-notes:",
   feedRevealed: '<@{sender}> has sent a thing to <@{recipient}>',
