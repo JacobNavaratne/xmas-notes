@@ -1,6 +1,6 @@
 <p align="center"><img width="125" height="125" alt="cat-gun-santa-512" src="https://github.com/user-attachments/assets/2e56e747-33ae-4e11-8d7f-f93c8f3f5e53" /></p>
 
-<h1 align="center">Christmas Notes</h1>
+<a href="https://xmas.dino.icu/intro/"><h1 align="center">Christmas Notes</h1></a>
 
 > [!IMPORTANT]
 > Almost all of the code in this project has been created with OpenCode. Use and clone at your own risk as not the entire codebase has been read and checked. 
