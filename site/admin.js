@@ -893,7 +893,7 @@
         const threadEmoji = form.querySelector('[name="ping_thread_emoji"]').checked
         openModal({
           title: 'Send a ping to #xmas-notes',
-          html: `<label class="field"><span>Message</span><textarea class="input" id="ping-message" rows="5" maxlength="2000" placeholder="what should the channel hear?"></textarea><small class="hint">posted as the bot, exactly as written. the ping format follows the settings on this page.</small></label>`,
+          html: `<label class="field"><span>Message</span><textarea class="input" id="ping-message" rows="5" maxlength="2000" placeholder="what should the channel hear?"></textarea><small class="hint">posted as the bot. slack formatting (mrkdwn) works: *bold*, _italic_, ~strike~, \`code\`, &lt;https://example.com|link&gt;. the ping format follows the settings on this page, and a small italic "sent from the admin dashboard" line is added at the end.</small></label>`,
           actions: [
             {
               label: 'Send ping',

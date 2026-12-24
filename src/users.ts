@@ -24,6 +24,13 @@ const LIST_TTL_MS = 5 * 60_000
 const userCache = new Map<string, { at: number; user: SlackUser | null }>()
 let listCache: { at: number; users: SlackUser[] } | null = null
 
+// Test isolation: without this, the 5-minute cache leaks stubbed users
+// between test files (bun shares module state across files).
+export function clearUserCache(): void {
+  userCache.clear()
+  listCache = null
+}
+
 export async function slackUser(env: Env, userId: string): Promise<SlackUser | null> {
   const hit = userCache.get(userId)
   if (hit && Date.now() - hit.at < USER_TTL_MS) return hit.user

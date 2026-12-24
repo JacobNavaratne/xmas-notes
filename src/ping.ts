@@ -38,13 +38,19 @@ function mentionToken(mention: PingMention): string {
 // message text; separate posts it as its own message right after. The
 // :thread: emoji, when on, comes last so the announcement visibly ends
 // before thread replies start.
-export function composePing(options: PingOptions): string[] {
+//
+// The attribution, when given, is a small italic line directly under the
+// message body (dashboard pings sign themselves this way). The message text
+// is Slack mrkdwn and is passed through untouched — *bold*, _italic_ and
+// <!here>-style tokens all render.
+export function composePing(options: PingOptions, attribution?: string): string[] {
+  const body = attribution ? `${options.message}\n\n_${attribution}_` : options.message
   const texts: string[] = []
   const token = mentionToken(options.mention)
   if (token && options.style === 'inline') {
-    texts.push(`${options.message}\n\n${token}`)
+    texts.push(`${body}\n\n${token}`)
   } else {
-    texts.push(options.message)
+    texts.push(body)
   }
   if (token && options.style === 'separate') texts.push(token)
   if (options.threadEmoji) texts.push(':thread:')
@@ -87,9 +93,14 @@ export function parsePing(raw: {
 
 // Posts the ping to the public channel and records the chosen format as the
 // new defaults, so the next ping (and the settings forms) start from it.
-export async function sendAdminPing(env: Env, actorId: string, options: PingOptions) {
+export async function sendAdminPing(
+  env: Env,
+  actorId: string,
+  options: PingOptions,
+  attribution?: string
+) {
   const channel = env.HELP_CHANNEL_ID
-  const texts = composePing(options)
+  const texts = composePing(options, attribution)
   for (const text of texts) {
     await postMessage(env, { channel, text })
   }

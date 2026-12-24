@@ -431,7 +431,7 @@ const DRAFTS = {
   adminPingButton: 'Ping the channel',
   pingModalTitle: 'Channel ping',
   pingIntro:
-    'Posts to the main public channel as the bot, exactly as written. The format below is remembered for next time.',
+    'Posts to the main public channel as the bot. Slack formatting works: *bold* _italic_ ~strike~ `code` <https://example.com|link>. The @ping format below is remembered for next time; typing @here in the text will not ping anyone.',
   pingMessageLabel: 'Message',
   pingMentionLabel: 'Ping',
   pingMentionNone: 'No @ping — message only',
@@ -448,6 +448,7 @@ const DRAFTS = {
   pingErrMention: 'That ping choice is not one of the options.',
   pingErrStyle: 'That ping style is not one of the options.',
   pingSend: 'Send ping',
+  pingAttribution: 'sent from the admin dashboard by @{name}',
 
   // --- admin: send DM (one person or a preset group) ---
   sendDmModalTitle: 'Send DM',
