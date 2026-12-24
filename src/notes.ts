@@ -76,7 +76,15 @@ export async function insertNote(
     replyTo?: number | null
   }
 ): Promise<number> {
-  const result = await db
+  const result = await insertNoteStatement(db, note).run()
+  return result.meta.last_row_id as number
+}
+
+export function insertNoteStatement(
+  db: D1Database,
+  note: Parameters<typeof insertNote>[1]
+): D1PreparedStatement {
+  return db
     .prepare(
       'INSERT INTO notes (sender_id, recipient_id, body, anonymous, status, created_at, kind, demo, bulk, bulk_group, reply_to) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)'
     )
@@ -93,8 +101,16 @@ export async function insertNote(
       note.bulkGroup ?? null,
       note.replyTo ?? null
     )
-    .run()
-  return result.meta.last_row_id as number
+}
+
+// Every pending note in a bulk group, approved in one write so a restart
+// cannot leave half a group behind.
+export function approveGroupStatement(db: D1Database, groupId: number, by: string): D1PreparedStatement {
+  return db
+    .prepare(
+      "UPDATE notes SET status = 'approved', reject_reason = NULL, reject_detail = NULL, reviewed_by = ?2, reviewed_at = ?3 WHERE bulk_group = ?1 AND status = 'pending'"
+    )
+    .bind(groupId, by, nowIso())
 }
 
 export interface NoteAiUpdate {

@@ -23,13 +23,14 @@ import { nowIso } from './config'
 import { inDemo } from './demo'
 import { logDebug } from './debug'
 import { refreshDigest } from './digest'
-import { dropFeedNote, queueFeedNote } from './feed'
+import { dropFeedNote } from './feed'
 import { escapeBody, escapeNames, snippet } from './escape'
 import { M, fmt } from './messages'
 import {
   approveNote,
   getNote,
-  insertNote,
+  approveGroupStatement,
+  insertNoteStatement,
   listBulkGroupNotes,
   rejectNote,
   returnNoteToManual,
@@ -37,10 +38,10 @@ import {
   type Note,
 } from './notes'
 import { ensurePerson, getPerson, listAdminIds } from './people'
-import { previewText, quotedSections } from './render'
+import { previewText, quotedSections, renderBody } from './render'
 import { richTextInputValue } from './richtext'
 import { canReview, isAdmin } from './roles'
-import { allSettings, isOn, parseAllowList, setSettings } from './settings'
+import { allSettings, clearSettingsCache, isOn, parseAllowList, setSettings } from './settings'
 import { openDm, postEphemeral, postMessage, updateMessage } from './slack'
 import { countRateEvent, DAY_MS } from './rate'
 import { writeAudit } from './audit'
@@ -288,16 +289,19 @@ export async function submitBulkApply(
   const blocks = applicationBlocks(appId)
   const refs: DmRef[] = []
   let delivered = 0
-  for (const adminId of admins) {
-    try {
-      const dm = await openDm(env, adminId)
-      const ts = await postMessage(env, { channel: dm, text, blocks })
-      if (ts) refs.push({ admin: adminId, channel: dm, ts })
-      delivered++
-    } catch (err) {
-      console.error('bulk apply dm failed', adminId, String(err))
-    }
-  }
+  // All at once: the modal is waiting, and Slack gives it 3 seconds.
+  await Promise.all(
+    admins.map(async (adminId) => {
+      try {
+        const dm = await openDm(env, adminId)
+        const ts = await postMessage(env, { channel: dm, text, blocks })
+        if (ts) refs.push({ admin: adminId, channel: dm, ts })
+        delivered++
+      } catch (err) {
+        console.error('bulk apply dm failed', adminId, String(err))
+      }
+    })
+  )
   if (delivered === 0) {
     // The row stays, so the dashboard still shows the application even
     // though no DM went out; the submit is worth retrying.
@@ -338,14 +342,16 @@ export async function decideBulkApplication(
   const decidedAt = nowIso()
   // The WHERE clause repeats the pending check: even if two isolates raced
   // past the read above, only the first UPDATE moves the row.
-  await env.DB.prepare(
+  const moved = await env.DB.prepare(
     `UPDATE bulk_applications SET status = ?2, decided_by = ?3, decided_at = ?4
      WHERE id = ?1 AND status = 'pending'`
   )
     .bind(appId, status, deciderId, decidedAt)
     .run()
+  if ((moved.meta?.changes ?? 0) === 0) return { ok: false, why: 'not_pending' }
 
   if (decision === 'approve') {
+    clearSettingsCache()
     const s = await allSettings(env.DB)
     const ids = parseAllowList(s.bulk_access)
     if (!ids.includes(app.user_id)) {
@@ -652,7 +658,9 @@ export async function submitBulkConfirm(
     runBulkSubmit(env, groupId).catch(async (err) => {
       console.error('bulk submit failed', String(err))
       await env.DB
-        .prepare("UPDATE bulk_groups SET status = 'failed' WHERE id = ?1 AND status = 'submitting'")
+        .prepare(
+          "UPDATE bulk_groups SET status = 'failed' WHERE id = ?1 AND status = 'submitting' AND NOT EXISTS (SELECT 1 FROM notes WHERE bulk_group = ?1)"
+        )
         .bind(groupId)
         .run()
         .catch(() => {})
@@ -709,10 +717,12 @@ export async function runBulkSubmit(env: Env, groupId: number): Promise<void> {
   const demo = await inDemo(env, person)
   const allowAnon = isOn((await allSettings(env.DB)).allow_anonymous)
   const anon = group.anonymous === 1 && allowAnon
-  const noteIds: number[] = []
+  // Every body is rendered first and every row written in one transaction: a
+  // restart part way through leaves the whole group or none of it.
+  const rows: D1PreparedStatement[] = []
   for (const recipient of recipients) {
-    try {
-      const id = await insertNote(env.DB, {
+    rows.push(
+      insertNoteStatement(env.DB, {
         sender_id: group.sender_id,
         recipient_id: recipient,
         body: await renderBulkBody(env, group.body, recipient),
@@ -721,16 +731,10 @@ export async function runBulkSubmit(env: Env, groupId: number): Promise<void> {
         bulk: true,
         bulkGroup: group.id,
       })
-      noteIds.push(id)
-    } catch (err) {
-      console.error('bulk row insert failed', String(err))
-    }
+    )
   }
-  if (noteIds.length === 0) {
-    await env.DB.prepare("UPDATE bulk_groups SET status = 'failed' WHERE id = ?1").bind(groupId).run()
-    await republishHome(env, group.sender_id)
-    return
-  }
+  await env.DB.batch(rows)
+  const noteIds = (await listBulkGroupNotes(env.DB, groupId)).map((n) => n.id)
 
   // Demo bulk notes are approved immediately, like single demo notes.
   if (demo) {
@@ -763,11 +767,7 @@ export async function runBulkSubmit(env: Env, groupId: number): Promise<void> {
       status = 'approved'
       approvedBy = 'ai'
       approvedAt = nowIso()
-      for (const id of noteIds) {
-        if (!(await approveNote(env.DB, id, 'ai'))) continue
-        const fresh = await getNote(env.DB, id)
-        if (fresh) await queueFeedNote(env, fresh).catch((err) => console.error('bulk feed failed', String(err)))
-      }
+      await approveGroupStatement(env.DB, groupId, 'ai').run()
     } else if (verdict.decision === 'rejected') {
       status = 'rejected'
       rejectReason = `Hack Club AI: ${verdict.note}`
@@ -832,7 +832,10 @@ export async function buildBulkGroupCard(
       section(
         fmt(M.bulkPreview, {
           name: await userDisplayMrkdwn(env, notes[0].recipient_id),
-          body: notes[0].body,
+          body: renderBody(notes[0].body).replaceAll(
+            `&lt;@${notes[0].recipient_id}>`,
+            await userDisplayMrkdwn(env, notes[0].recipient_id)
+          ),
         })
       )
     )
@@ -934,6 +937,16 @@ export async function editBulkGroupCard(env: Env, group: BulkGroup): Promise<voi
 // Cron repair: post a group card whose post failed, and rebuild stale ones.
 export async function repairBulkGroupCards(env: Env): Promise<void> {
   const cutoff = new Date(Date.now() - 2 * 60_000).toISOString()
+  // A submit that stopped after writing its notes (a redeploy) goes to human
+  // review; the query below then posts its card.
+  await env.DB
+    .prepare(
+      `UPDATE bulk_groups SET status = 'pending_review' WHERE status = 'submitting'
+         AND EXISTS (SELECT 1 FROM notes n WHERE n.bulk_group = bulk_groups.id)
+         AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.bulk_group = bulk_groups.id AND n.created_at > ?1)`
+    )
+    .bind(new Date(Date.now() - 3 * 60_000).toISOString())
+    .run()
   const rows = await env.DB
     .prepare(
       `SELECT * FROM bulk_groups
@@ -991,22 +1004,18 @@ export async function runBulkApprove(env: Env, actorId: string, groupId: number)
     await postEphemeral(env, env.REVIEW_CHANNEL_ID, actorId, M.errSelfBulkReview).catch(() => {})
     return
   }
-  const claim = await env.DB
-    .prepare(
-      "UPDATE bulk_groups SET status = 'approved', approved_by = ?2, approved_at = ?3 WHERE id = ?1 AND status = 'pending_review'"
-    )
-    .bind(groupId, actorId, nowIso())
-    .run()
-  if ((claim.meta?.changes ?? 0) === 0) return
   const notes = await listBulkGroupNotes(env.DB, groupId)
-  let approved = 0
-  for (const note of notes) {
-    if (note.status !== 'pending') continue
-    if (!(await approveNote(env.DB, note.id, actorId))) continue
-    approved++
-    const fresh = await getNote(env.DB, note.id)
-    if (fresh) await queueFeedNote(env, fresh).catch((err) => console.error('bulk feed failed', String(err)))
-  }
+  // The group and its notes move together, or neither does.
+  const [claim] = await env.DB.batch([
+    env.DB
+      .prepare(
+        "UPDATE bulk_groups SET status = 'approved', approved_by = ?2, approved_at = ?3 WHERE id = ?1 AND status = 'pending_review'"
+      )
+      .bind(groupId, actorId, nowIso()),
+    approveGroupStatement(env.DB, groupId, actorId),
+  ])
+  if ((claim?.meta?.changes ?? 0) === 0) return
+  const approved = notes.filter((n) => n.status === 'pending').length
   const fresh = await getBulkGroup(env.DB, groupId)
   if (fresh) await editBulkGroupCard(env, fresh).catch((err) => console.error('bulk edit failed', String(err)))
   await refreshDigest(env)

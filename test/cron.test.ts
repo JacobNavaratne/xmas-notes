@@ -427,3 +427,25 @@ describe('late notes at review close', () => {
     }
   })
 })
+
+describe('a bulk submit cut off part way', () => {
+  test('a group left submitting with its notes written goes to review', async () => {
+    const h = setup()
+    try {
+      h.sqlite
+        .prepare("INSERT INTO bulk_groups (sender_id, body, status, created_at) VALUES ('USND', 'hi', 'submitting', ?)")
+        .run('2026-12-20T00:00:00Z')
+      const group = h.sqlite.query('SELECT id FROM bulk_groups').get() as { id: number }
+      const id = addNote(h.sqlite, { sender: 'USND', recipient: 'UREC', status: 'pending' })
+      h.sqlite.prepare('UPDATE notes SET bulk = 1, bulk_group = ? WHERE id = ?').run(group.id, id)
+      setSystemTime(new Date('2026-12-24T18:00:00Z'))
+      clearSettingsCache()
+      await runCron(h.env)
+      const after = h.sqlite.query('SELECT status, review_ts FROM bulk_groups').get() as any
+      expect(after.status).toBe('pending_review')
+      expect(after.review_ts).toBeTruthy()
+    } finally {
+      h.restore()
+    }
+  })
+})
