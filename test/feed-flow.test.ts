@@ -81,15 +81,27 @@ function setup(envOverrides: Record<string, string> = {}) {
   return { sqlite, env }
 }
 
-function makeNote(sqlite: Database, over: Partial<{ sender: string; anon: boolean }> = {}): any {
+function makeNote(
+  sqlite: Database,
+  over: Partial<{ sender: string; anon: boolean; bulk: number }> = {}
+): any {
   const sender = over.sender ?? 'UFAN01'
   const anon = over.anon ? 1 : 0
+  const bulk = over.bulk ?? null
   const r = sqlite
     .prepare(
-      "INSERT INTO notes (sender_id, recipient_id, body, anonymous, status, created_at) VALUES (?, 'UREC01', 'hello', ?, 'approved', '2026-12-01T00:00:00.000Z')"
+      "INSERT INTO notes (sender_id, recipient_id, body, anonymous, status, created_at, bulk_group) VALUES (?, 'UREC01', 'hello', ?, 'approved', '2026-12-01T00:00:00.000Z', ?)"
     )
-    .run(sender, anon) as any
-  return { id: Number(r.lastInsertRowid), sender_id: sender, recipient_id: 'UREC01', anonymous: anon, status: 'approved', feed_ts: null }
+    .run(sender, anon, bulk) as any
+  return {
+    id: Number(r.lastInsertRowid),
+    sender_id: sender,
+    recipient_id: 'UREC01',
+    anonymous: anon,
+    status: 'approved',
+    feed_ts: null,
+    bulk_group: bulk,
+  }
 }
 
 function reply(over: Record<string, unknown> = {}): any {
@@ -141,6 +153,12 @@ describe('feed wording variants', () => {
     const lines = posted.filter((p) => p.channel === HELP)
     expect(lines.length).toBe(4)
     for (const line of lines) expect(line.text).toBe(M.feedAnonSent)
+  })
+
+  test('bulk sends post nothing to the channel', async () => {
+    const { sqlite, env } = setup({ FEED_GAP_MS: '10' })
+    for (let i = 0; i < 3; i++) await queueFeedNote(env, makeNote(sqlite, { bulk: 7 }))
+    expect(posted.filter((p) => p.channel === HELP)).toHaveLength(0)
   })
 
   test('the delivery-day reveal replaces the whole line, variant or not', async () => {

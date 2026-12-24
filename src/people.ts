@@ -116,6 +116,16 @@ export async function listOptedOut(db: D1Database): Promise<Person[]> {
   return rows.results ?? []
 }
 
+// Everyone flagged as an admin in people, for broadcasts like bulk-access
+// applications. The owner is the caller's job: roles treats them as an admin
+// even without a people row, so the caller unions env.OWNER_ID in.
+export async function listAdminIds(db: D1Database): Promise<string[]> {
+  const rows = await db.prepare('SELECT user_id FROM people WHERE is_admin = 1').all<{
+    user_id: string
+  }>()
+  return (rows.results ?? []).map((r) => r.user_id)
+}
+
 // --- App Home page (notes | admin) ---
 
 export async function setHomeTab(db: D1Database, userId: string, tab: string): Promise<void> {

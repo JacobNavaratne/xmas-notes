@@ -166,7 +166,7 @@ describe('bulk private access', () => {
     const { env } = setup()
     const view: any = await bulkComposeModal(env, SENDER)
     const text = JSON.stringify(view)
-    expect(text).toContain('Only people added in Admin')
+    expect(text).toContain('limited to people the admins add')
   })
 })
 
