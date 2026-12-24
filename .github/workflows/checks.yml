@@ -172,6 +172,15 @@ jobs:
         with: { node-version: 22 }
       - run: node scripts/check-migrations.mjs
 
+  schema:
+    name: schema / orchard matches migrations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/check-schema.mjs
+
   audit:
     name: audit / dependencies
     runs-on: ubuntu-latest
