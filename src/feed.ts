@@ -42,10 +42,16 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-// The env override exists for tests; production never sets it.
+// The env override exists for tests; production never sets it. Under bun
+// test the gap also collapses to zero unless a test sets it explicitly:
+// with the suite's frozen clock every queued note would otherwise sleep
+// the full 1.5s and time the approval tests out. Workers have no process
+// object, hence the typeof guard.
 function feedGapMs(env: Env): number {
-  const fromEnv = Number((env as unknown as Record<string, unknown>).FEED_GAP_MS)
-  return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : FEED_GAP_MS
+  const explicit = Number((env as unknown as Record<string, unknown>).FEED_GAP_MS)
+  if (Number.isFinite(explicit) && explicit > 0) return explicit
+  if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') return 0
+  return FEED_GAP_MS
 }
 
 export function queueFeedNote(env: Env, note: Note): Promise<void> {
