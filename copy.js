@@ -306,12 +306,19 @@ export default {
   adminPingButton: "Ping the channel",
   pingModalTitle: "Channel ping",
   pingIntro:
-    "posts to the main public channel as the bot. slack formatting works: *bold* _italic_ ~strike~ `code` <https://example.com|link>. the @ping format below is remembered for next time; typing @here in the text will not ping anyone.",
+    "posts to the main public channel as the bot. bold, italic, links and emoji are in the composer toolbar. the @ping format below is remembered for next time.",
   pingMessageLabel: "Message",
+  pingMessagePlaceholder: "what should the channel hear?",
   pingMentionLabel: "Ping",
   pingMentionNone: "no @ping - message only",
   pingMentionChannel: "@channel - everyone in the channel",
   pingMentionHere: "@here - active members only",
+  pingMentionHint:
+    "slack apps in this workspace cannot send @channel or @here, so the bot mentions each channel member individually instead.",
+  pingLinkLabel: "Link (optional)",
+  pingLinkHint:
+    'a link to the note, thread or message this ping is about. it shows as an "open the message" line under the text.',
+  pingLinkText: "open the message",
   pingStyleLabel: "Ping style",
   pingStyleInline: "built into the message text",
   pingStyleSeparate: "a separate @ping after the message",
@@ -322,8 +329,10 @@ export default {
   pingErrTooLong: "keep the ping under {max} characters.",
   pingErrMention: "that ping choice is not one of the options.",
   pingErrStyle: "that ping style is not one of the options.",
+  pingErrLink: "that link does not look like a web address.",
   pingSend: "Send ping",
   pingAttribution: "sent from the admin dashboard by @{name}",
+  pingAttributionAppHome: "sent from the slack app by @{name}",
   // --- admin settings modal ---
   settingsModalTitle: "Settings",
   setGroupSchedule: "Schedule",

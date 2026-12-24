@@ -834,7 +834,7 @@
           </div>
         </div>
         <div class="card panel">
-          <div class="panel-head"><div><h2>Channel ping</h2><p class="muted small">How the bot pings the #xmas-notes channel when you send one from here or the app home.</p></div></div>
+          <div class="panel-head"><div><h2>Channel ping</h2><p class="muted small">How the bot pings the #xmas-notes channel when you send one from here or the app home. Slack apps cannot send @channel or @here in this workspace, so a ping mentions each channel member individually instead.</p></div></div>
           <div class="settings-grid">
             <label class="field"><span>Ping</span><select class="input" name="ping_mention">
               <option value=""${s.ping_mention === '' ? ' selected' : ''}>no @ping — message only</option>
@@ -893,7 +893,17 @@
         const threadEmoji = form.querySelector('[name="ping_thread_emoji"]').checked
         openModal({
           title: 'Send a ping to #xmas-notes',
-          html: `<label class="field"><span>Message</span><textarea class="input" id="ping-message" rows="5" maxlength="2000" placeholder="what should the channel hear?"></textarea><small class="hint">posted as the bot. slack formatting (mrkdwn) works: *bold*, _italic_, ~strike~, \`code\`, &lt;https://example.com|link&gt;. the ping format follows the settings on this page, and a small italic "sent from the admin dashboard" line is added at the end.</small></label>`,
+          html: `
+            <div class="toolbar">
+              <button type="button" class="btn btn-secondary btn-sm" data-md="*" title="Bold"><b>B</b></button>
+              <button type="button" class="btn btn-secondary btn-sm" data-md="_" title="Italic"><i>i</i></button>
+              <button type="button" class="btn btn-secondary btn-sm" data-md="~" title="Strikethrough"><s>S</s></button>
+              <button type="button" class="btn btn-secondary btn-sm" data-md="code" title="Code">&lt;/&gt;</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-md="link" title="Link">link</button>
+            </div>
+            <label class="field"><span>Message</span><textarea class="input" id="ping-message" rows="5" maxlength="2000" placeholder="what should the channel hear?"></textarea><small class="hint">slack formatting (mrkdwn) works: *bold*, _italic_, ~strike~, \`code\`, &lt;https://example.com|link&gt;.</small></label>
+            <label class="field"><span>Link (optional)</span><input class="input" id="ping-link" placeholder="https://…"><small class="hint">a link to the note, thread or message this ping is about — it shows as an "open the message" line under the text.</small></label>
+            <small class="hint">posted as the bot. the ping format follows the settings on this page, a small italic "sent from the admin dashboard" line is added at the end, and everyone in the channel is mentioned individually (apps cannot send @channel or @here in this workspace).</small>`,
           actions: [
             {
               label: 'Send ping',
@@ -901,10 +911,12 @@
               onClick: async (card) => {
                 const btn = card.querySelector('[data-modal-action="0"]')
                 const text = String(card.querySelector('#ping-message').value || '').trim()
+                const link = String(card.querySelector('#ping-link').value || '').trim()
                 if (!text) { toast('Write a message to send.', true); return }
+                if (link && !/^https?:\/\/\S+$/.test(link)) { toast('That link does not look like a web address.', true); return }
                 btn.disabled = true; btn.textContent = 'Sending…'
                 try {
-                  const r = await post('/admin/api/ping', { message: text, mention, style, threadEmoji })
+                  const r = await post('/admin/api/ping', { message: text, mention, style, threadEmoji, link })
                   toast(r.messages > 1 ? `Ping sent — ${r.messages} messages in #xmas-notes` : 'Ping sent to #xmas-notes')
                   closeModal()
                 } catch (err) {
@@ -914,7 +926,27 @@
               },
             },
           ],
-          onMount(card) { card.querySelector('#ping-message').focus() },
+          onMount(card) {
+            const el = card.querySelector('#ping-message')
+            for (const btn of card.querySelectorAll('[data-md]')) {
+              btn.addEventListener('click', () => {
+                const kind = btn.dataset.md
+                const s = el.selectionStart, e = el.selectionEnd
+                const sel = el.value.slice(s, e)
+                let before, after
+                if (kind === 'code') { before = '`'; after = '`' }
+                else if (kind === 'link') {
+                  if (sel.startsWith('http')) { before = '<'; after = '|message>' }
+                  else { before = '<https://'; after = `|${sel || 'message'}>` }
+                } else { before = kind; after = kind }
+                el.value = el.value.slice(0, s) + before + sel + after + el.value.slice(e)
+                el.focus()
+                const c = s + before.length
+                el.setSelectionRange(c, c + sel.length)
+              })
+            }
+            el.focus()
+          },
         })
       })
     }

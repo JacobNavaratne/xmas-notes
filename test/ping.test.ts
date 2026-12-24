@@ -44,6 +44,10 @@ const PUBLIC_CHANNEL = 'C_PUBLIC01'
 let posted: { channel: string; text: string }[] = []
 let slackFails = false
 let usersFail = false
+// The channel roster conversations.members returns, and whether that call
+// fails (as it would without the right scope).
+let members: string[] = ['UMENTOR01', 'UMENTOR02', 'UMENTOR03']
+let membersFail = false
 
 function stubFetch(): typeof fetch {
   return (async (input: any, init?: any) => {
@@ -56,6 +60,11 @@ function stubFetch(): typeof fetch {
         const body = JSON.parse(init?.body ?? '{}')
         posted.push({ channel: body.channel, text: body.text })
       }
+    } else if (method === 'auth.test') {
+      data = { ok: true, user_id: 'UBOT123' }
+    } else if (method === 'conversations.members') {
+      if (membersFail) data = { ok: false, error: 'missing_scope' }
+      else data = { ok: true, members, response_metadata: { next_cursor: '' } }
     } else if (method === 'users.info') {
       if (usersFail) data = { ok: false, error: 'rate_limited' }
       else {
@@ -102,6 +111,8 @@ beforeEach(() => {
   posted = []
   slackFails = false
   usersFail = false
+  members = ['UMENTOR01', 'UMENTOR02', 'UMENTOR03']
+  membersFail = false
   globalThis.fetch = stubFetch()
   clearSettingsCache()
   clearReviewerCache()
@@ -114,33 +125,42 @@ afterEach(() => {
   clearUserCache()
 })
 
+// The individual-mention line sendAdminPing resolves from the channel roster.
+const MENTIONS = '<@UMENTOR01> <@UMENTOR02> <@UMENTOR03>'
+
 describe('composePing', () => {
-  test('inline puts the @ping at the end of the message', () => {
-    expect(composePing(opts())).toEqual(['notes close soon!\n\n<!channel>'])
+  test('inline puts the mentions at the end of the message', () => {
+    expect(composePing(opts(), undefined, MENTIONS)).toEqual([`notes close soon!\n\n${MENTIONS}`])
   })
 
-  test('separate posts the @ping as its own message right after', () => {
-    expect(composePing(opts({ style: 'separate' }))).toEqual(['notes close soon!', '<!channel>'])
+  test('separate posts the mentions as their own message right after', () => {
+    expect(composePing(opts({ style: 'separate' }), undefined, MENTIONS)).toEqual([
+      'notes close soon!',
+      MENTIONS,
+    ])
   })
 
   test('no @ping means the message goes out alone', () => {
     expect(composePing(opts({ mention: '' }))).toEqual(['notes close soon!'])
   })
 
-  test('the :thread: emoji always comes after everything else', () => {
+  test('a failed mention lookup posts the ping without mentions', () => {
     expect(composePing(opts({ style: 'separate', threadEmoji: true }))).toEqual([
       'notes close soon!',
-      '<!channel>',
+      ':thread:',
+    ])
+  })
+
+  test('the :thread: emoji always comes after everything else', () => {
+    expect(composePing(opts({ style: 'separate', threadEmoji: true }), undefined, MENTIONS)).toEqual([
+      'notes close soon!',
+      MENTIONS,
       ':thread:',
     ])
     expect(composePing(opts({ mention: '', threadEmoji: true }))).toEqual([
       'notes close soon!',
       ':thread:',
     ])
-  })
-
-  test('@here maps to the here broadcast token', () => {
-    expect(composePing(opts({ mention: 'here', style: 'separate' }))[1]).toBe('<!here>')
   })
 
   test('mrkdwn formatting passes through untouched', () => {
@@ -150,12 +170,21 @@ describe('composePing', () => {
     expect(text).toBe('*bold* _ital_ ~strike~ `code`')
   })
 
+  test('an optional link renders as its own line under the message', () => {
+    const link = 'https://slack.com/archives/C1/p2'
+    expect(composePing(opts({ mention: '', link }), undefined, '')).toEqual([
+      `notes close soon!\n\n<${link}|open the message>`,
+    ])
+  })
+
   test('a dashboard credit rides directly under the message body', () => {
     const credit = 'sent from the admin dashboard by @jacob'
-    expect(composePing(opts(), credit)).toEqual(['notes close soon!\n\n_sent from the admin dashboard by @jacob_\n\n<!channel>'])
-    expect(composePing(opts({ style: 'separate', threadEmoji: true }), 'credit')).toEqual([
+    expect(composePing(opts(), credit, MENTIONS)).toEqual([
+      `notes close soon!\n\n_sent from the admin dashboard by @jacob_\n\n${MENTIONS}`,
+    ])
+    expect(composePing(opts({ style: 'separate', threadEmoji: true }), 'credit', MENTIONS)).toEqual([
       'notes close soon!\n\n_credit_',
-      '<!channel>',
+      MENTIONS,
       ':thread:',
     ])
     expect(composePing(opts({ mention: '' }), 'credit')).toEqual(['notes close soon!\n\n_credit_'])
@@ -184,6 +213,20 @@ describe('parsePing', () => {
     expect('options' in r && r.options.mention).toBe('')
   })
 
+  test('a web link is kept and a non-link is refused', () => {
+    const good = parsePing({
+      message: 'hi',
+      mention: '',
+      style: 'inline',
+      threadEmoji: false,
+      link: 'https://slack.com/archives/C1/p2',
+    })
+    expect('options' in good && good.options.link).toBe('https://slack.com/archives/C1/p2')
+    const bad = parsePing({ message: 'hi', mention: '', style: 'inline', threadEmoji: false, link: 'not a url' })
+    expect('error' in bad && bad.error).toBe(M.pingErrLink)
+    expect('error' in parsePing({ message: 'hi', mention: '', style: 'inline', threadEmoji: false, link: 'javascript:alert(1)' })).toBe(true)
+  })
+
   test('defaults fill in and the message is trimmed', () => {
     const r = parsePing({ message: '  hi there  ', mention: undefined, style: undefined, threadEmoji: false })
     expect('options' in r && r.options).toEqual({
@@ -200,7 +243,7 @@ describe('sendAdminPing', () => {
     const { sqlite, env } = setup()
     const r = await sendAdminPing(env, ADMIN, opts({ style: 'separate', threadEmoji: true }))
     expect(r.channel).toBe(PUBLIC_CHANNEL)
-    expect(posted.map((p) => p.text)).toEqual(['notes close soon!', '<!channel>', ':thread:'])
+    expect(posted.map((p) => p.text)).toEqual(['notes close soon!', MENTIONS, ':thread:'])
     expect(posted.every((p) => p.channel === PUBLIC_CHANNEL)).toBe(true)
     const saved = (k: string) =>
       (sqlite.query('SELECT value FROM settings WHERE key = ?').get(k) as any)?.value
@@ -209,6 +252,34 @@ describe('sendAdminPing', () => {
     expect(saved('ping_thread_emoji')).toBe('1')
     const audit = sqlite.query('SELECT action, target FROM audit').all() as any[]
     expect(audit.some((a) => a.action === 'ping' && a.target === PUBLIC_CHANNEL)).toBe(true)
+  })
+
+  test('mentions are individual users, never broadcast tokens', async () => {
+    const { env } = setup()
+    await sendAdminPing(env, ADMIN, opts())
+    for (const p of posted) {
+      expect(p.text).not.toContain('<!channel>')
+      expect(p.text).not.toContain('<!here>')
+    }
+    expect(posted[0]?.text).toContain(MENTIONS)
+  })
+
+  test('a failed member lookup still sends, and the audit line says the mention failed', async () => {
+    const { sqlite, env } = setup()
+    membersFail = true
+    await sendAdminPing(env, ADMIN, opts())
+    expect(posted.map((p) => p.text)).toEqual(['notes close soon!'])
+    const audit = sqlite
+      .query('SELECT detail FROM audit WHERE action = ?')
+      .all('ping') as any[]
+    expect(audit.some((a) => String(a.detail).includes('mention lookup failed'))).toBe(true)
+  })
+
+  test('the bot never mentions itself', async () => {
+    const { env } = setup()
+    members = ['UBOT123', 'UMENTOR01']
+    await sendAdminPing(env, ADMIN, opts())
+    expect(posted[0]?.text).toBe('notes close soon!\n\n<@UMENTOR01>')
   })
 
   test('a Slack failure propagates and posts nothing partial quietly', async () => {
@@ -232,7 +303,9 @@ describe('adminPingModal', () => {
     expect(byBlock('block_ping_mention').element.initial_option.value).toBe('here')
     expect(byBlock('block_ping_style').element.initial_option.value).toBe('separate')
     expect(byBlock('block_ping_emoji').element.initial_option.value).toBe('1')
-    expect(byBlock('block_ping_message').element.max_length).toBe(2000)
+    // The message is the rich composer (Slack's own writing UI), not a plain box.
+    expect(byBlock('block_ping_message').element.type).toBe('rich_text_input')
+    expect(byBlock('block_ping_link').optional).toBe(true)
   })
 
   test('defaults when nothing was saved yet', async () => {
@@ -261,12 +334,18 @@ describe('adminPingModal', () => {
 })
 
 describe('submitAdminPing', () => {
+  // The rich composer's submitted value is a rich text object, not a string.
+  const richText = (text: string) => ({
+    type: 'rich_text',
+    elements: [{ type: 'rich_text_section', elements: [{ type: 'text', text }] }],
+  })
   const viewPayload = (over: Record<string, any> = {}) => ({
     user: { id: ADMIN },
     view: {
       state: {
         values: {
-          block_ping_message: { message: { value: 'hi everyone' } },
+          block_ping_message: { message: richText('hi everyone') },
+          block_ping_link: { link: { value: '' } },
           block_ping_mention: { mention: { selected_option: { value: 'channel' } } },
           block_ping_style: { style: { selected_option: { value: 'inline' } } },
           block_ping_emoji: { emoji: { selected_option: { value: '0' } } },
@@ -276,17 +355,36 @@ describe('submitAdminPing', () => {
     ...over,
   })
 
-  test('an admin submission posts the ping and closes cleanly', async () => {
+  test('an admin submission posts the ping with individual mentions and closes cleanly', async () => {
     const { env } = setup()
     const r = await submitAdminPing(env, viewPayload())
     expect(r).toEqual({})
-    expect(posted.map((p) => p.text)).toEqual(['hi everyone\n\n<!channel>'])
+    // Signed, because app home pings sign themselves now.
+    expect(posted.map((p) => p.text)).toEqual([
+      `hi everyone\n\n_sent from the slack app by @someone_\n\n${MENTIONS}`,
+    ])
+  })
+
+  test('app home pings sign themselves too', async () => {
+    const { env } = setup()
+    await submitAdminPing(env, viewPayload())
+    // The stubbed users.info name resolves to "someone".
+    expect(posted[0]?.text).toContain('_sent from the slack app by @someone_')
+    expect(posted[0]?.text).toContain(MENTIONS)
+  })
+
+  test('an optional link rides under the message', async () => {
+    const { env } = setup()
+    const payload = viewPayload()
+    payload.view.state.values.block_ping_link.link.value = 'https://slack.com/archives/C1/p2'
+    await submitAdminPing(env, payload)
+    expect(posted[0]?.text).toContain('<https://slack.com/archives/C1/p2|open the message>')
   })
 
   test('an empty message comes back as an inline error, posting nothing', async () => {
     const { env } = setup()
     const payload = viewPayload()
-    payload.view.state.values.block_ping_message.message.value = '  '
+    payload.view.state.values.block_ping_message = { message: richText('   ') }
     const r: any = await submitAdminPing(env, payload)
     expect(r.response_action).toBe('errors')
     expect(r.errors.block_ping_message).toBe(M.pingErrEmpty)
@@ -304,7 +402,8 @@ describe('submitAdminPing', () => {
       view: {
         state: {
           values: {
-            block_ping_message: { message: { value: 'hi everyone' } },
+            block_ping_message: { message: richText('hi everyone') },
+            block_ping_link: { link: { value: '' } },
             block_ping_mention: { mention: { selected_option: { value: 'channel' } } },
             block_ping_style: { style: { selected_option: { value: 'inline' } } },
             block_ping_emoji: { emoji: { selected_option: { value: '0' } } },
@@ -379,15 +478,36 @@ describe('the dashboard ping API, end to end', () => {
     expect(data.ok).toBe(true)
     expect(data.messages).toBe(3)
     // The dashboard signs its pings: the stubbed users.info name resolves to
-    // "someone", so the credit rides under the message body.
+    // "someone", so the credit rides under the message body, and the mention
+    // is the resolved roster of individual users, not a broadcast token.
     expect(posted.map((p) => p.text)).toEqual([
       'the event is live!\n\n_sent from the admin dashboard by @someone_',
-      '<!channel>',
+      MENTIONS,
       ':thread:',
     ])
     expect(posted.every((p) => p.channel === PUBLIC_CHANNEL)).toBe(true)
     const audit = sqlite.query('SELECT action FROM audit').all() as any[]
     expect(audit.some((a) => a.action === 'ping')).toBe(true)
+  })
+
+  test('a link to the relevant message rides under the text', async () => {
+    const res = await post({
+      message: 'check this one',
+      mention: '',
+      style: 'inline',
+      threadEmoji: false,
+      link: 'https://slack.com/archives/C1/p2',
+    })
+    expect(res.status).toBe(200)
+    expect(posted[0]?.text).toBe(
+      'check this one\n\n<https://slack.com/archives/C1/p2|open the message>\n\n_sent from the admin dashboard by @someone_'
+    )
+  })
+
+  test('a non-web link is a 400, sending nothing', async () => {
+    const res = await post({ message: 'hi', mention: '', style: 'inline', threadEmoji: false, link: 'javascript:alert(1)' })
+    expect(res.status).toBe(400)
+    expect(posted).toHaveLength(0)
   })
 
   test('an empty message is a 400, sending nothing', async () => {
