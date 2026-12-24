@@ -28,7 +28,7 @@ export async function handleSlashCommand(
   if (!userId || !triggerId) return ephemeral(M.slashRetry)
 
   const { person } = await ensurePerson(env.DB, userId)
-  const gate = await submissionsGate(env, person)
+  const gate = await submissionsGate(env, person, {})
   if (!gate.open) return ephemeral(gate.reason)
 
   // Slack's slash-command deadline is 3 seconds. A picked mention arrives as

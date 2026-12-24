@@ -184,6 +184,7 @@ const DRAFTS = {
   adminEventOpen: 'open until {when}',
   adminEventPaused: 'paused',
   adminEventClosed: 'closed',
+  adminEventLate: 'closed - late notes on until Christmas Day reaches each recipient',
   adminEventNotYet: 'opens {when}',
 
   // --- settings modal extras ---
@@ -215,6 +216,7 @@ const DRAFTS = {
 
   // --- validation, one copy per failure ---
   errClosed: 'Submissions are closed for this year. Better luck next Christmas.',
+  errLateChristmas: "It's already Christmas Day for {recipient}, so it's too late to send them a note.",
   errSenderBanned: "You can't send notes right now.",
   errSenderOptedOut: "You're opted out, so you can't send notes. Opt back in first.",
   errSelf: "You can't write a note to yourself.",
@@ -567,6 +569,7 @@ const DRAFTS = {
   setBulkAccessHint: 'Who can see the Bulk tab. Private access only — normal members never see it, admins included unless added here.',
   setAllowWithdraw: 'Allow withdrawing after approval',
   setAllowEdit: 'Allow editing a note after sending it in',
+  setAllowLate: "Allow late notes until the recipient's Christmas Day",
   setQueueNudge: 'Nudge the review channel when notes wait too long',
   setAiReview: 'Enable Hack Club AI first-pass review',
   setSenderAllowlist: 'Who may send notes',

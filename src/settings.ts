@@ -13,6 +13,9 @@ const DEFAULTS: Record<string, string> = {
   allow_anonymous: '1',
   allow_withdraw: '1',
   allow_edit: '1',
+  // Optional: keep taking notes after the close, per recipient, until it is
+  // 25 December where they are.
+  allow_late: '0',
   sender_allowlist: '',
   cap_pair: '3',
   cap_sender: '10',

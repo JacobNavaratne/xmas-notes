@@ -80,6 +80,7 @@ export default {
   adminEventOpen: "open until {when}",
   adminEventPaused: "paused",
   adminEventClosed: "closed",
+  adminEventLate: "closed - late notes on until Christmas Day reaches each recipient",
   adminEventNotYet: "opens {when}",
   // --- settings modal extras ---
   setFlagsLabel: "Tick what is allowed",
@@ -106,6 +107,7 @@ export default {
   cancel: "cancel your note",
   // --- validation, one copy per failure ---
   errClosed: "Submissions are closed for this year. Better luck next Christmas.",
+  errLateChristmas: "It's already Christmas Day for {recipient}, so it's too late to send them a note.",
   errSenderBanned: "we are sorry - you're banned from sending notes - send a message in the help channel for more info",
   errSenderOptedOut: "You're opted out, so you can't send notes. Opt back in first.",
   errSelf: ":noooovanish: ya can't write a note to yourself silly!",
@@ -362,6 +364,7 @@ export default {
   setBulkAccessHint: "Who can see the Bulk tab. Private access only — normal members never see it, admins included unless added here.",
   setAllowWithdraw: "Allow withdrawing after approval",
   setAllowEdit: "Allow editing a note after sending it in",
+  setAllowLate: "Allow late notes until the recipient's Christmas Day",
   setQueueNudge: "Nudge the review channel when notes wait too long",
   setAiReview: "Enable Hack Club AI first-pass review",
   setSenderAllowlist: "Who may send notes",

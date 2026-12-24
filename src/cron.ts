@@ -305,6 +305,39 @@ export async function releaseStuckRequests(env: Env, now: Date, budget: CronBudg
   }
 }
 
+// With late notes on, review_close no longer ends review: a pending note is
+// held only once 25 December has started for its recipient.
+async function listPendingPastMidnight(env: Env, now: Date, max: number): Promise<Note[]> {
+  if (now.getTime() < FIRST_MIDNIGHT_MS) return []
+  const pending = await listPendingHeldNotes(env.DB)
+  if (now.getTime() >= LAST_MIDNIGHT_MS) return pending.slice(0, max)
+
+  // Cached zones in one read; only the misses cost a users.info call.
+  await env.DB.prepare(
+    'CREATE TABLE IF NOT EXISTS user_tz (user_id TEXT PRIMARY KEY, tz TEXT NOT NULL, at TEXT NOT NULL)'
+  ).run()
+  const rows = await env.DB.prepare(
+    `SELECT DISTINCT n.recipient_id AS id, t.tz AS tz
+     FROM notes n LEFT JOIN user_tz t ON t.user_id = n.recipient_id
+     WHERE n.status = 'pending'`
+  ).all<{ id: string; tz: string | null }>()
+  const zones = new Map((rows.results ?? []).map((r) => [r.id, r.tz]))
+  let lookups = LIVE_TZ_LOOKUPS_MAX
+  const due: Note[] = []
+  for (const note of pending) {
+    if (due.length >= max) break
+    let tz = zones.get(note.recipient_id) ?? null
+    if (tz === null && lookups > 0) {
+      lookups -= 1
+      tz = await userTzOrNull(env, note.recipient_id)
+      zones.set(note.recipient_id, tz)
+    }
+    // Unknown timezone: leave it reviewable until it is Christmas everywhere.
+    if (tz && now >= localMidnightUTC(DELIVERY_DAY, tz)) due.push(note)
+  }
+  return due
+}
+
 // --- review_close: every remaining pending note becomes held ---
 
 async function holdClosedReviews(env: Env, now: Date): Promise<void> {
@@ -315,7 +348,10 @@ async function holdClosedReviews(env: Env, now: Date): Promise<void> {
   if (!closeAt || now < closeAt) return
   // Held in small batches across ticks so one close-night crowd cannot burn
   // the whole invocation's subrequest budget halfway through the notices.
-  const pending = (await listPendingHeldNotes(env.DB)).slice(0, 10)
+  const late = isOn((await allSettings(env.DB)).allow_late)
+  const pending = late
+    ? await listPendingPastMidnight(env, now, 10)
+    : (await listPendingHeldNotes(env.DB)).slice(0, 10)
   if (pending.length === 0) return
 
   for (const note of pending) await holdNote(env.DB, note.id)
@@ -710,7 +746,11 @@ async function nudgeReviewQueue(env: Env, now: Date, budget: CronBudget): Promis
   if (!isOn(settings.queue_nudge)) return
   if (budget.left < 1) return
   const queue = await pendingSummary(env.DB)
-  const reviewClose = settings.review_close ?? ''
+  // Late notes stay reviewable past review_close, so keep nudging for them.
+  const reviewClose =
+    isOn(settings.allow_late) && now.getTime() < LAST_MIDNIGHT_MS
+      ? ''
+      : settings.review_close ?? ''
   const kind = nudgeDecision({
     now: now.getTime(),
     pending: queue.n,

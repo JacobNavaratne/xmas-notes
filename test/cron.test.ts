@@ -2,8 +2,10 @@ import { afterEach, describe, expect, test, setSystemTime } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import fs from 'node:fs'
 import path from 'node:path'
-import { deliverAll, revealSentFeedNotes, scheduleChristmas, warmTimezones } from '../src/cron'
+import { deliverAll, revealSentFeedNotes, runCron, scheduleChristmas, warmTimezones } from '../src/cron'
 import { LAST_MIDNIGHT_MS } from '../src/time'
+import { submitWrite } from '../src/flow-send'
+import { clearSettingsCache } from '../src/settings'
 import { M } from '../src/messages'
 
 const REAL_NOW = new Date()
@@ -335,6 +337,76 @@ describe('Christmas scheduling across timezones', () => {
       await deliverAll(h.env, new Date('2026-12-20T00:00:00Z'), { left: 10 })
       expect(note(h.sqlite, id).status).toBe('approved')
       expect(Date.parse(note(h.sqlite, id).send_at)).toBeGreaterThan(now.getTime())
+    } finally {
+      h.restore()
+    }
+  })
+})
+
+describe('late notes, sent and reviewed', () => {
+    const submission = (recipient: string) => ({
+    user: { id: 'USENDER001' },
+    view: {
+      state: {
+        values: {
+          block_recipient: { recipient: { type: 'users_select', selected_user: recipient } },
+          block_body: { body: { type: 'plain_text_input', value: 'merry christmas' } },
+        },
+      },
+    },
+  })
+
+  async function send(recipient: string, tz: string) {
+    const h = setup()
+    const waiting: Promise<unknown>[] = []
+    try {
+      h.sqlite.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('allow_late', '1')").run()
+      h.tzMap[recipient] = tz
+      setSystemTime(new Date('2026-12-24T18:00:00Z'))
+      clearSettingsCache()
+      const ctx = { waitUntil: (p: Promise<unknown>) => waiting.push(p) } as any
+      const answer: any = await submitWrite(h.env, submission(recipient), ctx)
+      await Promise.all(waiting)
+      await runCron(h.env)
+      const stored = h.sqlite.query('SELECT * FROM notes WHERE recipient_id = ?').all(recipient) as any[]
+      return { answer, stored }
+    } finally {
+      h.restore()
+    }
+  }
+
+  test('a note sent on Christmas Eve after the close stays up for review', async () => {
+    const { answer, stored } = await send('ULONDON001', 'Europe/London')
+    expect(answer.errors).toBeUndefined()
+    expect(stored.map((n) => n.status)).toEqual(['pending'])
+    expect(stored[0].review_ts).toBeTruthy()
+  })
+
+  test('a note to someone already on Christmas Day is refused and not stored', async () => {
+    const { answer, stored } = await send('UAKLAND001', 'Pacific/Auckland')
+    expect(answer.errors.block_recipient).toContain('already Christmas Day')
+    expect(stored).toEqual([])
+  })
+})
+
+describe('late notes at review close', () => {
+  test('with late notes on, a pending note is held only once its recipient reaches 25 December', async () => {
+    const h = setup()
+    try {
+      h.sqlite.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('allow_late', '1')").run()
+      Object.assign(h.tzMap, { UAKL: 'Pacific/Auckland', ULON: 'Europe/London' })
+      const past = addNote(h.sqlite, { sender: 'USND', recipient: 'UAKL', status: 'pending' })
+      const waiting = addNote(h.sqlite, { sender: 'USND', recipient: 'ULON', status: 'pending' })
+      // After review_close, Christmas Day in Auckland, Christmas Eve in London.
+      setSystemTime(new Date('2026-12-24T18:00:00Z'))
+      clearSettingsCache()
+      await runCron(h.env)
+      expect(note(h.sqlite, past).status).toBe('held')
+      expect(note(h.sqlite, waiting).status).toBe('pending')
+
+      setSystemTime(new Date('2026-12-25T00:01:00Z'))
+      await runCron(h.env)
+      expect(note(h.sqlite, waiting).status).toBe('held')
     } finally {
       h.restore()
     }

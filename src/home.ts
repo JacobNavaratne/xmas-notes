@@ -14,8 +14,15 @@ import { reviewerHomeBlocks } from './reviewers'
 import { allSettings, isOn, parseAllowList } from './settings'
 import { publishHome } from './slack'
 import { permalink } from './digest'
-import { fmtUtc, withdrawDeadline } from './time'
-import { userDisplayMrkdwn, userTz } from './users'
+import {
+  DELIVERY_DAY,
+  FIRST_MIDNIGHT_MS,
+  LAST_MIDNIGHT_MS,
+  fmtUtc,
+  localMidnightUTC,
+  withdrawDeadline,
+} from './time'
+import { userDisplayMrkdwn, userTz, userTzOrNull } from './users'
 import { bulkGroupStatusLabel, isBulkAllowed, listSenderBulkGroups } from './bulk'
 import { imageUrlsForNotes } from './images'
 import type { Env } from './config'
@@ -84,9 +91,15 @@ export function statusLineFor(note: Note, recipientName: string, late: boolean):
 
 // Whether the Write button is available, and if not, the one line explaining
 // why. Start time, pause, close time and the sender allow-list all live here.
+//
+// `late` marks a caller that can take a late note (admin switch allow_late):
+// past the close it stays open until 25 December starts for the recipient,
+// or, before one is picked, until it has started everywhere. Callers that
+// leave it out (bulk, edits) stop at the close as usual.
 export async function submissionsGate(
   env: Env,
-  person: Person
+  person: Person,
+  late?: { recipientId?: string }
 ): Promise<{ open: boolean; reason: string }> {
   const s = await allSettings(env.DB)
   // Demo is a sandbox: it must be testable at any hour, on any date, whatever
@@ -110,7 +123,18 @@ export async function submissionsGate(
   const adminClose = person.is_admin === 1 ? Date.parse(s.admin_close ?? '') : NaN
   const effectiveClose = Number.isNaN(adminClose) ? closeAt : adminClose
   if (!Number.isNaN(effectiveClose) && now >= effectiveClose) {
-    return { open: false, reason: M.statusClosed }
+    if (!late || !isOn(s.allow_late) || now >= LAST_MIDNIGHT_MS) {
+      return { open: false, reason: M.statusClosed }
+    }
+    // Before the first midnight on Earth nobody needs a timezone lookup.
+    if (late.recipientId && now >= FIRST_MIDNIGHT_MS) {
+      // A failed lookup is refused: we cannot promise it is not Christmas.
+      const tz = await userTzOrNull(env, late.recipientId)
+      if (tz === null || now >= localMidnightUTC(DELIVERY_DAY, tz).getTime()) {
+        const recipient = await userDisplayMrkdwn(env, late.recipientId)
+        return { open: false, reason: fmt(M.errLateChristmas, { recipient }) }
+      }
+    }
   }
 
   const allow = parseAllowList(s.sender_allowlist)
@@ -226,7 +250,9 @@ async function adminPage(env: Env, person: Person): Promise<Block[]> {
   if (isOn(s.submissions_paused)) event = M.adminEventPaused
   else if (!Number.isNaN(openAt) && now < openAt) {
     event = fmt(M.adminEventNotYet, { when: fmtUtc(openAt) })
-  } else if (!Number.isNaN(closeAt) && now >= closeAt) event = M.adminEventClosed
+  } else if (!Number.isNaN(closeAt) && now >= closeAt) {
+    event = isOn(s.allow_late) && now < LAST_MIDNIGHT_MS ? M.adminEventLate : M.adminEventClosed
+  }
   else event = fmt(M.adminEventOpen, { when: fmtUtc(Number.isNaN(closeAt) ? now : closeAt) })
   // When everyone's window has shut but admins still have time, say so.
   const adminCloseAt = Date.parse(s.admin_close ?? '')
@@ -347,7 +373,7 @@ export async function homeBlocks(
   if (person.banned) {
     blocks.push(section(fmt(M.bannedNotice, { reason: escapeNames(person.banned_reason ?? '') })))
   } else {
-    const gate = await submissionsGate(env, person)
+    const gate = await submissionsGate(env, person, {})
     if (gate.open) {
       blocks.push(actions(button({ action_id: 'write_note', text: M.writeButton, style: 'primary' })))
     } else {
