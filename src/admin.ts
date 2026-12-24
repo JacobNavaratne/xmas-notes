@@ -18,6 +18,7 @@ import {
   usersMultiSelect,
   usersSelect,
   type Block,
+  SECTION_MAX,
 } from './blocks'
 import { rejectedCard } from './cards'
 import { dropFeedNote } from './feed'
@@ -30,7 +31,7 @@ import {
   removeFromDemo,
   setDemoMode,
 } from './demo'
-import { escapeNames } from './escape'
+import { escapeNames, snippet } from './escape'
 import { refreshDigest } from './digest'
 import { cardInfoFor } from './flow-send'
 import { deleteAllImages, deleteImagesForNotes, deleteImagesForSentRecipient } from './images'
@@ -51,7 +52,7 @@ import {
   type Note,
   type ReviewerTally,
 } from './notes'
-import { previewText } from './render'
+import { chunkText, previewText } from './render'
 import { clearBan, countOptedOut, ensurePerson, listBanned, listDemoMembers, listOptedOut, setBanned, setIsAdmin } from './people'
 import { clearReviewerCache, isOwner, isAdmin, reviewChannelMembers } from './roles'
 import { recentAudit, writeAudit } from './audit'
@@ -635,17 +636,25 @@ export async function runBan(env: Env, actorId: string, target: string, reason: 
   for (const note of active) {
     const fresh = await getNote(env.DB, note.id)
     if (fresh?.review_ts) {
-      const info = await cardInfoFor(env, fresh)
-      await editCard(env, fresh, rejectedCard(fresh, info))
+      // A failed edit is marked dirty for the cron: carry on with the rest.
+      try {
+        const info = await cardInfoFor(env, fresh)
+        await editCard(env, fresh, rejectedCard(fresh, info))
+      } catch (err) {
+        console.error('banned card failed', String(err))
+      }
     }
   }
 
-  const dmChannel = await openDm(env, target)
   const text =
     active.length > 0
       ? fmt(M.banDoneN, { reason: escapeNames(reason), n: active.length })
       : fmt(M.banDone, { reason: escapeNames(reason) })
-  await postMessage(env, { channel: dmChannel, text })
+  try {
+    await postMessage(env, { channel: await openDm(env, target), text })
+  } catch (err) {
+    console.error('ban dm failed', String(err))
+  }
 
   if (active.some((n) => n.status === 'pending')) await refreshDigest(env)
   await writeAudit(env.DB, actorId, 'ban', target, reason)
@@ -938,7 +947,7 @@ export async function adminAuditModal(env: Env): Promise<Record<string, unknown>
       const vars = { when, actor: r.actor_id, action, target }
       const text = target
         ? r.detail
-          ? fmt(M.auditRowDetail, { ...vars, detail: escapeNames(r.detail) })
+          ? fmt(M.auditRowDetail, { ...vars, detail: escapeNames(snippet(r.detail, 300)) })
           : fmt(M.auditRowTarget, vars)
         : fmt(M.auditRow, vars)
       blocks.push(section(text))
@@ -961,7 +970,9 @@ export async function adminBulkModal(env: Env): Promise<Record<string, unknown>>
   const groups = await listRecentBulkGroups(env.DB, 15)
   const blocks: Block[] = [
     section(M.bulkAdminAccessTitle),
-    ids.length > 0 ? section(names.join(', ')) : section(M.bulkAdminAccessNone),
+    ...(ids.length > 0
+      ? chunkText(names.join(', ').length <= SECTION_MAX ? names.join(', ') : names.join('\n')).map(section)
+      : [section(M.bulkAdminAccessNone)]),
     context(M.bulkAdminAccessHint),
     divider(),
     section(M.bulkAdminGroupsTitle),

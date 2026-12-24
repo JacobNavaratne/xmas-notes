@@ -13,12 +13,16 @@ export function renderBody(body: string): string {
 // A long body split into quote blocks, so it reads like someone said it
 // rather than like a form field. Escaped first: a quoted <!channel> is still
 // a ping.
-export function quotedSections(body: string): Block[] {
+export function quotedSections(body: string, mention?: string): Block[] {
   // The "> " counts towards Slack's section limit, so lines are quoted (and
   // overlong ones split) before they are packed, never after: quoting a full
   // chunk afterwards pushed it past the limit and Slack refused the message.
   const room = SECTION_MAX - QUOTE.length
-  const quoted = renderBody(body)
+  // A bulk note's {user.slack} is stored as a mention of its own recipient.
+  // That one mention, and no other, stays live.
+  const escaped = renderBody(body)
+  const rendered = mention ? escaped.replaceAll(`&lt;@${mention}>`, `<@${mention}>`) : escaped
+  const quoted = rendered
     .split('\n')
     .flatMap((line) => chunkText(line, room))
     .map((line) => `${QUOTE}${line}`)

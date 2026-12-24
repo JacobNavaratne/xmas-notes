@@ -61,8 +61,8 @@ export interface CronBudget {
 // group cannot finish inside one invocation's subrequest budget, so the
 // leftovers are drained here every minute.
 async function drainDmQueueStep(env: Env, _now: Date, budget: CronBudget): Promise<void> {
-  const take = Math.max(0, Math.min(20, budget.left))
-  if (take < 4) return
+  // At least one person a tick, however much the deliveries used.
+  const take = Math.max(6, Math.min(20, budget.left))
   budget.left -= take
   await drainDmQueue(env, { budget: take, maxMs: 12_000 })
 }
@@ -77,7 +77,9 @@ export async function runCron(env: Env): Promise<void> {
   // Housekeeping compares against real timestamps (created_at, sent_at), so
   // it stays on the real clock whatever the demo says.
   const real = new Date()
-  const budget: CronBudget = { left: 36 }
+  // Orchard has no subrequest cap. This is paced for Slack's own limit on
+  // conversations.open, about 50 a minute.
+  const budget: CronBudget = { left: 96 }
   let delivered: DeliveryStats = { notes: 0, recipients: 0 }
   const steps: [string, (env: Env, now: Date, budget: CronBudget) => Promise<void>, Date][] = [
     ['up', announceUp, real],
@@ -644,6 +646,8 @@ export async function deliverAll(
       await backOffDue(env.DB, [...demoIds], new Date(demoNow.getTime() + waitMs).toISOString()).catch(
         () => {}
       )
+      // Slack asked us to slow down: the rest stay due for the next tick.
+      if (asked) break
     }
   }
   return { notes: sentNotes, recipients: sentRecipients }

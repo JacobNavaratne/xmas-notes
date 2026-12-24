@@ -261,7 +261,32 @@ function shapeOf(values: Record<string, any>): string {
 
 // Validation runs synchronously so Slack gets response_action errors; every
 // Slack call on the success path runs in ctx.waitUntil.
-export async function submitWrite(
+const submissions = new Map<string, Promise<any>>()
+
+// Images upload before Slack gets its answer. If that takes over 3 seconds the
+// sender sees an error with the note already saved, and submits again: the
+// same modal with the same contents must not make a second note.
+export function submitWrite(
+  env: Env,
+  payload: any,
+  ctx: ExecutionContext
+): ReturnType<typeof submitWriteOnce> {
+  if (!payload.view.id) return submitWriteOnce(env, payload, ctx)
+  const key = `${payload.view.id}:${JSON.stringify(payload.view.state.values ?? {})}`
+  const running = submissions.get(key)
+  if (running) return running
+  const result = submitWriteOnce(env, payload, ctx)
+  submissions.set(key, result)
+  const forget = () => submissions.delete(key)
+  result.then((answer) => {
+    if ('response_action' in answer && answer.response_action === 'errors') forget()
+    // Unref'd where the runtime allows, so a one-off process can still exit.
+    else (setTimeout(forget, 10 * 60_000) as any).unref?.()
+  }, forget)
+  return result
+}
+
+async function submitWriteOnce(
   env: Env,
   payload: any,
   ctx: ExecutionContext

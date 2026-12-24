@@ -43,7 +43,7 @@ function fromLine(note: Note): Block {
 }
 
 function noteBlocks(note: Note): Block[] {
-  const blocks = [divider(), ...quotedSections(note.body), fromLine(note)]
+  const blocks = [divider(), ...quotedSections(note.body, note.bulk === 1 ? note.recipient_id : undefined), fromLine(note)]
   // One "reply anonymously" button per anonymous note, right under it, so a
   // delivery carrying several notes never leaves the reply target ambiguous.
   // The reply rides the same review pipeline as any note.

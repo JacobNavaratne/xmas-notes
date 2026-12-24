@@ -59,6 +59,8 @@ function feedGapMs(env: Env): number {
 }
 
 export function queueFeedNote(env: Env, note: Note): Promise<void> {
+  // Nothing is posted for bulk notes, so they take no turn in the queue.
+  if (note.bulk_group != null) return Promise.resolve()
   const gap = feedGapMs(env)
   const run = feedTail.then(async () => {
     const wait = gap - (performance.now() - lastFeedPostAt)
