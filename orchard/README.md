@@ -57,6 +57,8 @@ Optional / same as the Worker (`src/index.ts` defaults are used if absent):
 - `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, `HACKCLUB_CDN_KEY`, `HACKCLUB_AI_API_KEY` (AI review)
 - `OWNER_ID`, `REVIEW_CHANNEL_ID`, `HELP_CHANNEL_ID`, `DEMO_CHANNEL_ID`
 - `PORT` (default 3000), `BUILD_TAG`
+- `FEED_GAP_MS` (default 1500): spacing in milliseconds between help-channel
+  feed posts during a burst of approvals
 
 Production has all of these attached as Orchard deployment env vars
 (`SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, `HACKCLUB_CDN_KEY` are write-only

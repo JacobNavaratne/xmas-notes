@@ -16,6 +16,8 @@ OWNER_ID = "U0AEYDUCLKF"
 REVIEW_CHANNEL_ID = "C0CRL37F11N"
 HELP_CHANNEL_ID = "C0CQAA62MSB"
 DEMO_CHANNEL_ID = "C0CQWJ5HWDT"
+# Spacing between help-channel feed posts during an approval burst.
+FEED_GAP_MS = "1500"
 
 [[d1_databases]]
 binding = "DB"

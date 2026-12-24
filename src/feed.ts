@@ -42,16 +42,13 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-// The env override exists for tests; production never sets it. Under bun
-// test the gap also collapses to zero unless a test sets it explicitly:
-// with the suite's frozen clock every queued note would otherwise sleep
-// the full 1.5s and time the approval tests out. Workers have no process
-// object, hence the typeof guard.
+// The gap only exists when production configures it: an unset FEED_GAP_MS
+// posts every queued line immediately, which is what tests want and what a
+// misconfigured deployment would silently fall back to. Production
+// entrypoints (orchard/env.ts, wrangler.toml [vars]) always set it.
 function feedGapMs(env: Env): number {
-  const explicit = Number((env as unknown as Record<string, unknown>).FEED_GAP_MS)
-  if (Number.isFinite(explicit) && explicit > 0) return explicit
-  if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') return 0
-  return FEED_GAP_MS
+  const configured = Number(env.FEED_GAP_MS)
+  return Number.isFinite(configured) && configured > 0 ? configured : 0
 }
 
 export function queueFeedNote(env: Env, note: Note): Promise<void> {
