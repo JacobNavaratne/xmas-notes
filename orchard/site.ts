@@ -2102,9 +2102,7 @@ async function handleAdminApi(
     try {
       const group = await getBulkGroup(env.DB, id)
       if (!group) return json({ ok: false, error: 'Bulk note not found.' }, 404)
-      if (group.sender_id === session.userId) {
-        return json({ ok: false, error: "You can't review a bulk note you sent." }, 400)
-      }
+      // Only admins can sign in here, and admins may review their own bulk notes.
       if (action === 'approve') {
         await runBulkApprove(env, session.userId, id)
       } else if (action === 'reject') {
