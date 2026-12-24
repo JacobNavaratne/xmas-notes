@@ -57,7 +57,7 @@ import {
   saveImageForNote,
 } from './images'
 import { isPhantomReview, sendPhantomExplainer } from './phantom'
-import { postFeedNote } from './feed'
+import { queueFeedNote } from './feed'
 import { resolveRecipient, userDisplayMrkdwn } from './users'
 
 export const BODY_MAX = 2000
@@ -747,7 +747,7 @@ async function finishAiApproved(env: Env, noteId: number): Promise<void> {
     }
   }
   await postCardToReview(env, fresh).catch((err) => console.error('ai approved card failed', String(err)))
-  await postFeedNote(env, fresh).catch((err) => console.error('ai approved feed failed', String(err)))
+  await queueFeedNote(env, fresh).catch((err) => console.error('ai approved feed failed', String(err)))
   await refreshDigest(env)
   await republishHome(env, fresh.sender_id)
 }

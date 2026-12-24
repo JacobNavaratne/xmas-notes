@@ -398,11 +398,19 @@ const DRAFTS = {
 
   // --- help channel feed (posted on approval, revealed on delivery) ---
   feedSent: '<@{sender}> sent a note to someone',
+  // Same fact, slightly different phrasing: one of these is picked at random
+  // per note. They must all stay sender-only and recipient-free, and all of
+  // them are fully replaced by feedRevealed on delivery day.
+  feedSent2: 'the list just grew, thanks to <@{sender}>',
+  feedSent3: 'a new note just landed in the pile, from <@{sender}>',
   feedAnonSent: 'a message has been added to the list',
   notesMilestone:
     ":tada: we've just hit *{n} notes* written for christmas! keep them coming :xmas-notes:",
   feedRevealed: '<@{sender}> has sent a thing to <@{recipient}>',
   feedAnonRevealed: 'an anonymous message has been sent to <@{recipient}>',
+
+  // --- replies in the bot's public threads ---
+  threadReplyPing: '<@{user}> replied in a xmas-notes thread: {link}\n> {text}',
 
   // --- admin block ---
   adminSettings: 'Settings',

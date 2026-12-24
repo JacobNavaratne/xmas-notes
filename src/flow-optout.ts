@@ -10,7 +10,7 @@ import type { Env } from './config'
 import { nowFor } from './demo'
 import { refreshDigest } from './digest'
 import { cardInfoFor } from './flow-send'
-import { dropFeedNote, postFeedNote } from './feed'
+import { dropFeedNote, queueFeedNote } from './feed'
 import { editCard } from './flow-review'
 import { republishHome } from './home'
 import { DELIVERY_DAY, localMidnightUTC } from './time'
@@ -151,7 +151,7 @@ export async function runOptIn(env: Env, userId: string): Promise<void> {
         const card = fresh.status === 'approved' ? approvedCard(fresh, info) : pendingCard(fresh, info)
         await editCard(env, fresh, card)
       }
-      if (fresh.status === 'approved' && !fresh.feed_ts) await postFeedNote(env, fresh)
+      if (fresh.status === 'approved' && !fresh.feed_ts) await queueFeedNote(env, fresh)
       if (fresh.sender_ts) {
         const senderDm = await openDm(env, fresh.sender_id)
         const recipientName = await userDisplayMrkdwn(env, fresh.recipient_id)
