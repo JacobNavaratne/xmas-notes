@@ -260,11 +260,70 @@
   }
 
   function previewNoteHtml(n, noteStyle, showSenders) {
-    const sender = showSenders && n.sender ? `<div class="card-prev-note-to">from ${esc(n.sender)}</div>` : ''
+    const sender = showSenders && n.sender ? `<div class="card-prev-note-to">${esc(n.sender)}</div>` : ''
     if (noteStyle === 'compact' && showSenders && n.sender) {
       return `<div class="card-prev-note compact"><div class="card-prev-note-body"><span class="card-prev-inline-sender">${esc(n.sender)}:</span> ${previewBodyHtml(n.body)}</div></div>`
     }
     return `<div class="card-prev-note ${noteStyle}">${sender}<div class="card-prev-note-body">${previewBodyHtml(n.body)}</div></div>`
+  }
+
+  // Mirrors the PDF fitter's balanced whole-note split: measure each note's
+  // rendered height in a single column, then pick the prefix split that
+  // minimises the taller column, keeping both within the column height when
+  // one exists. Returns null when the layout cannot be measured (hidden
+  // container), in which case the caller keeps the character-count estimate.
+  function measuredSplit(primary, notes, ctx) {
+    if (!primary || notes.length < 2) return null
+    primary.innerHTML = backBlock(ctx) + insideBlock(ctx, notes, [])
+    const cols = primary.querySelector('.card-prev-cols')
+    const col = cols ? cols.querySelector('.card-prev-col') : null
+    const inside = cols ? cols.closest('.card-prev-inside') : null
+    if (!cols || !col || !inside) return null
+    const els = Array.from(col.children).filter((n) => n.classList.contains('card-prev-note'))
+    if (els.length !== notes.length) return null
+    const gapPx = (ctx.noteGapCqw / 100) * inside.clientWidth
+    const boxH = cols.clientHeight
+    if (!(boxH > 0)) return null
+    // The PDF gives every note a trailing gap piece before splitting.
+    const heights = els.map((e) => e.getBoundingClientRect().height + gapPx)
+    const total = heights.reduce((a, b) => a + b, 0)
+    if (notes.length === 1 && heights[0] <= boxH) return [notes, []]
+    let bestSplit = -1
+    let bestMax = Infinity
+    let fallbackSplit = -1
+    let fallbackMax = Infinity
+    let leftH = 0
+    for (let i = 1; i < notes.length; i++) {
+      leftH += heights[i - 1]
+      const rightH = total - leftH
+      const m = Math.max(leftH, rightH)
+      if (m < fallbackMax) {
+        fallbackMax = m
+        fallbackSplit = i
+      }
+      if (leftH <= boxH + 0.01 && rightH <= boxH + 0.01 && m < bestMax) {
+        bestMax = m
+        bestSplit = i
+      }
+    }
+    const split = bestSplit > 0 ? bestSplit : fallbackSplit
+    if (split < 1) return null
+    return [notes.slice(0, split), notes.slice(split)]
+  }
+
+  function backBlock(ctx) {
+    const { showCat, marks, namesText, toName } = ctx
+    return `<div class="card-prev-block"><div class="card-prev-caption">outside · back + front</div><div class="card-prev-page1"${showCat ? '' : ' style="background-image:url(\'/site/card/template-page1-nocat-300.jpg\')"'}>${marks ? '<div class="card-prev-foldmark"></div>' : ''}<div class="card-prev-back${namesText.length > 280 ? ' tiny' : namesText.length > 150 ? ' small' : ''}"><div class="card-prev-label">From:</div><div class="card-prev-names">${esc(namesText || 'no named senders')}</div><div class="card-prev-label card-prev-to">To:</div><div class="card-prev-toname">${esc(toName)}</div></div></div></div>`
+  }
+
+  function insideBlock(ctx, leftNotes, rightNotes) {
+    const cols = [leftNotes, rightNotes]
+      .map(
+        (col) =>
+          `<div class="card-prev-col">${col.map((n) => previewNoteHtml(n, ctx.noteStyle, ctx.showSenders)).join('') || (ctx.notes.length === 0 ? '<div class="card-prev-empty">no notes selected</div>' : '')}</div>`
+      )
+      .join('')
+    return `<div class="card-prev-block"><div class="card-prev-caption">inside · double page</div><div class="card-prev-inside" style="background:${ctx.style.paper};--prev-border:${ctx.style.border};--prev-accent:${ctx.style.accent};--prev-ink:${ctx.style.ink}"><div class="card-prev-frame"></div>${ctx.marks ? '<div class="card-prev-foldmark inside"></div>' : ''}<div class="card-prev-cols" style="font-size:${ctx.bodyCqw}cqw;--prev-note-gap:${ctx.noteGap}">${cols}</div><div class="card-prev-inside-credit" style="color:${ctx.style.accent}">Card design by Trulle123, CC BY-SA 4.0</div></div></div>`
   }
 
   function renderPreview() {
@@ -289,29 +348,30 @@
     if (el('card-modal-title')) el('card-modal-title').textContent = metaText
     if (el('card-mobile-meta')) el('card-mobile-meta').textContent = metaText
 
-    const backHtml = `<div class="card-prev-block"><div class="card-prev-caption">outside · back + front</div><div class="card-prev-page1"${showCat ? '' : ' style="background-image:url(\'/site/card/template-page1-nocat-300.jpg\')"'}>${marks ? '<div class="card-prev-foldmark"></div>' : ''}<div class="card-prev-back${namesText.length > 280 ? ' tiny' : namesText.length > 150 ? ' small' : ''}"><div class="card-prev-label">From:</div><div class="card-prev-names">${esc(namesText || 'no named senders')}</div><div class="card-prev-label card-prev-to">To:</div><div class="card-prev-toname">${esc(toName)}</div></div></div></div>`
-
-    const [leftNotes, rightNotes] = splitForPreview(notes)
     const totalChars = notes.reduce((n, x) => n + String(x.body || '').length, 0)
-    const factor = textSize === 'small' ? 0.85 : textSize === 'large' ? 1.2 : 1
-    let fs = 7.4
-    if (textSize === 'auto') {
-      if (totalChars > 4500) fs = 3.8
-      else if (totalChars > 3000) fs = 4.5
-      else if (totalChars > 2000) fs = 5.2
-      else if (totalChars > 1200) fs = 6
-      else if (totalChars > 600) fs = 6.8
-    } else {
-      fs = (textSize === 'small' ? 6 : textSize === 'medium' ? 7.4 : 9) * factor
-    }
-    const insideCols = [leftNotes, rightNotes]
-      .map((col) => `<div class="card-prev-col">${col.map((n) => previewNoteHtml(n, noteStyle, showSenders)).join('') || (notes.length === 0 ? '<div class="card-prev-empty">no notes selected</div>' : '')}</div>`)
-      .join('')
-    const insideHtml = `<div class="card-prev-block"><div class="card-prev-caption">inside · double page</div><div class="card-prev-inside" style="background:${style.paper};border-color:${style.border};color:${style.ink};--prev-accent:${style.accent};--prev-ink:${style.ink};font-size:${fs.toFixed(2)}px">${marks ? '<div class="card-prev-foldmark inside"></div>' : ''}<div class="card-prev-cols">${insideCols}</div><div class="card-prev-inside-credit" style="color:${style.accent}">Card design by Trulle123, CC BY-SA 4.0</div></div></div>`
+    // The PDF fitter starts at these print-point sizes and shrinks until the
+    // notes fit; the preview approximates the same ladder by character count.
+    // Sizes are a share of the page width (cqw), so the preview tracks the
+    // printed card at any preview size.
+    let bodyPt = 13.5
+    if (textSize === 'small') bodyPt = 10.5
+    else if (textSize === 'large') bodyPt = 16.5
+    else if (totalChars > 4500) bodyPt = 6.9
+    else if (totalChars > 3000) bodyPt = 8.2
+    else if (totalChars > 2000) bodyPt = 9.5
+    else if (totalChars > 1200) bodyPt = 10.9
+    else if (totalChars > 600) bodyPt = 12.4
+    const bodyCqw = (bodyPt / 8.4189).toFixed(4)
+    const noteGap = noteStyle === 'compact' ? '0.5345cqw' : '1.0096cqw'
+    const ctx = { notes, style, noteStyle, showSenders, showCat, marks, namesText, toName, bodyCqw, noteGap, noteGapCqw: parseFloat(noteGap) }
 
-    const html = backHtml + insideHtml
-    preview.innerHTML = html
+    // Split the notes the way the PDF does, measured on whichever preview
+    // container is actually laid out; fall back to the character estimate.
     const modalPreview = el('card-modal-preview')
+    const primary = [preview, modalPreview].find((c) => c && c.clientWidth > 0) || null
+    const split = measuredSplit(primary, notes, ctx) || splitForPreview(notes)
+    const html = backBlock(ctx) + insideBlock(ctx, split[0], split[1])
+    preview.innerHTML = html
     if (modalPreview) modalPreview.innerHTML = html
   }
 

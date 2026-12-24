@@ -113,6 +113,9 @@ export function normalizeCardOptions(raw: Record<string, unknown> | undefined): 
 
 const A4_W = 841.8898
 const A4_H = 595.2756
+// Print bleed: 3 mm of extra art past each trimmed edge, in points, so a
+// slightly off cut still lands on colour.
+const BLEED = 8.50394
 const ASSET_DIR = path.join(process.cwd(), 'site', 'card')
 let cachedFontBytes: Buffer | null = null
 
@@ -121,7 +124,132 @@ function fontBytes(): Buffer {
   return cachedFontBytes
 }
 
-function cleanTextForFont(text: string, charset: Set<number>): string {
+// Fallback fonts: the Zarathustra design font only covers Latin, so notes in
+// Cyrillic or Greek (and raw unicode emoji) used to be dropped character by
+// character. These cover the rest. Each is embedded into a PDF only when a
+// note actually needs it, so every other card stays exactly as it was.
+const FALLBACK_FONTS: { file: string; bytes: Buffer; charset: Set<number> }[] = [
+  { file: 'NotoSans-Regular.ttf', bytes: null!, charset: null! },
+  { file: 'NotoEmoji-VF.ttf', bytes: null!, charset: null! },
+]
+
+function fallbackFonts(): { bytes: Buffer; charset: Set<number> }[] {
+  if (FALLBACK_FONTS[0]!.bytes === null) {
+    for (const fallback of FALLBACK_FONTS) {
+      const bytes = fs.readFileSync(path.join(ASSET_DIR, 'fonts', fallback.file))
+      fallback.bytes = bytes
+      fallback.charset = new Set<number>(fontkit.create(new Uint8Array(bytes)).characterSet)
+    }
+  }
+  return FALLBACK_FONTS
+}
+
+// The font set a card is drawn with: the design font first, then fallbacks.
+// A character is drawn with the first font that has a glyph for it.
+interface CardFonts {
+  layers: { font: PDFFont; charset: Set<number> }[]
+}
+
+function pickFont(fonts: CardFonts, cp: number): PDFFont | null {
+  for (const layer of fonts.layers) {
+    if (layer.charset.has(cp)) return layer.font
+  }
+  return null
+}
+
+// Embed a fallback font, preferring a subset so emoji-heavy cards stay small.
+async function embedFallback(pdf: PDFDocument, bytes: Buffer): Promise<PDFFont> {
+  try {
+    return await pdf.embedFont(new Uint8Array(bytes), { subset: true })
+  } catch {
+    return await pdf.embedFont(new Uint8Array(bytes))
+  }
+}
+
+// Build the font set for one card. Fallbacks join only when the card's text
+// has characters the design font cannot draw.
+async function buildCardFonts(pdf: PDFDocument, primary: PDFFont, rawText: string): Promise<CardFonts> {
+  const layers: { font: PDFFont; charset: Set<number> }[] = [
+    { font: primary, charset: new Set(primary.getCharacterSet()) },
+  ]
+  // Which code points some already-added layer can draw, kept apart from the
+  // primary layer's own charset.
+  const covered = new Set(layers[0]!.charset)
+  const wanted = new Set<number>()
+  for (const ch of rawText) wanted.add(ch.codePointAt(0) ?? 0)
+  for (const fallback of fallbackFonts()) {
+    let needed = false
+    for (const cp of wanted) {
+      if (fallback.charset.has(cp) && !covered.has(cp)) {
+        needed = true
+        break
+      }
+    }
+    if (!needed) continue
+    const font = await embedFallback(pdf, fallback.bytes)
+    const charset = new Set(font.getCharacterSet())
+    layers.push({ font, charset })
+    for (const cp of charset) covered.add(cp)
+  }
+  return { layers }
+}
+
+// One stretch of characters drawn with a single font.
+interface FontRun {
+  text: string
+  font: PDFFont
+}
+
+function splitRuns(text: string, fonts: CardFonts): FontRun[] {
+  const runs: FontRun[] = []
+  let run: FontRun | null = null
+  for (const ch of text) {
+    const font = pickFont(fonts, ch.codePointAt(0) ?? 0)
+    if (!font) continue
+    if (run && run.font === font) run.text += ch
+    else {
+      run = { text: ch, font }
+      runs.push(run)
+    }
+  }
+  return runs
+}
+
+// Width of text that may mix the design font with fallbacks.
+function measureRuns(text: string, fonts: CardFonts, size: number): number {
+  let width = 0
+  for (const run of splitRuns(text, fonts)) width += run.font.widthOfTextAtSize(run.text, size)
+  return width
+}
+
+function drawRuns(
+  page: PDFPage,
+  text: string,
+  opts: {
+    x: number
+    y: number
+    size: number
+    fonts: CardFonts
+    color: [number, number, number]
+    opacity?: number
+  }
+): number {
+  let x = opts.x
+  for (const run of splitRuns(text, opts.fonts)) {
+    page.drawText(run.text, {
+      x,
+      y: opts.y,
+      size: opts.size,
+      font: run.font,
+      color: rgb(opts.color[0], opts.color[1], opts.color[2]),
+      opacity: opts.opacity ?? 1,
+    })
+    x += run.font.widthOfTextAtSize(run.text, opts.size)
+  }
+  return x
+}
+
+function cleanTextForFont(text: string, fonts: CardFonts): string {
   let out = ''
   let lastSpace = false
   for (const ch of String(text ?? '')) {
@@ -136,8 +264,7 @@ function cleanTextForFont(text: string, charset: Set<number>): string {
       lastSpace = true
       continue
     }
-    const cp = ch.codePointAt(0) ?? 0
-    if (!charset.has(cp)) continue
+    if (!pickFont(fonts, ch.codePointAt(0) ?? 0)) continue
     if (ch === ' ') {
       if (!lastSpace) out += ' '
       lastSpace = true
@@ -149,7 +276,7 @@ function cleanTextForFont(text: string, charset: Set<number>): string {
   return out.replace(/[ \t]+\n/g, '\n').trim()
 }
 
-function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
+function wrapText(text: string, fonts: CardFonts, size: number, maxWidth: number): string[] {
   const lines: string[] = []
   const paragraphs = text.split('\n')
   for (const para of paragraphs) {
@@ -162,7 +289,7 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): 
     let current = ''
     const pushWord = (word: string) => {
       const candidate = current ? current + ' ' + word : word
-      if (font.widthOfTextAtSize(candidate, size) <= maxWidth) {
+      if (measureRuns(candidate, fonts, size) <= maxWidth) {
         current = candidate
         return
       }
@@ -170,14 +297,14 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): 
         lines.push(current)
         current = ''
       }
-      if (font.widthOfTextAtSize(word, size) <= maxWidth) {
+      if (measureRuns(word, fonts, size) <= maxWidth) {
         current = word
         return
       }
       // very long word: break by character
       let part = ''
       for (const ch of word) {
-        if (part && font.widthOfTextAtSize(part + ch, size) > maxWidth) {
+        if (part && measureRuns(part + ch, fonts, size) > maxWidth) {
           lines.push(part)
           part = ''
         }
@@ -195,17 +322,17 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): 
 function drawTextTop(
   page: PDFPage,
   text: string,
-  opts: { x: number; top: number; size: number; font: PDFFont; color: [number, number, number]; pageH: number; opacity?: number }
+  opts: { x: number; top: number; size: number; fonts: CardFonts; color: [number, number, number]; pageH: number; opacity?: number }
 ): void {
   if (!text) return
   const baseline = opts.pageH - (opts.top + opts.size * 0.78)
-  page.drawText(text, {
+  drawRuns(page, text, {
     x: opts.x,
     y: baseline,
     size: opts.size,
-    font: opts.font,
-    color: rgb(opts.color[0], opts.color[1], opts.color[2]),
-    opacity: opts.opacity ?? 1,
+    fonts: opts.fonts,
+    color: opts.color,
+    opacity: opts.opacity,
   })
 }
 
@@ -242,7 +369,7 @@ function senderNamesForBack(notes: CardNote[]): string[] {
 
 function drawBackAddress(
   page: PDFPage,
-  font: PDFFont,
+  fonts: CardFonts,
   toName: string,
   names: string[],
   s: number,
@@ -263,31 +390,31 @@ function drawBackAddress(
   let toLines: string[] = []
   let toLabelTop = 0
   for (; listSize >= 7 * s; listSize -= 0.5 * s) {
-    fromLines = namesText ? wrapText(namesText, font, listSize, maxWidth) : []
+    fromLines = namesText ? wrapText(namesText, fonts, listSize, maxWidth) : []
     const fromLineH = listSize * 1.22
     const fromHeight = fromLines.length * fromLineH
     toLabelTop = namesTop + fromHeight + 20 * s
     if (fromLines.length === 0) toLabelTop = namesTop
-    toLines = wrapText(toText, font, labelSize, maxWidth)
+    toLines = wrapText(toText, fonts, labelSize, maxWidth)
     const toNamesTop = toLabelTop + labelSize * 1.3
     const toBottom = toNamesTop + toLines.length * labelSize * 1.22
     if (toBottom <= bottomLimit) break
   }
   if (!fromLines.length && namesText) {
-    fromLines = wrapText(namesText, font, 7 * s, maxWidth)
+    fromLines = wrapText(namesText, fonts, 7 * s, maxWidth)
   }
-  drawTextTop(page, 'From:', { x, top: fromLabelTop, size: labelSize, font, color: ink, pageH })
+  drawTextTop(page, 'From:', { x, top: fromLabelTop, size: labelSize, fonts, color: ink, pageH })
   const fromLineH = listSize * 1.22
   fromLines.forEach((line, i) => {
-    drawTextTop(page, line, { x, top: namesTop + i * fromLineH, size: listSize, font, color: ink, pageH })
+    drawTextTop(page, line, { x, top: namesTop + i * fromLineH, size: listSize, fonts, color: ink, pageH })
   })
   if (fromLines.length === 0) toLabelTop = namesTop - 4 * s
   const fromHeight = fromLines.length * fromLineH
   toLabelTop = Math.max(namesTop + fromHeight + 20 * s, toLabelTop)
-  drawTextTop(page, 'To:', { x, top: toLabelTop, size: labelSize, font, color: ink, pageH })
+  drawTextTop(page, 'To:', { x, top: toLabelTop, size: labelSize, fonts, color: ink, pageH })
   const toNamesTop = toLabelTop + labelSize * 1.3
   toLines.forEach((line, i) => {
-    drawTextTop(page, line, { x, top: toNamesTop + i * labelSize * 1.22, size: labelSize, font, color: ink, pageH })
+    drawTextTop(page, line, { x, top: toNamesTop + i * labelSize * 1.22, size: labelSize, fonts, color: ink, pageH })
   })
 }
 
@@ -340,13 +467,13 @@ function appendSegment(segments: InlineSegment[], segment: InlineSegment): void 
   else segments.push(segment)
 }
 
-function parseWord(raw: string, charset: Set<number>, emoji: EmojiMap): InlineSegment[] {
+function parseWord(raw: string, fonts: CardFonts, emoji: EmojiMap): InlineSegment[] {
   const segments: InlineSegment[] = []
   let last = 0
   for (const match of raw.matchAll(/:([a-zA-Z0-9_+-]+):/g)) {
     const start = match.index ?? 0
     if (start > last) {
-      const text = cleanTextForFont(raw.slice(last, start), charset)
+      const text = cleanTextForFont(raw.slice(last, start), fonts)
       if (text) pushTextSegment(segments, text)
     }
     const name = String(match[1] ?? '').toLowerCase()
@@ -354,22 +481,22 @@ function parseWord(raw: string, charset: Set<number>, emoji: EmojiMap): InlineSe
     if (handle) {
       segments.push({ type: 'emoji', name, handle })
     } else {
-      const text = cleanTextForFont(match[0], charset)
+      const text = cleanTextForFont(match[0], fonts)
       if (text) pushTextSegment(segments, text)
     }
     last = start + match[0].length
   }
   if (last < raw.length) {
-    const text = cleanTextForFont(raw.slice(last), charset)
+    const text = cleanTextForFont(raw.slice(last), fonts)
     if (text) pushTextSegment(segments, text)
   }
   return segments
 }
 
-function measureSegments(segments: InlineSegment[], font: PDFFont, size: number): number {
+function measureSegments(segments: InlineSegment[], fonts: CardFonts, size: number): number {
   let width = 0
   for (const segment of segments) {
-    if (segment.type === 'text') width += font.widthOfTextAtSize(segment.text, size)
+    if (segment.type === 'text') width += measureRuns(segment.text, fonts, size)
     else width += emojiBox(segment.handle, size).width
   }
   return width
@@ -377,10 +504,9 @@ function measureSegments(segments: InlineSegment[], font: PDFFont, size: number)
 
 function wrapInline(
   text: string,
-  font: PDFFont,
+  fonts: CardFonts,
   size: number,
   maxWidth: number,
-  charset: Set<number>,
   emoji: EmojiMap,
   firstMaxWidth = maxWidth
 ): InlineSegment[][] {
@@ -391,7 +517,7 @@ function wrapInline(
     lines.push(segments)
     firstLinePending = false
   }
-  const spaceWidth = font.widthOfTextAtSize(' ', size)
+  const spaceWidth = measureRuns(' ', fonts, size)
   for (const para of text.split('\n')) {
     const rawWords = para.split(/\s+/).filter(Boolean)
     if (rawWords.length === 0) {
@@ -408,9 +534,9 @@ function wrapInline(
       }
     }
     for (const rawWord of rawWords) {
-      const word = parseWord(rawWord, charset, emoji)
+      const word = parseWord(rawWord, fonts, emoji)
       if (word.length === 0) continue
-      const wordWidth = measureSegments(word, font, size)
+      const wordWidth = measureSegments(word, fonts, size)
       const needed = line.length > 0 ? spaceWidth + wordWidth : wordWidth
       if (lineWidth + needed <= limit() + 0.01) {
         if (line.length > 0) pushTextSegment(line, ' ')
@@ -433,7 +559,7 @@ function wrapInline(
           lineWidth += width
         } else {
           for (const ch of segment.text) {
-            const width = font.widthOfTextAtSize(ch, size)
+            const width = measureRuns(ch, fonts, size)
             if (line.length > 0 && lineWidth + width > limit() + 0.01) commit()
             pushTextSegment(line, ch)
             lineWidth += width
@@ -449,8 +575,7 @@ function wrapInline(
 
 function buildNoteLinePieces(
   notes: CardNote[],
-  font: PDFFont,
-  charset: Set<number>,
+  fonts: CardFonts,
   opts: {
     bodySize: number
     senderSize: number
@@ -464,32 +589,31 @@ function buildNoteLinePieces(
   const bodyLineH = bodySize * 1.22
   const senderLineH = senderSize * 1.32
   const cleaned = notes.map((n) => ({
-    sender: cleanTextForFont(n.sender || (n.anonymous ? 'anon' : ''), charset),
+    sender: cleanTextForFont(n.sender || (n.anonymous ? 'anon' : ''), fonts),
     body: String(n.body ?? ''),
   }))
   return cleaned.map((n, idx) => {
     const pieces: LinePiece[] = []
     const pushSender = () => {
       if (!n.sender) return
-      for (const line of wrapText(n.sender, font, senderSize, boxWidth)) {
+      for (const line of wrapText(n.sender, fonts, senderSize, boxWidth)) {
         pieces.push({ kind: 'sender', text: line, height: senderLineH, size: senderSize })
       }
     }
     const pushBody = (firstMaxWidth?: number) => {
-      for (const segments of wrapInline(n.body, font, bodySize, boxWidth, charset, emoji, firstMaxWidth)) {
+      for (const segments of wrapInline(n.body, fonts, bodySize, boxWidth, emoji, firstMaxWidth)) {
         pieces.push({ kind: 'body', segments, height: bodyLineH, size: bodySize })
       }
     }
     if (noteStyle === 'compact' && showSenders && n.sender) {
       const prefix = `${n.sender}: `
-      const prefixW = font.widthOfTextAtSize(prefix, bodySize)
+      const prefixW = measureRuns(prefix, fonts, bodySize)
       if (prefixW < boxWidth * 0.75) {
         const bodyLines = wrapInline(
           n.body,
-          font,
+          fonts,
           bodySize,
           boxWidth,
-          charset,
           emoji,
           Math.max(24, boxWidth - prefixW)
         )
@@ -534,8 +658,7 @@ function placeGroup(pieces: LinePiece[], box: ContentBox): PlacedLine[] | null {
 
 function fitNotes(
   notes: CardNote[],
-  font: PDFFont,
-  charset: Set<number>,
+  fonts: CardFonts,
   opts: {
     baseSize: number
     senderRatio: number
@@ -550,7 +673,7 @@ function fitNotes(
   for (; bodySize >= minSize; bodySize -= 0.4) {
     const senderSize = Math.max(2.4, bodySize * opts.senderRatio)
     const boxWidth = boxes[0]!.width
-    const notePieces = buildNoteLinePieces(notes, font, charset, {
+    const notePieces = buildNoteLinePieces(notes, fonts, {
       bodySize,
       senderSize,
       showSenders: opts.showSenders,
@@ -616,8 +739,7 @@ function fitNotes(
 // Fills both inside pages line by line and marks where the text was cut.
 function truncateNotes(
   notes: CardNote[],
-  font: PDFFont,
-  charset: Set<number>,
+  fonts: CardFonts,
   opts: {
     baseSize: number
     senderRatio: number
@@ -628,7 +750,7 @@ function truncateNotes(
   boxes: ContentBox[]
 ): PlacedLine[][] {
   const size = opts.baseSize
-  const pieces = buildNoteLinePieces(notes, font, charset, {
+  const pieces = buildNoteLinePieces(notes, fonts, {
     bodySize: size,
     senderSize: Math.max(2.4, size * opts.senderRatio),
     showSenders: opts.showSenders,
@@ -752,7 +874,12 @@ async function renderCardPdfNow(input: {
   pdf.setAuthor('Trulle123 card design; notes by christmas notes')
   pdf.setSubject('Card design by Trulle123, licensed under CC BY-SA 4.0')
   const font = await pdf.embedFont(fontBytes())
-  const charset = new Set<number>(font.getCharacterSet())
+  // Fallback fonts join only when a note needs glyphs the design font lacks.
+  const fonts = await buildCardFonts(
+    pdf,
+    font,
+    [input.toName ?? '', ...input.notes.map((n) => `${n.sender ?? ''}\n${n.body ?? ''}`)].join('\n')
+  )
   const style = CARD_STYLES[options.style] ?? CARD_STYLES.classic
   const isA5 = options.paper === 'a5'
   const W = isA5 ? A4_W / Math.SQRT2 : A4_W
@@ -781,6 +908,7 @@ async function renderCardPdfNow(input: {
 
   // --- page 1: back (left half) + front (right half) ---
   const page1 = pdf.addPage([W, H])
+  applyPrintBoxes(page1, W, H)
   // JPEG, not PNG: pdf-lib embeds JPEG bytes directly (DCTDecode) without
   // decoding the bitmap. Embedding the 600 DPI PNG decoded ~500 MB and got the
   // 384 MB pod OOM-killed. The -nocat variant is the same art with the
@@ -790,12 +918,14 @@ async function renderCardPdfNow(input: {
     ? `template-page1-${options.resolution}.jpg`
     : `template-page1-nocat-${options.resolution}.jpg`
   const template = await pdf.embedJpg(fs.readFileSync(path.join(ASSET_DIR, templateFile)))
-  page1.drawImage(template, { x: 0, y: 0, width: W, height: H })
-  drawBackAddress(page1, font, input.toName, senderNamesForBack(input.notes), s, H)
+  // The art stretches a little past the trim into the bleed, so a rough cut
+  // still lands on the cover art instead of unprinted paper.
+  page1.drawImage(template, { x: -BLEED, y: -BLEED, width: W + 2 * BLEED, height: H + 2 * BLEED })
+  drawBackAddress(page1, fonts, input.toName, senderNamesForBack(input.notes), s, H)
   if (options.foldMarks) {
     page1.drawLine({
-      start: { x: W / 2, y: 0 },
-      end: { x: W / 2, y: H },
+      start: { x: W / 2, y: -BLEED },
+      end: { x: W / 2, y: H + BLEED },
       thickness: 0.5 * s,
       color: rgb(1, 1, 1),
       opacity: 0.45,
@@ -805,14 +935,30 @@ async function renderCardPdfNow(input: {
 
   // --- page 2: inside double page ---
   const page2 = pdf.addPage([W, H])
-  page2.drawRectangle({ x: 0, y: 0, width: W, height: H, color: rgb(...style.paper) })
+  applyPrintBoxes(page2, W, H)
   page2.drawRectangle({
-    x: 20.0909 * s,
-    y: H - 576.6845 * s,
-    width: (821.7989 - 20.0909) * s,
-    height: (576.6845 - 18.591) * s,
+    x: -BLEED,
+    y: -BLEED,
+    width: W + 2 * BLEED,
+    height: H + 2 * BLEED,
+    color: rgb(...style.paper),
+  })
+  // The border's inner edge stays where the design put it; its outer edge runs
+  // past the trim into the bleed, so a slightly off cut lands on the border
+  // colour instead of a paper hairline. (The old stroke stopped 2 pt short of
+  // the trim edge, which clipped weirdly when cut.)
+  const borderInnerX = 38.0909 * s
+  const borderInnerY = 36.591 * s
+  const borderStroke = borderInnerX + BLEED
+  const borderPathX = (borderInnerX - BLEED) / 2
+  const borderPathY = (borderInnerY - BLEED) / 2
+  page2.drawRectangle({
+    x: borderPathX,
+    y: borderPathY,
+    width: W - 2 * borderPathX,
+    height: H - 2 * borderPathY,
     borderColor: rgb(...style.border),
-    borderWidth: 36 * s,
+    borderWidth: borderStroke,
   })
 
   const center = W / 2
@@ -832,8 +978,7 @@ async function renderCardPdfNow(input: {
   }
   const fitted = fitNotes(
     input.notes,
-    font,
-    charset,
+    fonts,
     {
       baseSize: baseByText[options.textSize] * s,
       senderRatio: 0.82,
@@ -847,8 +992,7 @@ async function renderCardPdfNow(input: {
     // Extreme fallback: draw whatever fits at tiny size rather than failing.
     const tiny = fitNotes(
       input.notes,
-      font,
-      charset,
+      fonts,
       { baseSize: Math.max(2.6, 5.5 * s), senderRatio: 0.82, showSenders: options.showSenders, noteStyle: options.noteStyle, emoji },
       boxes
     )
@@ -858,17 +1002,16 @@ async function renderCardPdfNow(input: {
       tiny ??
       truncateNotes(
         input.notes,
-        font,
-        charset,
+        fonts,
         { baseSize: Math.max(2.6, 5.5 * s), senderRatio: 0.82, showSenders: options.showSenders, noteStyle: options.noteStyle, emoji },
         boxes
       )
     for (let b = 0; b < boxes.length; b++) {
-      for (const line of shown[b] ?? []) drawLinePiece(page2, font, line, boxes[b]!, style, H, emoji)
+      for (const line of shown[b] ?? []) drawLinePiece(page2, fonts, line, boxes[b]!, style, H)
     }
   } else {
     for (let b = 0; b < boxes.length; b++) {
-      for (const line of fitted[b] ?? []) drawLinePiece(page2, font, line, boxes[b]!, style, H, emoji)
+      for (const line of fitted[b] ?? []) drawLinePiece(page2, fonts, line, boxes[b]!, style, H)
     }
   }
 
@@ -880,15 +1023,15 @@ async function renderCardPdfNow(input: {
     x: outerX1 - creditW,
     top: 536 * s,
     size: creditSize,
-    font,
+    fonts,
     color: style.accent,
     pageH: H,
   })
 
   if (options.foldMarks) {
     page2.drawLine({
-      start: { x: W / 2, y: 0 },
-      end: { x: W / 2, y: H },
+      start: { x: W / 2, y: -BLEED },
+      end: { x: W / 2, y: H + BLEED },
       thickness: 0.5 * s,
       color: rgb(0, 0, 0),
       opacity: 0.18,
@@ -899,9 +1042,17 @@ async function renderCardPdfNow(input: {
   return await pdf.save()
 }
 
+// Records the print boxes: MediaBox (and BleedBox) include the 3 mm bleed,
+// TrimBox is the final card size, so print shops cut on the trim line.
+function applyPrintBoxes(page: PDFPage, W: number, H: number): void {
+  page.setMediaBox(-BLEED, -BLEED, W + 2 * BLEED, H + 2 * BLEED)
+  page.setBleedBox(-BLEED, -BLEED, W + 2 * BLEED, H + 2 * BLEED)
+  page.setTrimBox(0, 0, W, H)
+}
+
 function drawSegments(
   page: PDFPage,
-  font: PDFFont,
+  fonts: CardFonts,
   segments: InlineSegment[],
   opts: {
     x: number
@@ -916,14 +1067,13 @@ function drawSegments(
   for (const segment of segments) {
     if (segment.type === 'text') {
       if (!segment.text) continue
-      page.drawText(segment.text, {
+      x = drawRuns(page, segment.text, {
         x,
         y: baseline,
         size: opts.size,
-        font,
-        color: rgb(opts.color[0], opts.color[1], opts.color[2]),
+        fonts,
+        color: opts.color,
       })
-      x += font.widthOfTextAtSize(segment.text, opts.size)
     } else {
       const { width, height } = emojiBox(segment.handle, opts.size)
       page.drawImage(segment.handle.image, {
@@ -939,12 +1089,11 @@ function drawSegments(
 
 function drawLinePiece(
   page: PDFPage,
-  font: PDFFont,
+  fonts: CardFonts,
   line: PlacedLine,
   box: ContentBox,
   style: (typeof CARD_STYLES)[CardStyleName],
-  pageH: number,
-  _emoji: EmojiMap
+  pageH: number
 ): void {
   if (line.kind === 'divider') {
     const y = pageH - (line.top + line.height * 0.55)
@@ -959,16 +1108,15 @@ function drawLinePiece(
   }
   if (line.kind === 'compact' && line.prefix) {
     const baseY = pageH - (line.top + line.size * 0.78)
-    const pw = font.widthOfTextAtSize(line.prefix, line.size)
-    page.drawText(line.prefix, {
+    const afterPrefix = drawRuns(page, line.prefix, {
       x: line.x,
       y: baseY,
       size: line.size,
-      font,
-      color: rgb(...style.accent),
+      fonts,
+      color: style.accent,
     })
-    drawSegments(page, font, line.segments ?? [], {
-      x: line.x + pw,
+    drawSegments(page, fonts, line.segments ?? [], {
+      x: afterPrefix,
       top: line.top,
       size: line.size,
       color: style.ink,
@@ -977,7 +1125,7 @@ function drawLinePiece(
     return
   }
   if (line.segments && line.segments.length > 0) {
-    drawSegments(page, font, line.segments, {
+    drawSegments(page, fonts, line.segments, {
       x: line.x,
       top: line.top,
       size: line.size,
@@ -991,7 +1139,7 @@ function drawLinePiece(
     x: line.x,
     top: line.top,
     size: line.size,
-    font,
+    fonts,
     color: line.kind === 'sender' ? style.accent : style.ink,
     pageH,
   })
