@@ -115,14 +115,10 @@ export async function submissionsGate(
     return { open: false, reason: fmt(M.homeNotOpen, { when: fmtUtc(openAt) }) }
   }
 
-  // Admins may be given a later submissions window: submissions_close closes
-  // for everyone, admin_close (when set) is when admins stop. An empty or
-  // past admin_close leaves the normal close time in charge. A pause still
-  // stops admins too: it is the emergency switch for the whole event.
+  // Admins have no close time. A pause still stops them: it is the emergency
+  // switch for the whole event.
   const closeAt = Date.parse(s.submissions_close ?? '')
-  const adminClose = person.is_admin === 1 ? Date.parse(s.admin_close ?? '') : NaN
-  const effectiveClose = Number.isNaN(adminClose) ? closeAt : adminClose
-  if (!Number.isNaN(effectiveClose) && now >= effectiveClose) {
+  if (!isAdmin(env, person) && !Number.isNaN(closeAt) && now >= closeAt) {
     if (!late || !isOn(s.allow_late) || now >= LAST_MIDNIGHT_MS) {
       return { open: false, reason: M.statusClosed }
     }
@@ -254,15 +250,9 @@ async function adminPage(env: Env, person: Person): Promise<Block[]> {
     event = isOn(s.allow_late) && now < LAST_MIDNIGHT_MS ? M.adminEventLate : M.adminEventClosed
   }
   else event = fmt(M.adminEventOpen, { when: fmtUtc(Number.isNaN(closeAt) ? now : closeAt) })
-  // When everyone's window has shut but admins still have time, say so.
-  const adminCloseAt = Date.parse(s.admin_close ?? '')
-  if (
-    person.is_admin === 1 &&
-    !Number.isNaN(adminCloseAt) &&
-    now < adminCloseAt &&
-    (!Number.isNaN(closeAt) && now >= closeAt)
-  ) {
-    event = fmt(M.adminEventAdminOpen, { when: fmtUtc(adminCloseAt) })
+  // This tab is only shown to admins, and they have no close time.
+  if (!isOn(s.submissions_paused) && !Number.isNaN(closeAt) && now >= closeAt) {
+    event = M.adminEventAdminOpen
   }
 
   const demoLine =

@@ -390,6 +390,21 @@ describe('late notes, sent and reviewed', () => {
 })
 
 describe('late notes at review close', () => {
+  test("an admin's note is not held at review close", async () => {
+    const h = setup()
+    try {
+      const admins = addNote(h.sqlite, { sender: h.env.OWNER_ID, recipient: 'ULON', status: 'pending' })
+      const other = addNote(h.sqlite, { sender: 'USND', recipient: 'ULON', status: 'pending' })
+      setSystemTime(new Date('2026-12-24T18:00:00Z'))
+      clearSettingsCache()
+      await runCron(h.env)
+      expect(note(h.sqlite, admins).status).toBe('pending')
+      expect(note(h.sqlite, other).status).toBe('held')
+    } finally {
+      h.restore()
+    }
+  })
+
   test('with late notes on, a pending note is held only once its recipient reaches 25 December', async () => {
     const h = setup()
     try {

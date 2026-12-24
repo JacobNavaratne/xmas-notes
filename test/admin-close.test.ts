@@ -70,16 +70,16 @@ describe('admin extended submissions window', () => {
     expect(gate.open).toBe(true)
   })
 
-  test('an admin without an extension closes with everyone else', async () => {
+  test('after the public close, an admin can still write with no extension set', async () => {
     const env = makeEnv({ submissions_close: CLOSED })
     const gate = await submissionsGate(env as any, person(1))
-    expect(gate.open).toBe(false)
+    expect(gate.open).toBe(true)
   })
 
-  test('once the admin window passes, admins close too', async () => {
+  test('a passed admin_close does not stop an admin', async () => {
     const env = makeEnv({ submissions_close: CLOSED, admin_close: CLOSED })
     const gate = await submissionsGate(env as any, person(1))
-    expect(gate.open).toBe(false)
+    expect(gate.open).toBe(true)
   })
 
   test('before the public close nothing changes for anyone', async () => {

@@ -355,7 +355,7 @@ export default {
   setSubmissionsClose: "Submissions close (UTC)",
   setAdminClose: "Admin submissions close (UTC)",
   setAdminCloseHint: "Optional. Set a later time and admins can keep submitting after everyone else; leave empty and admins stop with everyone.",
-  adminEventAdminOpen: "closed for everyone - admins can still submit until {when}",
+  adminEventAdminOpen: "closed for everyone - admins can still submit",
   setReviewClose: "Review closes (UTC)",
   setHeadsUp: "Heads-up time (UTC)",
   setPaused: "Pause submissions",
