@@ -31,12 +31,13 @@ export interface PingOptions {
 // from turning into a wall: the same ceiling notes carry.
 export const PING_MAX_LENGTH = 2000
 
-// Broadcast tokens (`<!channel>`, `<!here>`) do not reliably notify from apps
-// in this workspace: Slack may store them as literal text and notify nobody
-// (verified against the live workspace in December 2026). That trade-off is
-// accepted. A ping is exactly ONE broadcast token in ONE message — never a
-// roster of individual `<@user>` mentions, which would light up every member
-// of the channel at once.
+// Broadcast tokens (`<!channel>`, `<!here>`) sent as top-level message text
+// do not notify from apps in this workspace: Slack stores them as literal
+// "@channel" text (verified against the live workspace, December 2026). The
+// same token inside an attachment's text field survives as a live mention,
+// so pings always post through an attachment. A ping is exactly ONE
+// broadcast token in ONE message — never a roster of individual `<@user>`
+// mentions, which would light up every member of the channel at once.
 
 // The messages to post, in order. Inline puts the @ping at the end of the
 // message text; separate posts it as its own message right after. The
@@ -137,7 +138,13 @@ export async function sendAdminPing(
   const channel = env.HELP_CHANNEL_ID
   const texts = composePing(options, attribution, options.mention)
   for (const text of texts) {
-    await postMessage(env, { channel, text })
+    // The token only survives as a live mention inside attachment text (see
+    // the note above), so every ping message rides in an attachment. Slack
+    // needs `text` or `fallback` to render one, so both carry the message.
+    await postMessage(env, {
+      channel,
+      attachments: [{ text, fallback: text }],
+    })
   }
   await setSettings(env.DB, {
     ping_mention: options.mention,

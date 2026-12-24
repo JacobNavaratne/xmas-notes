@@ -93,6 +93,7 @@ export async function postMessage(
     channel: string
     text?: string
     blocks?: Record<string, unknown>[]
+    attachments?: Record<string, unknown>[]
     thread_ts?: string
     reply_broadcast?: boolean
     unfurl_links?: boolean
