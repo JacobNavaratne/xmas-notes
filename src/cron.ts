@@ -48,6 +48,11 @@ import { userTzOrNull } from './users'
 // Everything a cron invocation can spend on Slack fetches adds up against
 // Workers Free's 50-subrequest cap. The steps that can fan out work through
 // this shared budget so a busy midnight cannot starve the one after it.
+export interface DeliveryStats {
+  notes: number
+  recipients: number
+}
+
 export interface CronBudget {
   left: number
 }
@@ -73,6 +78,7 @@ export async function runCron(env: Env): Promise<void> {
   // it stays on the real clock whatever the demo says.
   const real = new Date()
   const budget: CronBudget = { left: 36 }
+  let delivered: DeliveryStats = { notes: 0, recipients: 0 }
   const steps: [string, (env: Env, now: Date, budget: CronBudget) => Promise<void>, Date][] = [
     ['up', announceUp, real],
     ['repair', repairMissingCards, real],
@@ -82,7 +88,8 @@ export async function runCron(env: Env): Promise<void> {
     ['hold', holdClosedReviews, now],
     ['tz', warmTimezones, real],
     ['schedule', scheduleChristmas, now],
-    ['deliver', deliverAll, now],
+    ['deliver', async (env, now, b) => { delivered = await deliverAll(env, now, b) }, now],
+    ['delivery-notice', async (env) => { await announceDeliveries(env, delivered) }, real],
     ['reveal', revealSentFeedNotes, real],
     ['blank', blankOldBodies, real],
     ['milestone', announceMilestones, real],
@@ -526,7 +533,7 @@ export async function deliverAll(
   env: Env,
   _now: Date,
   budget: CronBudget = { left: 36 }
-): Promise<void> {
+): Promise<DeliveryStats> {
   // Demo notes are judged on the rehearsal clock, everything else on real
   // time, so a demo running ahead cannot release a real note early.
   const realNow = new Date()
@@ -538,6 +545,8 @@ export async function deliverAll(
     demoNow.toISOString()
   )
   let didOne = false
+  let sentNotes = 0
+  let sentRecipients = 0
 
   for (const recipientId of recipients) {
     const claimed: number[] = []
@@ -591,12 +600,16 @@ export async function deliverAll(
         console.error('delivery images lookup failed', String(err))
       }
       const dmChannel = await openDm(env, recipientId)
+      let recipientDelivered = 0
       for (const message of buildDeliveryMessages(notes, imagesByNote)) {
         await postMessage(env, { channel: dmChannel, text: message.text, blocks: message.blocks })
         // Marked as soon as it lands, in one write, before anything else can
         // fail: a note that was delivered is never delivered again.
         await markSentMany(env.DB, message.noteIds)
+        recipientDelivered += message.noteIds.length
+        sentNotes += message.noteIds.length
       }
+      if (recipientDelivered > 0) sentRecipients += 1
 
       if (demo.on) {
         await demoLog(env, fmt(M.demoLogRelease, { recipient: recipientId, n: notes.length }))
@@ -623,6 +636,58 @@ export async function deliverAll(
         () => {}
       )
     }
+  }
+  return { notes: sentNotes, recipients: sentRecipients }
+}
+
+// --- tell the review channel when notes actually go out -------------------
+// One initial @channel message starts the delivery log, then follow-up ticks
+// reply in its thread (without pinging the whole channel again) and a final
+// reply when every approved note has gone out.
+async function announceDeliveries(env: Env, tick: DeliveryStats): Promise<void> {
+  if (!env.REVIEW_CHANNEL_ID) return
+  const settings = await allSettings(env.DB)
+  const sent = await env.DB
+    .prepare(
+      "SELECT COUNT(*) AS notes, COUNT(DISTINCT recipient_id) AS recipients FROM notes WHERE status = 'sent' AND demo = 0"
+    )
+    .first<{ notes: number; recipients: number }>()
+  const sentNotes = sent?.notes ?? 0
+  const sentRecipients = sent?.recipients ?? 0
+  if (sentNotes === 0) return
+  const queued = await env.DB
+    .prepare(
+      "SELECT COUNT(*) AS notes, COUNT(DISTINCT recipient_id) AS recipients FROM notes WHERE status = 'approved' AND demo = 0"
+    )
+    .first<{ notes: number; recipients: number }>()
+  const queuedNotes = queued?.notes ?? 0
+  const queuedRecipients = queued?.recipients ?? 0
+
+  const firstTs = settings.delivery_notice_ts ?? ''
+  if (!firstTs) {
+    const text = `<!channel> 📬 *christmas notes are going out!* ${sentNotes} notes have been sent to ${sentRecipients} recipients so far, with ${queuedNotes} notes still queued for ${queuedRecipients} recipients as each timezone hits local midnight.`
+    const ts = await postMessage(env, { channel: env.REVIEW_CHANNEL_ID, text })
+    await setSettings(env.DB, {
+      delivery_notice_ts: ts,
+      delivery_notice_done: queuedNotes === 0 ? '1' : '',
+    })
+    return
+  }
+
+  if (tick.notes > 0) {
+    await postMessage(env, {
+      channel: env.REVIEW_CHANNEL_ID,
+      thread_ts: firstTs,
+      text: `📬 ${tick.notes} more notes just went out to ${tick.recipients} recipients. Total sent so far: ${sentNotes} notes to ${sentRecipients} recipients. Still queued: ${queuedNotes} notes for ${queuedRecipients} recipients.`,
+    })
+  }
+  if (queuedNotes === 0 && settings.delivery_notice_done !== '1') {
+    await postMessage(env, {
+      channel: env.REVIEW_CHANNEL_ID,
+      thread_ts: firstTs,
+      text: `✅ all christmas notes have been sent out: ${sentNotes} notes to ${sentRecipients} recipients.`,
+    })
+    await setSettings(env.DB, { delivery_notice_done: '1' })
   }
 }
 

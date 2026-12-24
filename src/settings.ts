@@ -53,6 +53,8 @@ const DEFAULTS: Record<string, string> = {
   stats_canvas_hash: '',
   stats_canvas_attempt_hash: '',
   stats_canvas_attempt_at: '',
+  delivery_notice_ts: '',
+  delivery_notice_done: '',
 }
 
 export function isOn(value: string | undefined): boolean {
