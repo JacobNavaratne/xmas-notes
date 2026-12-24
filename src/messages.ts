@@ -467,7 +467,7 @@ const DRAFTS = {
   pingMentionChannel: '@channel — everyone in the channel',
   pingMentionHere: '@here — active members only',
   pingMentionHint:
-    'Slack apps in this workspace cannot send @channel or @here, so the bot mentions each channel member individually instead.',
+    'Sends one @channel (or @here) token with the message. Slack apps in this workspace may not be able to notify from these tokens — the ping itself always posts.',
   pingLinkLabel: 'Link (optional)',
   pingLinkHint:
     'A link to the note, thread or message this ping is about. It shows as an "open the message" line under the text.',

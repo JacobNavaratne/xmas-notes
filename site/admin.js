@@ -859,7 +859,7 @@
           </div>
         </div>
         <div class="card panel">
-          <div class="panel-head"><div><h2>Channel ping</h2><p class="muted small">How the bot pings the #xmas-notes channel when you send one from here or the app home. Slack apps cannot send @channel or @here in this workspace, so a ping mentions each channel member individually instead.</p></div></div>
+          <div class="panel-head"><div><h2>Channel ping</h2><p class="muted small">How the bot pings the #xmas-notes channel when you send one from here or the app home. A ping posts once with a single @channel (or @here) token — Slack apps here may not be able to notify from those tokens, but the ping itself always goes out.</p></div></div>
           <div class="settings-grid">
             <label class="field"><span>Ping</span><select class="input" name="ping_mention">
               <option value=""${s.ping_mention === '' ? ' selected' : ''}>no @ping — message only</option>
@@ -928,7 +928,7 @@
             </div>
             <label class="field"><span>Message</span><textarea class="input" id="ping-message" rows="5" maxlength="2000" placeholder="what should the channel hear?"></textarea><small class="hint">slack formatting (mrkdwn) works: *bold*, _italic_, ~strike~, \`code\`, &lt;https://example.com|link&gt;.</small></label>
             <label class="field"><span>Link (optional)</span><input class="input" id="ping-link" placeholder="https://…"><small class="hint">a link to the note, thread or message this ping is about — it shows as an "open the message" line under the text.</small></label>
-            <small class="hint">posted as the bot. the ping format follows the settings on this page, a small italic "sent from the admin dashboard" line is added at the end, and everyone in the channel is mentioned individually (apps cannot send @channel or @here in this workspace).</small>`,
+            <small class="hint">posted as the bot. the ping format follows the settings on this page, a small italic "sent from the admin dashboard" line is added at the end, and one @channel (or @here) token rides with the message.</small>`,
           actions: [
             {
               label: 'Send ping',
