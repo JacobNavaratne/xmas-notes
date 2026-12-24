@@ -278,6 +278,7 @@
     const noteStyle = el('opt-notestyle') ? el('opt-notestyle').value : 'classic'
     const textSize = el('opt-textsize') ? el('opt-textsize').value : 'auto'
     const showSenders = el('opt-senders') ? el('opt-senders').checked : true
+    const showCat = el('opt-cat') ? el('opt-cat').checked : true
     const marks = el('opt-marks') ? el('opt-marks').checked : false
     const toName = state.user.toName || state.user.name || slackId
     const names = backNames(notes)
@@ -288,7 +289,7 @@
     if (el('card-modal-title')) el('card-modal-title').textContent = metaText
     if (el('card-mobile-meta')) el('card-mobile-meta').textContent = metaText
 
-    const backHtml = `<div class="card-prev-block"><div class="card-prev-caption">outside · back + front</div><div class="card-prev-page1">${marks ? '<div class="card-prev-foldmark"></div>' : ''}<div class="card-prev-back${namesText.length > 280 ? ' tiny' : namesText.length > 150 ? ' small' : ''}"><div class="card-prev-label">From:</div><div class="card-prev-names">${esc(namesText || 'no named senders')}</div><div class="card-prev-label card-prev-to">To:</div><div class="card-prev-toname">${esc(toName)}</div></div></div></div>`
+    const backHtml = `<div class="card-prev-block"><div class="card-prev-caption">outside · back + front</div><div class="card-prev-page1"${showCat ? '' : ' style="background-image:url(\'/site/card/template-page1-nocat-300.jpg\')"'}>${marks ? '<div class="card-prev-foldmark"></div>' : ''}<div class="card-prev-back${namesText.length > 280 ? ' tiny' : namesText.length > 150 ? ' small' : ''}"><div class="card-prev-label">From:</div><div class="card-prev-names">${esc(namesText || 'no named senders')}</div><div class="card-prev-label card-prev-to">To:</div><div class="card-prev-toname">${esc(toName)}</div></div></div></div>`
 
     const [leftNotes, rightNotes] = splitForPreview(notes)
     const totalChars = notes.reduce((n, x) => n + String(x.body || '').length, 0)
@@ -423,7 +424,7 @@
     state.selected = new Set()
     renderAll()
   })
-  ;['opt-style', 'opt-notestyle', 'opt-textsize', 'opt-order', 'opt-paper', 'opt-resolution', 'opt-marks', 'opt-senders'].forEach((id) => {
+  ;['opt-style', 'opt-notestyle', 'opt-textsize', 'opt-order', 'opt-paper', 'opt-resolution', 'opt-marks', 'opt-senders', 'opt-cat'].forEach((id) => {
     el(id)?.addEventListener('input', () => renderPreview())
     el(id)?.addEventListener('change', () => renderPreview())
   })
@@ -464,6 +465,7 @@
       noteStyle: el('opt-notestyle')?.value || 'classic',
       textSize: el('opt-textsize')?.value || 'auto',
       showSenders: el('opt-senders') ? el('opt-senders').checked : true,
+      showCat: el('opt-cat') ? el('opt-cat').checked : true,
       foldMarks: el('opt-marks') ? el('opt-marks').checked : false,
       resolution: Number(el('opt-resolution')?.value) || 300,
     }
