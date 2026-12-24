@@ -505,6 +505,7 @@ const DRAFTS = {
     'Bold, italic, links and emoji are in the toolbar. Use {user.name} and {user.slack} to make it personal for each person.',
   sendDmGroupLabel: 'Which group?',
   sendDmGroupReceivedNoSend: 'Got a christmas note but never sent one',
+  sendDmGroupReceivedAny: 'Received at least one christmas note this year',
   sendDmAgainLabel: 'Already messaged',
   sendDmAgainOption: 'Also message people who have already been DMed in this group',
   sendDmExport: 'Export list',

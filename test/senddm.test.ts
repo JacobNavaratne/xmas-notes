@@ -388,6 +388,12 @@ describe('who the group includes', () => {
     expect(ids.sort()).toEqual(['R1', 'R10', 'R2', 'R4', 'R9'])
   })
 
+  test('the received-any group includes everyone with an approved/sent note, even if they sent notes', async () => {
+    const { env } = setup()
+    const ids = await groupRecipients(env, 'received_any', false)
+    expect(ids.sort()).toEqual(['R1', 'R10', 'R2', 'R3', 'R4', 'R9'])
+  })
+
   test('an unknown group key matches nobody', async () => {
     const { env } = setup()
     expect(await groupRecipients(env, 'nonsense', true)).toEqual([])

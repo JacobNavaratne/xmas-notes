@@ -645,6 +645,7 @@ export default {
   sendDmMessageHintGroup: "bold, italic, links and emoji are in the toolbar. use {user.name} and {user.slack} to make it personal for each person.",
   sendDmGroupLabel: "which group?",
   sendDmGroupReceivedNoSend: "got a christmas note but never sent one",
+  sendDmGroupReceivedAny: "received at least one christmas note this year",
   sendDmAgainLabel: "already messaged",
   sendDmAgainOption: "also message people who have already been DMed in this group",
   sendDmExport: "export list",

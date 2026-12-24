@@ -147,6 +147,7 @@ const DM_QUEUE_DDL = [
 
 export const DM_GROUPS: { key: string; label: MessageKey }[] = [
   { key: 'received_no_send', label: 'sendDmGroupReceivedNoSend' },
+  { key: 'received_any', label: 'sendDmGroupReceivedAny' },
 ]
 
 export function groupLabel(key: string): string {
@@ -174,17 +175,21 @@ export async function groupRecipients(
   // sent. A rejected or withdrawn attempt does not disqualify anyone, and a
   // held one is not counted either. Demo notes and demo people stay out, as
   // do opted-out or banned people.
-  const base = `SELECT DISTINCT n.recipient_id AS id FROM notes n
-     LEFT JOIN people p ON p.user_id = n.recipient_id
-     WHERE n.status IN ('approved', 'sent')
-       AND n.demo = 0
-       AND (p.user_id IS NULL OR (p.opted_out = 0 AND p.banned = 0 AND p.demo = 0))
-       AND NOT EXISTS (
+  const neverSent =
+    groupKey === 'received_no_send'
+      ? `AND NOT EXISTS (
          SELECT 1 FROM notes s
          WHERE s.sender_id = n.recipient_id
            AND s.status IN ('pending', 'approved', 'sent')
            AND s.demo = 0
        )`
+      : ''
+  const base = `SELECT DISTINCT n.recipient_id AS id FROM notes n
+     LEFT JOIN people p ON p.user_id = n.recipient_id
+     WHERE n.status IN ('approved', 'sent')
+       AND n.demo = 0
+       AND (p.user_id IS NULL OR (p.opted_out = 0 AND p.banned = 0 AND p.demo = 0))
+       ${neverSent}`
   const sql = again
     ? `${base} ORDER BY n.recipient_id`
     : `${base}
