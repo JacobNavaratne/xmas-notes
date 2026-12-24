@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -44,13 +44,19 @@ function d1Shim(sqlite: Database): any {
 }
 
 let realFetch: typeof fetch
+// The withdrawing tests exercise the window before the withdrawal deadline,
+// so pin the clock: on a real Christmas Eve evening the deadline has passed
+// and submitWithdraw rightly refuses.
+const TEST_NOW = new Date('2026-12-19T12:00:00.000Z')
 beforeEach(() => {
   realFetch = globalThis.fetch
+  setSystemTime(TEST_NOW)
   clearReviewerCache()
   clearSettingsCache()
 })
 afterEach(() => {
   globalThis.fetch = realFetch
+  setSystemTime()
   clearReviewerCache()
   clearSettingsCache()
 })
