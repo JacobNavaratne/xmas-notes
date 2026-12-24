@@ -262,6 +262,24 @@ export default {
   replyErrGone: "that note is gone, so it cannot be replied to.",
   deliveryFromReply: "in reply to a note you sent",
   cardReplyContext: "this is an anonymous reply to note #{id} - the recipient wrote back",
+
+  feedbackButton: "send anonymous feedback",
+  feedbackModalTitle: "Feedback",
+  feedbackLabel: "Your feedback",
+  feedbackIntro:
+    "something to tell the organisers - a bug, a worry, an idea, anything about this event? it reaches them anonymously: nobody sees who wrote it, not even in the logs. it is checked for abuse like every note, and it is not a note to a person - this goes only to the organisers.",
+  feedbackPlaceholder: "Up to 2000 characters. Formatting like *bold* and links works.",
+  feedbackErrEmpty: "write the feedback first.",
+  feedbackErrTooLong: "keep the feedback under {max} characters.",
+  feedbackErrRate: "the elves can only read so much feedback a day ({cap} per person). try again tomorrow.",
+  feedbackThanks:
+    "thank you - your feedback is with the organisers, and it is fully anonymous. nothing in it or around it says who you are.",
+  feedbackRejected:
+    "your feedback did not pass moderation, so the organisers did not get it. nothing was shared and nobody was told who wrote it. you are welcome to try again.",
+  feedbackCardHeader: "Anonymous feedback",
+  feedbackCardVerdict: "AI first pass: *{decision}* (badness {score}) - {note}",
+  feedbackCardNoAi: "No AI first pass ran - human judgement decides.",
+
   autoAddedToChannel:
     "hey I added you to <#{help_channel}> - you can leave if you want but it should help :)",
   phantomIntro: "this is a *phantom review*: a rehearsal. nothing was queued, and nobody will receive anything. here is exactly what would have happened with your note:",

@@ -46,6 +46,7 @@ import {
 } from './flow-review'
 import { openWriteModal, submitAiOptIn, submitWrite } from './flow-send'
 import { openReply, submitReply } from './flow-reply'
+import { openFeedback, submitFeedback } from './flow-feedback'
 import {
   bulkComposeModal,
   bulkRejectModal,
@@ -235,6 +236,8 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
       return runThanks(env, actor, String(action.value ?? ''))
     case 'note_reply':
       return openReply(env, actor, String(action.value ?? ''), trigger)
+    case 'feedback_open':
+      return openFeedback(env, actor, trigger)
     case 'note_images':
       return openImagesModal(env, actor, String(action.value ?? ''), trigger)
     case 'admin_send_dm':
@@ -332,6 +335,8 @@ async function dispatchView(
       return submitWrite(env, payload, ctx)
     case 'note_reply_submit':
       return submitReply(env, payload, ctx)
+    case 'feedback_submit':
+      return submitFeedback(env, payload, ctx)
     case 'ai_opt_in':
       return submitAiOptIn(env, payload, ctx)
     case 'reject_reason':

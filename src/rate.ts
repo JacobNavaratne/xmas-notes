@@ -44,6 +44,26 @@ export const ADMIN_PROBE_CLAIM_WEIGHT = 3
 // itself still comes at the usual daily cap.
 export const ADMIN_CATBOY_AFTER = 15
 
+// Anonymous feedback: three submissions per person per day. The cap key is
+// never the Slack id — feedbackRateKey hashes it away — so the rate_events
+// table stays as anonymous as the feedback itself.
+export const FEEDBACK_EVENT = 'feedback_user'
+export const FEEDBACK_PER_USER_PER_DAY = 3
+
+// The cap key is a hash of the user id, salted with the signing secret and
+// the calendar date. Opaque, and it rotates at midnight: yesterday's key
+// links to nothing, so the table cannot be read as "who spoke up, how often".
+// One hash is enough because countRateEvent counts under the same key all
+// day and the salt changes exactly when the day does.
+export async function feedbackRateKey(env: Env, userId: string): Promise<string> {
+  const day = new Date().toISOString().slice(0, 10)
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(`${env.SLACK_SIGNING_SECRET}:${day}:${userId}`)
+  )
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
 // Records one event and returns the count inside the window, including it.
 // Old rows are swept as a side effect so the table stays small without a
 // cron of its own.

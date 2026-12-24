@@ -393,6 +393,25 @@ const DRAFTS = {
   replyErrGone: 'That note is gone, so it cannot be replied to.',
   deliveryFromReply: 'in reply to a note you sent',
   cardReplyContext: 'this is an anonymous reply to note #{id} — the recipient wrote back',
+
+  // --- anonymous feedback ---
+  feedbackButton: 'Send anonymous feedback',
+  feedbackModalTitle: 'Feedback',
+  feedbackLabel: 'Your feedback',
+  feedbackIntro:
+    'Something to tell the organisers — a bug, a worry, an idea, anything about this event? It reaches them anonymously: nobody sees who wrote it, not even in the logs. It is checked for abuse like every note, and it is not a note to a person — this goes only to the organisers.',
+  feedbackPlaceholder: 'Up to 2000 characters. Formatting like *bold* and links works.',
+  feedbackErrEmpty: 'Write the feedback first.',
+  feedbackErrTooLong: 'Keep the feedback under {max} characters.',
+  feedbackErrRate: 'The elves can only read so much feedback a day ({cap} per person). Try again tomorrow.',
+  feedbackThanks:
+    'Thank you — your feedback is with the organisers, and it is fully anonymous. Nothing in it or around it says who you are.',
+  feedbackRejected:
+    'Your feedback did not pass moderation, so the organisers did not get it. Nothing was shared and nobody was told who wrote it. You are welcome to try again.',
+  feedbackCardHeader: 'Anonymous feedback',
+  feedbackCardVerdict: 'AI first pass: *{decision}* (badness {score}) — {note}',
+  feedbackCardNoAi: 'No AI first pass ran — human judgement decides.',
+
   autoAddedToChannel:
     'hey I added you to <#{help_channel}> - you can leave if you want but it should help :)',
   phantomIntro:

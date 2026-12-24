@@ -348,10 +348,20 @@ export async function homeBlocks(
     blocks.push(section(fmt(M.bannedNotice, { reason: escapeNames(person.banned_reason ?? '') })))
   } else {
     const gate = await submissionsGate(env, person)
+    // Feedback rides along with the write button: it goes to the organisers,
+    // not to a person, so the submissions window never gates it.
     if (gate.open) {
-      blocks.push(actions(button({ action_id: 'write_note', text: M.writeButton, style: 'primary' })))
+      blocks.push(
+        actions(
+          button({ action_id: 'write_note', text: M.writeButton, style: 'primary' }),
+          button({ action_id: 'feedback_open', text: M.feedbackButton })
+        )
+      )
     } else {
-      blocks.push(context(gate.reason))
+      blocks.push(
+        context(gate.reason),
+        actions(button({ action_id: 'feedback_open', text: M.feedbackButton }))
+      )
     }
   }
 
