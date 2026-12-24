@@ -51,6 +51,8 @@ export interface Note {
   ai_decision?: string | null
   ai_model?: string | null
   ai_reviewed_at?: string | null
+  // The note this one answers (migration 0027): an anonymous reply-back.
+  reply_to?: number | null
 }
 
 // Caps count only pending, approved and sent.
@@ -71,11 +73,12 @@ export async function insertNote(
     demo?: boolean
     bulk?: boolean
     bulkGroup?: number | null
+    replyTo?: number | null
   }
 ): Promise<number> {
   const result = await db
     .prepare(
-      'INSERT INTO notes (sender_id, recipient_id, body, anonymous, status, created_at, kind, demo, bulk, bulk_group) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)'
+      'INSERT INTO notes (sender_id, recipient_id, body, anonymous, status, created_at, kind, demo, bulk, bulk_group, reply_to) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)'
     )
     .bind(
       note.sender_id,
@@ -87,7 +90,8 @@ export async function insertNote(
       note.kind ?? null,
       note.demo ? 1 : 0,
       note.bulk ? 1 : 0,
-      note.bulkGroup ?? null
+      note.bulkGroup ?? null,
+      note.replyTo ?? null
     )
     .run()
   return result.meta.last_row_id as number

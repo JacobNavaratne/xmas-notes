@@ -253,6 +253,15 @@ export default {
   homeArrival: "they all arrive together at midnight on 25 December, in your timezone.",
   creditLine: "made by <@U0AEYDUCLKF> and <@U078VN0UU2K> · inspired by hugs bot by <@U09D42Q0ARJ> · hosted by <@U09A2B4JQ0G>",
   thanksButton: "say thanks",
+  replyButton: "reply anonymously",
+  replyModalTitle: "Anonymous reply",
+  replyIntro:
+    "your reply goes to the person who sent you that note. it is anonymous both ways: they will not know who replied, and you still do not know who they are. it is reviewed like any note before it is delivered.",
+  replyErrEmpty: "write a reply to send.",
+  replyErrTooLong: "keep the reply under {max} characters.",
+  replyErrGone: "that note is gone, so it cannot be replied to.",
+  deliveryFromReply: "in reply to a note you sent",
+  cardReplyContext: "this is an anonymous reply to note #{id} - the recipient wrote back",
   autoAddedToChannel:
     "hey I added you to <#{help_channel}> - you can leave if you want but it should help :)",
   phantomIntro: "this is a *phantom review*: a rehearsal. nothing was queued, and nobody will receive anything. here is exactly what would have happened with your note:",

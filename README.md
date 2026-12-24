@@ -22,7 +22,8 @@ This a slack-contained bot used for sending optionally anon christmas notes to y
 
 Learn how the bot works and what it does :)
 
-- Send a message to the bot using the App Home or using DMs or even using our new command: `/send-note` and optionally @ the user after the command to pre-fill the user!
+- Send a message to the bot using the App Home or using DMs or even using our new command: `/send-note` and optionally @ the user after the command to pre-fill the user! The command also accepts a raw Slack user id (like `U0AEYDUCLKF`) pasted straight in.
+- Received an anonymous note? Every anonymous note in your Christmas delivery has a **reply anonymously** button underneath it: your reply goes back to the sender as a new anonymous note, reviewed like any other, so a note can start a conversation without anyone learning who is behind it.
 - Anyone can attach images to a note. Notes can have up to 3 attached images (jpg, png, gif or webp, 4 MB each); reviewers see a "View images" button on the review card that opens a pop-up with them, and recipients get the same button in their Christmas delivery. Images are uploaded to the [Hack Club CDN](https://cdn.hackclub.com) (the modal warns senders that files are auto uploaded there); that needs the `HACKCLUB_CDN_KEY` Worker secret (create a key at https://cdn.hackclub.com/api_keys) and the `files:read` Slack scope (apply `slack-manifest.json` and reinstall the app).
 - A human reviewer checks the message, approves or rejects it and it is logged.
 - It is logged, and queued, and can be withdrawn whenever you want, right up to 1 hour before Christmas Day.
