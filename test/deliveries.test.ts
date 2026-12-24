@@ -47,7 +47,10 @@ describe('admin delivery tracking', () => {
         overdue: { n: 2 },
         thanks: { n: 4 },
         debug: { n: 3 },
-        daily: [{ day: '2026-12-23', n: 9 }],
+        // The chart is the last 7 real days ending today, so the stubbed
+        // row must use today's date to stay in the last bucket whatever day
+        // this test runs on.
+        daily: [{ day: new Date().toISOString().slice(0, 10), n: 9 }],
         recent: [
           {
             id: 7,
