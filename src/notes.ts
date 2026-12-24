@@ -36,7 +36,8 @@ export interface Note {
   review_redacted: number
   // 1 when the note was written in demo mode: it follows the demo clock.
   demo: number
-  // 1 when the note came from a bulk upload: the uploader cannot review it.
+  // 1 when the note came from a bulk upload: the uploader cannot review it,
+  // unless they are an admin.
   bulk: number
   // Who the sender asked to review it (admins and reviewers only). Missing on
   // a database that predates migration 0016.

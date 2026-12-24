@@ -329,6 +329,27 @@ describe('bulk grouped review', () => {
     expect(JSON.stringify(update?.body)).toContain('Approved all 2')
   })
 
+  test('a reviewer cannot review their own bulk group, but an admin can', async () => {
+    const { env, sqlite, groupId } = await sentGroup()
+    // The group now belongs to someone who can review.
+    sqlite.prepare('UPDATE bulk_groups SET sender_id = ? WHERE id = ?').run(REVIEWER, groupId)
+    sqlite.prepare('UPDATE notes SET sender_id = ? WHERE bulk_group = ?').run(REVIEWER, groupId)
+
+    await runBulkApprove(env, REVIEWER, groupId)
+    await runBulkRejectDirect(env, REVIEWER, groupId, 'spam')
+    expect((await getBulkGroup(env.DB, groupId))?.status).toBe('pending_review')
+
+    sqlite
+      .prepare("INSERT INTO people (user_id, first_seen, is_admin) VALUES (?, '2026-12-01T00:00:00Z', 1) ON CONFLICT(user_id) DO UPDATE SET is_admin = 1")
+      .run(REVIEWER)
+    await runBulkApprove(env, REVIEWER, groupId)
+    const group = await getBulkGroup(env.DB, groupId)
+    expect(group?.status).toBe('approved')
+    expect(group?.approved_by).toBe(REVIEWER)
+    const notes = await listBulkGroupNotes(env.DB, groupId)
+    expect(notes.every((n) => n.status === 'approved')).toBe(true)
+  })
+
   test('one click rejects every pending note in the group', async () => {
     const { env, groupId } = await sentGroup()
     await runBulkRejectDirect(env, REVIEWER, groupId, 'spam')

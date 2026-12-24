@@ -43,7 +43,7 @@ import {
 } from './notes'
 import { ensurePerson, getPerson } from './people'
 import { recipientLabelForSender } from './reply-visibility'
-import { canReview } from './roles'
+import { canReview, isAdmin } from './roles'
 import { openDm, openView, postEphemeral, postMessage, updateMessage } from './slack'
 import { userDisplayMrkdwn } from './users'
 import type { Env } from './config'
@@ -55,10 +55,13 @@ async function guardReviewer(env: Env, actorId: string): Promise<boolean> {
   return false
 }
 
-// Bulk notes are reviewed by someone other than the uploader. A single note
-// sent by hand can still be approved by the person who wrote it.
+// Bulk notes are reviewed by someone other than the uploader, unless the
+// uploader is an admin. A single note sent by hand can still be approved by
+// the person who wrote it.
 async function blockBulkSelfReview(env: Env, actorId: string, note: Note): Promise<boolean> {
   if (note.bulk !== 1 || note.sender_id !== actorId) return false
+  const { person } = await ensurePerson(env.DB, actorId)
+  if (isAdmin(env, person)) return false
   await postEphemeral(env, env.REVIEW_CHANNEL_ID, actorId, M.errSelfBulkReview).catch(() => {})
   return true
 }

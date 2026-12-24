@@ -997,14 +997,21 @@ async function guardReviewer(env: Env, actorId: string): Promise<boolean> {
   return canReview(env, person)
 }
 
+// A bulk group is reviewed by someone other than its sender. Admins are the
+// exception: they may review their own.
+async function blockOwnGroup(env: Env, actorId: string, group: BulkGroup): Promise<boolean> {
+  if (group.sender_id !== actorId) return false
+  const { person } = await ensurePerson(env.DB, actorId)
+  if (isAdmin(env, person)) return false
+  await postEphemeral(env, env.REVIEW_CHANNEL_ID, actorId, M.errSelfBulkReview).catch(() => {})
+  return true
+}
+
 export async function runBulkApprove(env: Env, actorId: string, groupId: number): Promise<void> {
   if (!(await guardReviewer(env, actorId))) return
   const group = await getBulkGroup(env.DB, groupId)
   if (!group || group.status !== 'pending_review') return
-  if (group.sender_id === actorId) {
-    await postEphemeral(env, env.REVIEW_CHANNEL_ID, actorId, M.errSelfBulkReview).catch(() => {})
-    return
-  }
+  if (await blockOwnGroup(env, actorId, group)) return
   const notes = await listBulkGroupNotes(env.DB, groupId)
   // The group and its notes move together, or neither does.
   const [claim] = await env.DB.batch([
@@ -1086,10 +1093,7 @@ export async function runBulkRejectDirect(
   if (!(await guardReviewer(env, actorId))) return
   const group = await getBulkGroup(env.DB, groupId)
   if (!group || group.status !== 'pending_review') return
-  if (group.sender_id === actorId) {
-    await postEphemeral(env, env.REVIEW_CHANNEL_ID, actorId, M.errSelfBulkReview).catch(() => {})
-    return
-  }
+  if (await blockOwnGroup(env, actorId, group)) return
   const claim = await env.DB
     .prepare(
       "UPDATE bulk_groups SET status = 'rejected', reject_reason = ?2, reject_detail = ?3, approved_by = ?4, approved_at = ?5 WHERE id = ?1 AND status = 'pending_review'"
@@ -1133,10 +1137,7 @@ export async function runBulkAiToManual(
   if (!(await guardReviewer(env, actorId))) return
   const group = await getBulkGroup(env.DB, groupId)
   if (!group || (group.status !== 'approved' && group.status !== 'rejected')) return
-  if (group.sender_id === actorId) {
-    await postEphemeral(env, env.REVIEW_CHANNEL_ID, actorId, M.errSelfBulkReview).catch(() => {})
-    return
-  }
+  if (await blockOwnGroup(env, actorId, group)) return
   const notes = await listBulkGroupNotes(env.DB, groupId)
   const aiNote = notes.find((n) => n.ai_decision === 'approved' || n.ai_decision === 'rejected')
   if (!aiNote) return
