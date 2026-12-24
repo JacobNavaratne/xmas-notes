@@ -411,6 +411,20 @@ const DRAFTS = {
   phantomOutro:
     "that's the whole flow. remove the words 'phantom review' from your note to send it for real.", 
   thanksReceived: '{who} said thank you for the christmas note you sent :heart:',
+
+  // --- wish them back ---
+  wishBackButton: 'wish them back',
+  wishBackModalTitle: 'Wish them back',
+  wishBackLabel: 'Your wish back',
+  wishBackHint: 'This one carries your name: they will see who wished them back.',
+  wishBackPlaceholder: 'Something short and warm, up to 200 characters.',
+  wishBackErrEmpty: 'Write the wish first, or use say thanks instead.',
+  wishBackErrTooLong: 'Keep the wish under {max} characters.',
+  wishBackErrAlready: 'You already sent a wish back for that one.',
+  wishBackErrGone: 'That note is gone, so it cannot be wished back.',
+  wishBackModerated:
+    'Your wish did not pass moderation, so it was not sent. Nothing was shared, and nobody was told. You can try again.',
+  wishBackWithThanks: '{who} wished you back for your christmas note: "{wish}" :heart:',
   kindLabel: 'what kind of note?',
   kindMerry: 'merry christmas',
   kindThanks: 'thank you',

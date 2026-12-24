@@ -74,7 +74,7 @@ import {
   submitSendDmConfirm,
   submitSendDmMode,
 } from './senddm'
-import { runThanks } from './flow-thanks'
+import { runThanks, openWishBack, submitWishBack } from './flow-thanks'
 import { openWithdrawModal, submitWithdraw } from './flow-withdraw'
 import { openEditModal, submitEdit } from './flow-edit'
 import { adminPingModal, submitAdminPing } from './ping'
@@ -233,6 +233,8 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
     }
     case 'note_thanks':
       return runThanks(env, actor, String(action.value ?? ''))
+    case 'note_wish_back':
+      return openWishBack(env, actor, String(action.value ?? ''), trigger)
     case 'note_reply':
       return openReply(env, actor, String(action.value ?? ''), trigger)
     case 'note_images':
@@ -332,6 +334,8 @@ async function dispatchView(
       return submitWrite(env, payload, ctx)
     case 'note_reply_submit':
       return submitReply(env, payload, ctx)
+    case 'wish_back_submit':
+      return submitWishBack(env, payload, ctx)
     case 'ai_opt_in':
       return submitAiOptIn(env, payload, ctx)
     case 'reject_reason':

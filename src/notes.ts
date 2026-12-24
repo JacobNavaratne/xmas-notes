@@ -546,6 +546,25 @@ export async function claimThanks(db: D1Database, id: number): Promise<boolean> 
   return (res.meta?.changes ?? 0) > 0
 }
 
+// One wish back per note, ever; released again when the AI rejects the text,
+// so an honest wish is never locked out by a false positive.
+export async function claimWishBack(db: D1Database, id: number): Promise<boolean> {
+  const res = await db
+    .prepare(
+      "UPDATE notes SET wish_back_at = ?2 WHERE id = ?1 AND status = 'sent' AND wish_back_at IS NULL"
+    )
+    .bind(id, nowIso())
+    .run()
+  return (res.meta?.changes ?? 0) > 0
+}
+
+export async function releaseWishBack(db: D1Database, id: number): Promise<void> {
+  await db
+    .prepare('UPDATE notes SET wish_back_at = NULL WHERE id = ?1 AND wish_back_at IS NOT NULL')
+    .bind(id)
+    .run()
+}
+
 // Claim a due note: move its send time forward, but only if it is still due.
 // Two cron runs that overlap can both list the same note; exactly one of them
 // gets a change here, so exactly one of them sends it.
