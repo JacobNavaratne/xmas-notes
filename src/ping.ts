@@ -10,7 +10,7 @@ import { escapeNames } from './escape'
 import { ensurePerson } from './people'
 import { isAdmin } from './roles'
 import { allSettings, setSettings } from './settings'
-import { apiGet, postMessage } from './slack'
+import { postMessage } from './slack'
 import { writeAudit } from './audit'
 import { richTextInputValue } from './richtext'
 import { displayName, slackUser } from './users'
@@ -31,63 +31,12 @@ export interface PingOptions {
 // from turning into a wall: the same ceiling notes carry.
 export const PING_MAX_LENGTH = 2000
 
-// Broadcast tokens (`<!channel>`, `<!here>`) do not work from apps in this
-// workspace: Slack stores them as literal text and notifies nobody (verified
-// against the live workspace in December 2026). A ping that should reach
-// people is built from individual `<@user>` mentions of every channel
-// member instead, which Slack delivers as real notifications.
-//
-// Members are read a page at a time; ten pages covers a 2000-member channel,
-// far past anything this app will see.
-const MEMBER_PAGES = 10
-const MEMBERS_PER_PAGE = 200
-
-// auth.test's user id, remembered for the life of the isolate: the bot has
-// no reason to mention itself.
-let selfUserIdCache: string | null | undefined
-
-async function selfUserId(env: Env): Promise<string | null> {
-  if (selfUserIdCache !== undefined) return selfUserIdCache
-  try {
-    const data = await apiGet(env, 'auth.test', {})
-    selfUserIdCache = (data.user_id as string | undefined) ?? null
-  } catch {
-    selfUserIdCache = null
-  }
-  return selfUserIdCache
-}
-
-// Every member of the help channel, newest membership order, bot excluded.
-export async function helpChannelMembers(env: Env): Promise<string[]> {
-  const members: string[] = []
-  let cursor: string | undefined
-  for (let page = 0; page < MEMBER_PAGES; page++) {
-    const data = await apiGet(env, 'conversations.members', {
-      channel: env.HELP_CHANNEL_ID,
-      limit: MEMBERS_PER_PAGE,
-      cursor,
-    })
-    for (const id of (data.members as string[] | undefined) ?? []) members.push(id)
-    cursor = data.response_metadata?.next_cursor
-    if (!cursor) break
-  }
-  const self = await selfUserId(env)
-  return self ? members.filter((id) => id !== self) : members
-}
-
-// The text to post for the chosen mention: one line of individual mentions,
-// or nothing when there is no mention, the lookup failed, or the channel
-// came back empty. A failed lookup must never block the ping.
-async function resolveMentionLine(env: Env, mention: PingMention): Promise<string> {
-  if (!mention) return ''
-  try {
-    const members = await helpChannelMembers(env)
-    return members.map((id) => `<@${id}>`).join(' ')
-  } catch (err) {
-    console.error('ping mention lookup failed', String(err))
-    return ''
-  }
-}
+// Broadcast tokens (`<!channel>`, `<!here>`) do not reliably notify from apps
+// in this workspace: Slack may store them as literal text and notify nobody
+// (verified against the live workspace in December 2026). That trade-off is
+// accepted. A ping is exactly ONE broadcast token in ONE message — never a
+// roster of individual `<@user>` mentions, which would light up every member
+// of the channel at once.
 
 // The messages to post, in order. Inline puts the @ping at the end of the
 // message text; separate posts it as its own message right after. The
@@ -99,11 +48,12 @@ async function resolveMentionLine(env: Env, mention: PingMention): Promise<strin
 // message text is Slack mrkdwn and is passed through untouched — *bold*,
 // _italic_ and <https://…|link> all render.
 //
-// The mention line is the resolved individual-mention text from
-// resolveMentionLine; empty means the ping goes out without one. An optional
-// link to the message this ping is about renders as its own line just under
-// the body.
-export function composePing(options: PingOptions, attribution?: string, mentionLine = ''): string[] {
+// The mention is the chosen broadcast token — `<!channel>` or `<!here>` —
+// and nothing else. Inline puts it at the end of the message text; separate
+// posts it as its own single-line message right after. No individual
+// `<@user>` mentions, ever.
+export function composePing(options: PingOptions, attribution?: string, mention: PingMention = ''): string[] {
+  const mentionLine = mention === 'channel' ? '<!channel>' : mention === 'here' ? '<!here>' : ''
   const linkLine = options.link ? `<${options.link}|${M.pingLinkText}>` : ''
   const parts = [options.message, linkLine, attribution ? `_${attribution}_` : ''].filter(Boolean)
   const body = parts.join('\n\n')
@@ -178,8 +128,6 @@ export function parsePing(raw: {
 
 // Posts the ping to the public channel and records the chosen format as the
 // new defaults, so the next ping (and the settings forms) start from it.
-// When a mention was asked for but the member lookup failed, the ping still
-// goes out (without one) and the audit line says so.
 export async function sendAdminPing(
   env: Env,
   actorId: string,
@@ -187,8 +135,7 @@ export async function sendAdminPing(
   attribution?: string
 ) {
   const channel = env.HELP_CHANNEL_ID
-  const mentionLine = await resolveMentionLine(env, options.mention)
-  const texts = composePing(options, attribution, mentionLine)
+  const texts = composePing(options, attribution, options.mention)
   for (const text of texts) {
     await postMessage(env, { channel, text })
   }
@@ -198,8 +145,7 @@ export async function sendAdminPing(
     ping_thread_emoji: options.threadEmoji ? '1' : '0',
   })
   const count = texts.length === 1 ? 'one message' : `${texts.length} messages`
-  const mentionMissed = options.mention && !mentionLine ? ', mention lookup failed' : ''
-  await writeAudit(env.DB, actorId, 'ping', channel, `${count}${mentionMissed}`)
+  await writeAudit(env.DB, actorId, 'ping', channel, count)
   return { channel, messages: texts }
 }
 
