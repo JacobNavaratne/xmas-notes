@@ -83,6 +83,7 @@ As you can also see in the screenshots, there is an image of a message in the pu
 - Admins don't have to be in the review channel, but they can still review (approve and deny cards). Being an admin lets people manage the whole platform.
 - There is one hardcoded 'super admin'. In this case, its me (@macaroni).
 - Admins can schedule, change permissions, edit limits.
+- **Late notes** (off by default, under Permissions): after submissions close, notes are still taken until it is 25 December in the recipient's timezone. While it is on, `review_close` no longer holds everything at once: each pending note is held when its recipient's Christmas Day starts. Bulk notes and edits still stop at the close.
 - They can also set roles, set bans, audit the system, check mail boxes and check up on the [stats canvas](https://hackclub.enterprise.slack.com/docs/T0266FRGM/F0CRZBDT4U8).
 - The roles screen lists every current reviewer (with how many notes they've reviewed) and admin, each with a Remove button; add several people at once.
 - The stats canvas has a reviewer leaderboard, and there's a Leaderboard button on the admin page.

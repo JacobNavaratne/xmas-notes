@@ -356,7 +356,7 @@ export async function submitWrite(
 
   // 1. the event gate: start time, pause, close time, sender allow-list
   const { person: sender } = await ensurePerson(env.DB, userId)
-  const gate = await submissionsGate(env, sender)
+  const gate = await submissionsGate(env, sender, { recipientId: recipientId ?? undefined })
   if (!gate.open) errors.block_recipient = gate.reason
 
   // 2. sender banned (and opted out: the switch is for everything)

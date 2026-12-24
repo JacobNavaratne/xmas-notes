@@ -835,6 +835,7 @@
               ${check('allow_anonymous', 'Allow anonymous notes')}
               ${check('allow_withdraw', 'Allow withdrawing after approval')}
               ${check('allow_edit', 'Allow editing a note after sending it in')}
+              ${check('allow_late', 'Allow late notes', 'After the close, notes are still taken until it is 25 December for the recipient. Review stays open for them until then.')}
               ${check('queue_nudge', 'Nudge the review channel when notes wait too long')}
               ${check('demo_on', 'Demo mode')}
             </div>
@@ -897,7 +898,7 @@
       }
       const adminClose = String(fd.get('admin_close') || '')
       body.admin_close = adminClose ? new Date(adminClose).toISOString() : ''
-      for (const key of ['submissions_paused', 'allow_anonymous', 'allow_withdraw', 'allow_edit', 'queue_nudge', 'demo_on', 'ai_review_enabled']) {
+      for (const key of ['submissions_paused', 'allow_anonymous', 'allow_withdraw', 'allow_edit', 'allow_late', 'queue_nudge', 'demo_on', 'ai_review_enabled']) {
         body[key] = fd.get(key) ? '1' : '0'
       }
       body.sender_allowlist = String(fd.get('sender_allowlist') || '')

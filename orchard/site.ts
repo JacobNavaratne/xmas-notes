@@ -58,6 +58,7 @@ import { averageReviewSeconds, reviewerTallies } from '../src/notes'
 import { slackUser, displayName } from '../src/users'
 import { escapeNames } from '../src/escape'
 import { fmt, M } from '../src/messages'
+import { LAST_MIDNIGHT_MS } from '../src/time'
 import {
   CARD_STYLES,
   cleanCardBody,
@@ -1211,7 +1212,10 @@ async function computePublicStats(env: Env): Promise<Record<string, unknown>> {
   let phase = 'open'
   if (s.submissions_paused === '1') phase = 'paused'
   else if (!Number.isNaN(openAt) && now < openAt) phase = 'upcoming'
-  else if (!Number.isNaN(closeAt) && now >= closeAt) phase = 'closed'
+  else if (!Number.isNaN(closeAt) && now >= closeAt) {
+    // Late notes keep the form open until it is Christmas everywhere.
+    if (!(s.allow_late === '1' && now < LAST_MIDNIGHT_MS)) phase = 'closed'
+  }
   const tallies = await reviewerTallies(db)
   const sendersBoard = await senderTallies(db)
   const names = new Map<string, string>()
@@ -1590,6 +1594,7 @@ const BOOL_SETTINGS = [
   'allow_anonymous',
   'allow_withdraw',
   'allow_edit',
+  'allow_late',
   'queue_nudge',
   'ai_review_enabled',
   'ping_thread_emoji',
