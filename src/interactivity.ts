@@ -48,6 +48,7 @@ import { openWriteModal, submitAiOptIn, submitWrite } from './flow-send'
 import {
   bulkComposeModal,
   bulkRejectModal,
+  decideBulkApplication,
   isBulkAllowed,
   runAiToManual,
   runBulkAiToManual,
@@ -207,6 +208,18 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
       return openView(env, actor, await bulkComposeModal(env, actor), trigger)
     case 'bulk_apply':
       return openView(env, actor, bulkApplyModal(), trigger)
+    // Approve/reject buttons in a bulk-access application DM. The handler
+    // refuses non-admins, the applicant, and anything already decided, so a
+    // stale or double-clicked button is a quiet no-op.
+    case 'bulk_app_approve':
+    case 'bulk_app_reject':
+      await decideBulkApplication(
+        env,
+        actor,
+        Number(action.value),
+        actionId === 'bulk_app_approve' ? 'approve' : 'reject'
+      )
+      return
     case 'ai_to_manual':
       return runAiToManual(env, actor, Number(action.value))
     case 'admin_bulk':

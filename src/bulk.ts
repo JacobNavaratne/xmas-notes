@@ -39,8 +39,8 @@ import {
 import { ensurePerson, getPerson, listAdminIds } from './people'
 import { previewText, quotedSections } from './render'
 import { richTextInputValue } from './richtext'
-import { canReview } from './roles'
-import { allSettings, isOn, parseAllowList } from './settings'
+import { canReview, isAdmin } from './roles'
+import { allSettings, isOn, parseAllowList, setSettings } from './settings'
 import { openDm, postEphemeral, postMessage, updateMessage } from './slack'
 import { countRateEvent, DAY_MS } from './rate'
 import { writeAudit } from './audit'
@@ -135,11 +135,61 @@ export function isBulkAllowed(settings: Record<string, string>, userId: string):
 // --- bulk access applications ---
 //
 // The bulk tab is visible to everyone; people without access see an apply
-// button. Applying DMs every admin (the people rows plus the owner), who
-// then add the applicant to the bulk_access list in the dashboard.
+// button. Applying DMs every admin (the people rows plus the owner) with
+// one-tap approve/reject buttons, and stores the application as a row so
+// decisions are idempotent, re-applications supersede stale copies, and the
+// dashboard's bulk tab shows the same pending list with the same buttons.
 
 // A per-user daily cap so nobody can DM-bomb the admin team.
 export const BULK_APPLIES_PER_USER_PER_DAY = 2
+
+// Deciding is admin work, but the same daily-cap idea applies: a stuck
+// double-click or a loose loop cannot mass-DM applicants.
+export const BULK_DECISIONS_PER_ADMIN_PER_DAY = 50
+
+export interface BulkApplication {
+  id: number
+  user_id: string
+  reason: string
+  status: 'pending' | 'approved' | 'rejected' | 'superseded' | string
+  decided_by: string | null
+  decided_at: string | null
+  created_at: string
+  // JSON: [{ admin, channel, ts }], one entry per admin DM copy.
+  dm_refs: string
+}
+
+interface DmRef {
+  admin: string
+  channel: string
+  ts: string
+}
+
+function parseDmRefs(json: string): DmRef[] {
+  try {
+    const parsed: unknown = JSON.parse(json)
+    return Array.isArray(parsed)
+      ? (parsed as DmRef[]).filter((r) => r && r.channel && r.ts && r.admin)
+      : []
+  } catch {
+    return []
+  }
+}
+
+export async function getBulkApplication(db: D1Database, id: number): Promise<BulkApplication | null> {
+  return db.prepare('SELECT * FROM bulk_applications WHERE id = ?1').bind(id).first<BulkApplication>()
+}
+
+export async function listPendingBulkApplications(
+  db: D1Database,
+  limit = 50
+): Promise<BulkApplication[]> {
+  const rows = await db
+    .prepare(`SELECT * FROM bulk_applications WHERE status = 'pending' ORDER BY id DESC LIMIT ?1`)
+    .bind(limit)
+    .all<BulkApplication>()
+  return rows.results ?? []
+}
 
 // The apply modal: one optional reason field. Everyone can open it, so it
 // carries no access check.
@@ -161,9 +211,56 @@ export function bulkApplyModal(): Record<string, unknown> {
   })
 }
 
-// A view submission from the apply modal. DMs every admin; one failed DM
-// must not sink the rest, but if no admin could be reached the application
-// would be lost, so that comes back as an inline error worth retrying.
+// The buttons under an application DM. Both carry the application id, so the
+// handler never needs the message text to know what was decided.
+function applicationBlocks(appId: number): Block[] {
+  return [
+    actions(
+      button({
+        action_id: 'bulk_app_approve',
+        text: M.bulkAppApprove,
+        style: 'primary',
+        value: String(appId),
+      }),
+      button({
+        action_id: 'bulk_app_reject',
+        text: M.bulkAppReject,
+        style: 'danger',
+        value: String(appId),
+      })
+    ),
+  ]
+}
+
+// Marks every pending application by this person superseded and rewrites its
+// admin DMs to a quiet note without buttons, so only the newest application
+// is ever actionable. A DM that is gone or uneditable is skipped; the row
+// itself keeps the truth.
+async function supersedePendingApplications(env: Env, userId: string): Promise<void> {
+  const rows = await env.DB.prepare(
+    `SELECT * FROM bulk_applications WHERE user_id = ?1 AND status = 'pending'`
+  )
+    .bind(userId)
+    .all<BulkApplication>()
+  for (const app of rows.results ?? []) {
+    await env.DB.prepare(`UPDATE bulk_applications SET status = 'superseded' WHERE id = ?1`)
+      .bind(app.id)
+      .run()
+    for (const ref of parseDmRefs(app.dm_refs)) {
+      try {
+        await updateMessage(env, ref.channel, ref.ts, { text: M.bulkAppSuperseded, blocks: [] })
+      } catch (err) {
+        console.error('bulk apply dm update failed', String(err))
+      }
+    }
+  }
+}
+
+// A view submission from the apply modal. Stores the application, supersedes
+// any pending one from the same person, then DMs every admin a copy with
+// approve/reject buttons. One failed DM must not sink the rest, but if no
+// admin could be reached the application would sit unseen, so that comes
+// back as an inline error worth retrying.
 export async function submitBulkApply(
   env: Env,
   payload: any
@@ -176,27 +273,118 @@ export async function submitBulkApply(
   if (applications > BULK_APPLIES_PER_USER_PER_DAY) {
     return { response_action: 'errors', errors: { block_bulk_apply_reason: M.bulkApplyRate } }
   }
+  await supersedePendingApplications(env, userId)
+  const inserted = await env.DB.prepare(
+    `INSERT INTO bulk_applications (user_id, reason, status, created_at, dm_refs)
+     VALUES (?1, ?2, 'pending', ?3, '[]')`
+  )
+    .bind(userId, reason, nowIso())
+    .run()
+  const appId = Number(inserted.meta.last_row_id)
   const admins = [...new Set([...(await listAdminIds(env.DB)), env.OWNER_ID].filter(Boolean))].filter(
     (id) => id !== userId
   )
   const text = fmt(M.bulkApplyDm, { user: userId })
-  const blocks =
-    reason.length > 0 ? [section(`>${escapeBody(snippet(reason, 400))}`)] : undefined
+  const blocks = applicationBlocks(appId)
+  const refs: DmRef[] = []
   let delivered = 0
   for (const adminId of admins) {
     try {
       const dm = await openDm(env, adminId)
-      await postMessage(env, blocks ? { channel: dm, text, blocks } : { channel: dm, text })
+      const ts = await postMessage(env, { channel: dm, text, blocks })
+      if (ts) refs.push({ admin: adminId, channel: dm, ts })
       delivered++
     } catch (err) {
       console.error('bulk apply dm failed', adminId, String(err))
     }
   }
   if (delivered === 0) {
+    // The row stays, so the dashboard still shows the application even
+    // though no DM went out; the submit is worth retrying.
     return { response_action: 'errors', errors: { block_bulk_apply_reason: M.errActionFailed } }
   }
-  await writeAudit(env.DB, userId, 'bulk_apply', `${delivered} admins`, snippet(reason, 200) || null)
+  await env.DB.prepare('UPDATE bulk_applications SET dm_refs = ?2 WHERE id = ?1')
+    .bind(appId, JSON.stringify(refs))
+    .run()
+  await writeAudit(env.DB, userId, 'bulk_apply', `application #${appId}`, snippet(reason, 200) || null)
   return {}
+}
+
+export type BulkDecisionResult =
+  | { ok: true; application: BulkApplication }
+  | { ok: false; why: 'not_found' | 'not_pending' | 'forbidden' | 'rate_limited' }
+
+// Approve or reject one application. Shared by the DM buttons and the
+// dashboard API, so both paths grant the same way: the applicant joins the
+// bulk_access list, hears the outcome in a DM, every admin copy is rewritten
+// without buttons, and the action is audited. Everything that should not
+// decide — non-admins, the applicant, a second click, a superseded copy —
+// comes back as a "why" instead of acting.
+export async function decideBulkApplication(
+  env: Env,
+  deciderId: string,
+  appId: number,
+  decision: 'approve' | 'reject'
+): Promise<BulkDecisionResult> {
+  const app = await getBulkApplication(env.DB, appId)
+  if (!app) return { ok: false, why: 'not_found' }
+  if (app.status !== 'pending') return { ok: false, why: 'not_pending' }
+  const { person } = await ensurePerson(env.DB, deciderId)
+  if (!isAdmin(env, person) || deciderId === app.user_id) return { ok: false, why: 'forbidden' }
+  const decisions = await countRateEvent(env, 'bulk_app_decide', deciderId, DAY_MS)
+  if (decisions > BULK_DECISIONS_PER_ADMIN_PER_DAY) return { ok: false, why: 'rate_limited' }
+
+  const status = decision === 'approve' ? 'approved' : 'rejected'
+  const decidedAt = nowIso()
+  // The WHERE clause repeats the pending check: even if two isolates raced
+  // past the read above, only the first UPDATE moves the row.
+  await env.DB.prepare(
+    `UPDATE bulk_applications SET status = ?2, decided_by = ?3, decided_at = ?4
+     WHERE id = ?1 AND status = 'pending'`
+  )
+    .bind(appId, status, deciderId, decidedAt)
+    .run()
+
+  if (decision === 'approve') {
+    const s = await allSettings(env.DB)
+    const ids = parseAllowList(s.bulk_access)
+    if (!ids.includes(app.user_id)) {
+      await setSettings(env.DB, { bulk_access: [...ids, app.user_id].join(' ') })
+      // The applicant's App Home now offers the bulk composer.
+      await republishHome(env, app.user_id).catch(() => {})
+    }
+  }
+
+  try {
+    const dm = await openDm(env, app.user_id)
+    await postMessage(env, {
+      channel: dm,
+      text: decision === 'approve' ? M.bulkAccessGranted : M.bulkAccessDeclined,
+    })
+  } catch (err) {
+    console.error('bulk applicant dm failed', String(err))
+  }
+
+  const line = fmt(
+    decision === 'approve' ? M.bulkAppApprovedLine : M.bulkAppRejectedLine,
+    { admin: deciderId, user: app.user_id }
+  )
+  for (const ref of parseDmRefs(app.dm_refs)) {
+    try {
+      await updateMessage(env, ref.channel, ref.ts, { text: line, blocks: [] })
+    } catch (err) {
+      console.error('bulk apply dm update failed', String(err))
+    }
+  }
+
+  await writeAudit(
+    env.DB,
+    deciderId,
+    decision === 'approve' ? 'bulk_access_grant' : 'bulk_access_deny',
+    app.user_id,
+    `application #${appId}`
+  )
+  return { ok: true, application: { ...app, status, decided_by: deciderId, decided_at: decidedAt } }
 }
 
 // Bulk note templates can personalise each copy with {user.name} and

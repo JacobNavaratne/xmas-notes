@@ -672,8 +672,23 @@
 
   function viewBulk(d) {
     const groups = d.bulkGroups || []
-    if (!groups.length) return '<div class="card panel"><div class="empty-state">No bulk notes yet.</div></div>'
-    return groups.map((g) => {
+    const apps = d.bulkApplications || []
+    const appsPanel = apps.length
+      ? `<div class="card panel" style="margin-bottom:16px">
+          <div class="panel-head"><div><h2>Access applications</h2><p class="muted small">People asking for private bulk access. Approving adds them to the bulk access list; the applicant gets a DM with the outcome.</p></div></div>
+          ${apps.map((a) => `
+            <div class="bulk-meta" style="align-items:center;margin-bottom:10px">
+              <span>Applicant</span>
+              ${personLine(a.user_id, (d.people || []).find((p) => p.user_id === a.user_id)?.label)}
+              ${a.reason ? `<span class="muted small">“${esc(String(a.reason).slice(0, 200))}”</span>` : ''}
+              <span style="flex:1"></span>
+              <button class="btn btn-primary btn-sm" data-app-approve="${a.id}">Approve</button>
+              <button class="btn btn-danger btn-sm" data-app-reject="${a.id}">Reject</button>
+            </div>`).join('')}
+        </div>`
+      : ''
+    if (!groups.length && !apps.length) return '<div class="card panel"><div class="empty-state">No bulk notes yet.</div></div>'
+    return appsPanel + groups.map((g) => {
       const notes = (d.notes || []).filter((n) => n.bulk_group === g.id)
       const ai = bulkAi(d, g.id)
       const senderLabel = (notes[0] && notes[0].sender_label) || g.sender_id
@@ -699,6 +714,16 @@
   }
 
   function bindBulk() {
+    document.querySelectorAll('[data-app-approve]').forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true
+      try { await post(`/admin/api/bulk-applications/${b.dataset.appApprove}/approve`); toast('Approved — the applicant now has bulk access'); await reload() }
+      catch (err) { toast(err.message, true); b.disabled = false }
+    }))
+    document.querySelectorAll('[data-app-reject]').forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true
+      try { await post(`/admin/api/bulk-applications/${b.dataset.appReject}/reject`); toast('Rejected — the applicant has been told'); await reload() }
+      catch (err) { toast(err.message, true); b.disabled = false }
+    }))
     document.querySelectorAll('[data-bulk-approve]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true
       try { await post(`/admin/api/bulk/${b.dataset.bulkApprove}/approve`); toast('Approved all notes in the group'); await reload() }

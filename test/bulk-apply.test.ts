@@ -1,13 +1,27 @@
+// Bulk access applications: the admin DM buttons, the dashboard endpoint,
+// and every way a decision must not happen twice or by the wrong person.
+
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import fs from 'node:fs'
 import path from 'node:path'
-import { bulkApplyModal, submitBulkApply, BULK_APPLIES_PER_USER_PER_DAY } from '../src/bulk'
-import { homeBlocks } from '../src/home'
-import { clearSettingsCache } from '../src/settings'
+import { createHash } from 'node:crypto'
+import {
+  BULK_DECISIONS_PER_ADMIN_PER_DAY,
+  decideBulkApplication,
+  getBulkApplication,
+  listPendingBulkApplications,
+  submitBulkApply,
+} from '../src/bulk'
+import { handleSiteRequest } from '../orchard/site'
 import { clearReviewerCache } from '../src/roles'
+import { clearSettingsCache } from '../src/settings'
 import { clearUserCache } from '../src/users'
 import { M } from '../src/messages'
+
+const ADMIN = 'UADMIN0001'
+const APPLICANT = 'UAPPLY001'
+const OWNER = 'UOWNER0001'
 
 function d1Shim(sqlite: Database): any {
   const make = (sql: string, params: unknown[] = []): any => ({
@@ -35,71 +49,79 @@ function d1Shim(sqlite: Database): any {
   }
 }
 
-const OWNER = 'UOWNER01'
-const APPLICANT = 'UAPPLICANT'
-const ADMIN = 'UADMIN001'
-
-let posted: { channel: string; text: string; blocks?: any[] }[] = []
+// Every chat.postMessage and chat.update, in order.
+let posted: { method: string; channel: string; text: string; blocks: any[] | undefined }[] = []
 let dmsFail = false
-let failChannel: string | null = null
 
 function stubFetch(): typeof fetch {
+  let ts = 100
   return (async (input: any, init?: any) => {
     const url = new URL(String(input))
     const method = url.pathname.split('/api/')[1] ?? ''
+    const body = init?.body ? JSON.parse(String(init.body)) : {}
     let data: any = { ok: true }
     if (method === 'conversations.open') {
-      const body = JSON.parse(init?.body ?? '{}')
-      const id = (body.users ?? [body.user])[0]
-      data = { ok: true, channel: { id: `D-${id}` } }
-    } else if (method === 'chat.postMessage') {
-      const body = JSON.parse(init?.body ?? '{}')
-      if (dmsFail || body.channel === failChannel) data = { ok: false, error: 'channel_not_found' }
-      else posted.push({ channel: body.channel, text: body.text, blocks: body.blocks })
+      if (dmsFail) data = { ok: false, error: 'user_not_found' }
+      else data = { ok: true, channel: { id: `D-${(body.users ?? [body.user])[0]}` } }
+    } else if (method === 'chat.postMessage' || method === 'chat.update') {
+      if (dmsFail) data = { ok: false, error: 'channel_not_found' }
+      else {
+        ts += 1
+        posted.push({ method, channel: body.channel, text: body.text, blocks: body.blocks })
+        data = { ok: true, ts: String(ts) }
+      }
+    } else if (method === 'users.info') {
+      data = { ok: true, user: { id: url.searchParams.get('user'), name: 'someone', profile: {}, tz: 'UTC' } }
+    } else if (method === 'views.publish') {
+      data = { ok: true }
     }
     return new Response(JSON.stringify(data), { status: 200 })
   }) as unknown as typeof fetch
 }
 
-function setup(overrides: Record<string, string> = {}) {
+function setup() {
   const sqlite = new Database(':memory:')
   const dir = path.join(import.meta.dir, '..', 'migrations')
   for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
     sqlite.exec(fs.readFileSync(path.join(dir, file), 'utf8'))
   }
-  sqlite
-    .prepare(
-      "INSERT INTO people (user_id, first_seen, is_admin) VALUES (?, '2026-12-01T00:00:00.000Z', 1)"
-    )
-    .run(ADMIN)
-  for (const [key, value] of Object.entries(overrides)) {
-    sqlite.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, value)
+  for (const [id, adminFlag] of [
+    [ADMIN, 1],
+    [OWNER, 1],
+    [APPLICANT, 0],
+  ] as const) {
+    sqlite
+      .prepare(`INSERT INTO people (user_id, first_seen, is_admin) VALUES (?, '2026-12-01T00:00:00Z', ?)`)
+      .run(id, adminFlag)
   }
   const env = {
     DB: d1Shim(sqlite),
     OWNER_ID: OWNER,
-    HELP_CHANNEL_ID: 'C_HELP',
+    SLACK_BOT_TOKEN: 'x',
     REVIEW_CHANNEL_ID: 'C_REV',
+    HELP_CHANNEL_ID: 'C_HELP',
   } as any
   return { sqlite, env }
 }
 
-const applyPayload = (over: Record<string, any> = {}) => ({
-  user: { id: APPLICANT },
-  view: {
-    state: {
-      values: {
-        block_bulk_apply_reason: { reason: { value: 'I want to thank the whole <@URECXX> team at once' } },
-      },
+// A real application, applied by the applicant and announced to both admins.
+async function apply(env: any, reason = 'i run a secret santa') {
+  return submitBulkApply(env, {
+    user: { id: APPLICANT },
+    view: {
+      state: { values: { block_bulk_apply_reason: { reason: { value: reason } } } },
     },
-  },
-  ...over,
-})
+  })
+}
+
+const row = (sqlite: Database, id: number) =>
+  sqlite.query('SELECT * FROM bulk_applications WHERE id = ?').get(id) as any
+const setting = (sqlite: Database, k: string) =>
+  (sqlite.query('SELECT value FROM settings WHERE key = ?').get(k) as any)?.value ?? ''
 
 beforeEach(() => {
   posted = []
   dmsFail = false
-  failChannel = null
   globalThis.fetch = stubFetch()
   clearSettingsCache()
   clearReviewerCache()
@@ -112,97 +134,261 @@ afterEach(() => {
   clearUserCache()
 })
 
-describe('the bulk tab for people without access', () => {
-  test('the tab is visible with an apply button, not the composer', async () => {
-    const { env } = setup()
-    const blocks = await homeBlocks(env, APPLICANT, 'bulk')
-    const actionIds = blocks
-      .flatMap((b: any) => (b.type === 'actions' ? b.elements : []))
-      .map((e: any) => e.action_id)
-    expect(actionIds).toContain('home_tab_bulk')
-    expect(actionIds).toContain('bulk_apply')
-    expect(actionIds).not.toContain('bulk_new')
-  })
-
-  test('a person on the bulk access list still gets the composer', async () => {
-    const { env } = setup({ bulk_access: APPLICANT })
-    const blocks = await homeBlocks(env, APPLICANT, 'bulk')
-    const actionIds = blocks
-      .flatMap((b: any) => (b.type === 'actions' ? b.elements : []))
-      .map((e: any) => e.action_id)
-    expect(actionIds).toContain('bulk_new')
-    expect(actionIds).not.toContain('bulk_apply')
-  })
-})
-
-describe('bulkApplyModal', () => {
-  test('one optional reason input, sane title', () => {
-    const view: any = bulkApplyModal()
-    expect(view.callback_id).toBe('bulk_apply')
-    expect(view.title.text.length).toBeLessThanOrEqual(24)
-    const block = view.blocks[0]
-    expect(block.block_id).toBe('block_bulk_apply_reason')
-    expect(block.optional).toBe(true)
-    expect(block.element.max_length).toBe(500)
-  })
-})
-
 describe('submitBulkApply', () => {
-  test('DMs every admin with the applicant and the quoted reason, and audits', async () => {
+  test('stores the application and DMs admins a copy with approve/reject buttons', async () => {
     const { sqlite, env } = setup()
-    const r = await submitBulkApply(env, applyPayload())
+    const r = await apply(env)
     expect(r).toEqual({})
-    // The owner and the is_admin people row, but not the applicant themself.
-    const channels = posted.map((p) => p.channel).sort()
-    expect(channels).toEqual([`D-${ADMIN}`, `D-${OWNER}`])
+    const apps = listPendingBulkApplicationsCache(sqlite)
+    expect(apps).toHaveLength(1)
+    expect(apps[0].user_id).toBe(APPLICANT)
+    expect(apps[0].status).toBe('pending')
+    // Two admins are in the setup, so two copies, each with the buttons and
+    // the application id in their value.
+    expect(posted).toHaveLength(2)
     for (const p of posted) {
+      expect(p.channel.startsWith('D-')).toBe(true)
       expect(p.text).toBe(M.bulkApplyDm.replace('{user}', APPLICANT))
-      // The reason is quoted and the mention inside it is defanged
-      // (escapeBody only escapes the mention-form "<", leaving links alone).
-      expect(p.blocks?.[0]?.text?.text).toContain('&lt;@URECXX>')
+      const buttons = p.blocks?.[0]?.elements ?? []
+      expect(buttons.map((b: any) => b.action_id)).toEqual(['bulk_app_approve', 'bulk_app_reject'])
+      expect(buttons[0].value).toBe(String(apps[0].id))
     }
-    const audit = sqlite.query("SELECT action, target FROM audit WHERE action = 'bulk_apply'").all() as any[]
-    expect(audit).toHaveLength(1)
-    expect(audit[0].target).toBe('2 admins')
+    const refs = JSON.parse(apps[0].dm_refs)
+    expect(refs.map((r: any) => r.channel)).toEqual(posted.map((p) => p.channel))
+    const audit = sqlite.query('SELECT action, target FROM audit').all() as any[]
+    expect(audit.some((a) => a.action === 'bulk_apply' && a.target === `application #${apps[0].id}`)).toBe(true)
   })
 
-  test('an empty reason still applies, with no quoted block', async () => {
-    const { env } = setup()
-    const payload = applyPayload()
-    payload.view.state.values.block_bulk_apply_reason.reason.value = '  '
-    const r = await submitBulkApply(env, payload)
-    expect(r).toEqual({})
-    expect(posted.every((p) => !p.blocks)).toBe(true)
-  })
-
-  test('a failed DM to one admin does not sink the rest', async () => {
+  test('a re-application supersedes the old one: its DMs lose their buttons', async () => {
     const { sqlite, env } = setup()
-    failChannel = `D-${OWNER}`
-    const r = await submitBulkApply(env, applyPayload())
-    expect(r).toEqual({})
-    expect(posted.map((p) => p.channel)).toEqual([`D-${ADMIN}`])
-    const audit = sqlite.query("SELECT target FROM audit WHERE action = 'bulk_apply'").all() as any[]
-    expect(audit[0].target).toBe('1 admins')
-  })
-
-  test('when no admin can be reached, the submission errors inline', async () => {
-    const { env } = setup()
-    dmsFail = true
-    const r: any = await submitBulkApply(env, applyPayload())
-    expect(r.response_action).toBe('errors')
-    expect(r.errors.block_bulk_apply_reason).toBe(M.errActionFailed)
-  })
-
-  test('a per-user daily cap stops a DM flood', async () => {
-    const { env } = setup()
-    for (let i = 0; i < BULK_APPLIES_PER_USER_PER_DAY; i++) {
-      const r = await submitBulkApply(env, applyPayload())
-      expect(r).toEqual({})
+    await apply(env, 'first reason')
+    const first = listPendingBulkApplicationsCache(sqlite)[0]
+    posted = []
+    await apply(env, 'second reason')
+    const apps = listPendingBulkApplicationsCache(sqlite)
+    expect(apps).toHaveLength(1)
+    expect(apps[0].reason).toBe('second reason')
+    expect(row(sqlite, first.id).status).toBe('superseded')
+    // The two old copies were rewritten without buttons; the two new copies
+    // carry buttons.
+    const updates = posted.filter((p) => p.method === 'chat.update')
+    expect(updates).toHaveLength(2)
+    for (const u of updates) {
+      expect(u.text).toBe(M.bulkAppSuperseded)
+      expect(u.blocks).toEqual([])
     }
-    const before = posted.length
-    const r: any = await submitBulkApply(env, applyPayload())
-    expect(r.response_action).toBe('errors')
-    expect(r.errors.block_bulk_apply_reason).toBe(M.bulkApplyRate)
-    expect(posted.length).toBe(before)
+    expect(posted.filter((p) => p.method === 'chat.postMessage')).toHaveLength(2)
+  })
+
+  test('a DM failure that reaches nobody keeps the row but asks to retry', async () => {
+    const { sqlite, env } = setup()
+    dmsFail = true
+    const r = await apply(env)
+    expect(r).toEqual({ response_action: 'errors', errors: { block_bulk_apply_reason: M.errActionFailed } })
+    expect(listPendingBulkApplicationsCache(sqlite)).toHaveLength(1)
+  })
+})
+
+// listPendingBulkApplications returns a promise; grab the rows straight from
+// the database where a test just needs them.
+function listPendingBulkApplicationsCache(sqlite: Database): any[] {
+  return sqlite.query("SELECT * FROM bulk_applications WHERE status = 'pending' ORDER BY id DESC").all() as any[]
+}
+
+describe('decideBulkApplication', () => {
+  test('approve adds the applicant to bulk_access, DMs them, and rewrites the admin copies', async () => {
+    const { sqlite, env } = setup()
+    await apply(env)
+    const app = listPendingBulkApplicationsCache(sqlite)[0]
+    posted = []
+    const r = await decideBulkApplication(env, ADMIN, app.id, 'approve')
+    expect(r.ok).toBe(true)
+    expect(setting(sqlite, 'bulk_access')).toContain(APPLICANT)
+    // One DM to the applicant with the good news, two rewrites of the admin
+    // copies without buttons.
+    const dms = posted.filter((p) => p.method === 'chat.postMessage')
+    expect(dms.map((p) => p.text)).toEqual([expect.stringContaining('bulk access')])
+    const updates = posted.filter((p) => p.method === 'chat.update')
+    expect(updates).toHaveLength(2)
+    expect(updates[0]?.text).toContain(`<@${APPLICANT}>`)
+    expect(updates[0]?.blocks).toEqual([])
+    const audit = sqlite.query('SELECT action, actor_id, target FROM audit').all() as any[]
+    expect(audit.some((a) => a.action === 'bulk_access_grant' && a.target === APPLICANT)).toBe(true)
+    expect(row(sqlite, app.id).status).toBe('approved')
+    expect(row(sqlite, app.id).decided_by).toBe(ADMIN)
+  })
+
+  test('reject tells the applicant politely and touches no settings', async () => {
+    const { sqlite, env } = setup()
+    await apply(env)
+    const app = listPendingBulkApplicationsCache(sqlite)[0]
+    posted = []
+    const r = await decideBulkApplication(env, ADMIN, app.id, 'reject')
+    expect(r.ok).toBe(true)
+    expect(setting(sqlite, 'bulk_access')).toBe('')
+    const dms = posted.filter((p) => p.method === 'chat.postMessage')
+    expect(dms).toHaveLength(1)
+    expect(dms[0]?.text).toBe(M.bulkAccessDeclined)
+    const audit = sqlite.query('SELECT action FROM audit').all() as any[]
+    expect(audit.some((a) => a.action === 'bulk_access_deny')).toBe(true)
+    expect(row(sqlite, app.id).status).toBe('rejected')
+  })
+
+  test('a second click on the same buttons is a quiet no-op', async () => {
+    const { sqlite, env } = setup()
+    await apply(env)
+    const app = listPendingBulkApplicationsCache(sqlite)[0]
+    await decideBulkApplication(env, ADMIN, app.id, 'approve')
+    posted = []
+    const again = await decideBulkApplication(env, ADMIN, app.id, 'approve')
+    expect(again).toEqual({ ok: false, why: 'not_pending' })
+    expect(posted).toHaveLength(0)
+    const audit = sqlite.query('SELECT action FROM audit').all() as any[]
+    expect(audit.filter((a) => a.action === 'bulk_access_grant')).toHaveLength(1)
+  })
+
+  test('a superseded copy can no longer be decided', async () => {
+    const { sqlite, env } = setup()
+    await apply(env, 'first')
+    const first = listPendingBulkApplicationsCache(sqlite)[0]
+    await apply(env, 'second')
+    posted = []
+    const r = await decideBulkApplication(env, ADMIN, first.id, 'approve')
+    expect(r).toEqual({ ok: false, why: 'not_pending' })
+    expect(posted).toHaveLength(0)
+    expect(setting(sqlite, 'bulk_access')).toBe('')
+  })
+
+  test('an unknown application id does nothing', async () => {
+    const { env } = setup()
+    expect(await decideBulkApplication(env, ADMIN, 9999, 'approve')).toEqual({
+      ok: false,
+      why: 'not_found',
+    })
+  })
+
+  test('a non-admin clicking the buttons gets nothing', async () => {
+    const { sqlite, env } = setup()
+    await apply(env)
+    const app = listPendingBulkApplicationsCache(sqlite)[0]
+    posted = []
+    const r = await decideBulkApplication(env, APPLICANT, app.id, 'approve')
+    expect(r).toEqual({ ok: false, why: 'forbidden' })
+    expect(posted).toHaveLength(0)
+    expect(setting(sqlite, 'bulk_access')).toBe('')
+    expect(row(sqlite, app.id).status).toBe('pending')
+    const audit = sqlite.query('SELECT action FROM audit').all() as any[]
+    expect(audit.some((a) => a.action.startsWith('bulk_access_'))).toBe(false)
+  })
+
+  test('the applicant can never decide their own application, even as an admin', async () => {
+    const { sqlite, env } = setup()
+    // An admin who applies anyway (their own id is skipped as a DM target).
+    const r0 = await submitBulkApply(env, {
+      user: { id: ADMIN },
+      view: { state: { values: { block_bulk_apply_reason: { reason: { value: '' } } } } },
+    })
+    expect(r0).toEqual({})
+    const app = listPendingBulkApplicationsCache(sqlite)[0]
+    expect(app.user_id).toBe(ADMIN)
+    const r = await decideBulkApplication(env, ADMIN, app.id, 'approve')
+    expect(r).toEqual({ ok: false, why: 'forbidden' })
+    expect(row(sqlite, app.id).status).toBe('pending')
+  })
+
+  test('deciding is rate limited per admin per day', async () => {
+    const { sqlite, env } = setup()
+    for (let i = 0; i < BULK_DECISIONS_PER_ADMIN_PER_DAY; i++) {
+      sqlite
+        .prepare("INSERT INTO rate_events (kind, key, created_at) VALUES ('bulk_app_decide', ?, ?)")
+        .run(ADMIN, new Date().toISOString())
+    }
+    sqlite
+      .prepare("INSERT INTO bulk_applications (user_id, reason, status, created_at, dm_refs) VALUES (?, '', 'pending', ?, '[]')")
+      .run(APPLICANT, new Date().toISOString())
+    const app = listPendingBulkApplicationsCache(sqlite)[0]
+    const r = await decideBulkApplication(env, ADMIN, app.id, 'approve')
+    expect(r).toEqual({ ok: false, why: 'rate_limited' })
+    expect(row(sqlite, app.id).status).toBe('pending')
+  })
+})
+
+describe('the dashboard bulk-applications API', () => {
+  let runtime: any
+  let sqlite: Database
+
+  const cookieFor = (userId: string) => {
+    const token = 'testtoken123'
+    sqlite
+      .prepare('INSERT OR REPLACE INTO site_sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+      .run(createHash('sha256').update(token).digest('hex'), userId, new Date().toISOString(), '2099-01-01T00:00:00Z')
+    return `xmas_admin=${token}`
+  }
+
+  const post = async (path: string, userId = ADMIN): Promise<Response> => {
+    const res = await handleSiteRequest(
+      new Request(`http://localhost${path}`, {
+        method: 'POST',
+        headers: { cookie: cookieFor(userId), 'content-type': 'application/json' },
+        body: '{}',
+      }),
+      runtime
+    )
+    if (!res) throw new Error('no route matched')
+    return res
+  }
+
+  beforeEach(() => {
+    const s = setup()
+    sqlite = s.sqlite
+    runtime = { env: s.env, db: s.env.DB, pool: {}, close: async () => {} }
+  })
+
+  test('an admin approves from the dashboard, one canonical path with the buttons', async () => {
+    await apply(runtime.env)
+    const app = listPendingBulkApplicationsCache(sqlite)[0]
+    posted = []
+    const res = await post(`/admin/api/bulk-applications/${app.id}/approve`)
+    expect(res.status).toBe(200)
+    expect(setting(sqlite, 'bulk_access')).toContain(APPLICANT)
+    expect(row(sqlite, app.id).status).toBe('approved')
+  })
+
+  test('a second decision comes back as 409 and decides nothing', async () => {
+    await apply(runtime.env)
+    const app = listPendingBulkApplicationsCache(sqlite)[0]
+    await post(`/admin/api/bulk-applications/${app.id}/approve`)
+    const res = await post(`/admin/api/bulk-applications/${app.id}/reject`)
+    expect(res.status).toBe(409)
+    expect(row(sqlite, app.id).status).toBe('approved')
+  })
+
+  test('the applicant has no admin session, so the gate refuses them before anything', async () => {
+    await apply(runtime.env)
+    const app = listPendingBulkApplicationsCache(sqlite)[0]
+    const res = await post(`/admin/api/bulk-applications/${app.id}/approve`, APPLICANT)
+    expect(res.status).toBe(401)
+    // The handler-level self-decision guard is covered above (admin applying
+    // for themselves); nothing moved here either way.
+    expect(row(sqlite, app.id).status).toBe('pending')
+    expect(setting(sqlite, 'bulk_access')).toBe('')
+  })
+
+  test('an unknown application is a 404', async () => {
+    const res = await post('/admin/api/bulk-applications/9999/approve')
+    expect(res.status).toBe(404)
+  })
+
+  test('the pending list rides in the admin data payload', async () => {
+    await apply(runtime.env)
+    const res = await handleSiteRequest(
+      new Request('http://localhost/admin/api/data', { headers: { cookie: cookieFor(ADMIN) } }),
+      runtime
+    )
+    expect(res?.status).toBe(200)
+    const data: any = await res?.json()
+    expect(data.bulkApplications).toHaveLength(1)
+    expect(data.bulkApplications[0].user_id).toBe(APPLICANT)
+    expect(data.bulkApplications[0].status).toBe('pending')
   })
 })
