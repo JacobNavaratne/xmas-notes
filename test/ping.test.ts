@@ -8,6 +8,7 @@ import { homeBlocks } from '../src/home'
 import { handleSiteRequest } from '../orchard/site'
 import { clearSettingsCache } from '../src/settings'
 import { clearReviewerCache } from '../src/roles'
+import { clearUserCache } from '../src/users'
 import { M } from '../src/messages'
 
 function d1Shim(sqlite: Database): any {
@@ -42,6 +43,7 @@ const PUBLIC_CHANNEL = 'C_PUBLIC01'
 // Captures every chat.postMessage the code sends, in order.
 let posted: { channel: string; text: string }[] = []
 let slackFails = false
+let usersFail = false
 
 function stubFetch(): typeof fetch {
   return (async (input: any, init?: any) => {
@@ -55,9 +57,12 @@ function stubFetch(): typeof fetch {
         posted.push({ channel: body.channel, text: body.text })
       }
     } else if (method === 'users.info') {
-      data = {
-        ok: true,
-        user: { id: url.searchParams.get('user'), name: 'someone', profile: {}, tz: 'UTC' },
+      if (usersFail) data = { ok: false, error: 'rate_limited' }
+      else {
+        data = {
+          ok: true,
+          user: { id: url.searchParams.get('user'), name: 'someone', profile: {}, tz: 'UTC' },
+        }
       }
     }
     return new Response(JSON.stringify(data), { status: 200 })
@@ -96,14 +101,17 @@ const opts = (over: Partial<PingOptions> = {}): PingOptions => ({
 beforeEach(() => {
   posted = []
   slackFails = false
+  usersFail = false
   globalThis.fetch = stubFetch()
   clearSettingsCache()
   clearReviewerCache()
+  clearUserCache()
 })
 
 afterEach(() => {
   clearSettingsCache()
   clearReviewerCache()
+  clearUserCache()
 })
 
 describe('composePing', () => {
@@ -133,6 +141,24 @@ describe('composePing', () => {
 
   test('@here maps to the here broadcast token', () => {
     expect(composePing(opts({ mention: 'here', style: 'separate' }))[1]).toBe('<!here>')
+  })
+
+  test('mrkdwn formatting passes through untouched', () => {
+    const text = composePing(
+      opts({ message: '*bold* _ital_ ~strike~ `code`', mention: '', style: 'inline' })
+    )[0]
+    expect(text).toBe('*bold* _ital_ ~strike~ `code`')
+  })
+
+  test('a dashboard credit rides directly under the message body', () => {
+    const credit = 'sent from the admin dashboard by @jacob'
+    expect(composePing(opts(), credit)).toEqual(['notes close soon!\n\n_sent from the admin dashboard by @jacob_\n\n<!channel>'])
+    expect(composePing(opts({ style: 'separate', threadEmoji: true }), 'credit')).toEqual([
+      'notes close soon!\n\n_credit_',
+      '<!channel>',
+      ':thread:',
+    ])
+    expect(composePing(opts({ mention: '' }), 'credit')).toEqual(['notes close soon!\n\n_credit_'])
   })
 })
 
@@ -352,7 +378,13 @@ describe('the dashboard ping API, end to end', () => {
     const data: any = await res.json()
     expect(data.ok).toBe(true)
     expect(data.messages).toBe(3)
-    expect(posted.map((p) => p.text)).toEqual(['the event is live!', '<!channel>', ':thread:'])
+    // The dashboard signs its pings: the stubbed users.info name resolves to
+    // "someone", so the credit rides under the message body.
+    expect(posted.map((p) => p.text)).toEqual([
+      'the event is live!\n\n_sent from the admin dashboard by @someone_',
+      '<!channel>',
+      ':thread:',
+    ])
     expect(posted.every((p) => p.channel === PUBLIC_CHANNEL)).toBe(true)
     const audit = sqlite.query('SELECT action FROM audit').all() as any[]
     expect(audit.some((a) => a.action === 'ping')).toBe(true)
@@ -362,6 +394,13 @@ describe('the dashboard ping API, end to end', () => {
     const res = await post({ message: '  ' })
     expect(res.status).toBe(400)
     expect(posted).toHaveLength(0)
+  })
+
+  test('a failed name lookup still sends, just without the credit', async () => {
+    usersFail = true
+    const res = await post({ message: 'hi', mention: '', style: 'inline', threadEmoji: false })
+    expect(res.status).toBe(200)
+    expect(posted.map((p) => p.text)).toEqual(['hi'])
   })
 
   test('a Slack failure comes back as a 502 with the Slack error named', async () => {

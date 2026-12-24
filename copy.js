@@ -305,7 +305,8 @@ export default {
   // --- admin channel ping ---
   adminPingButton: "Ping the channel",
   pingModalTitle: "Channel ping",
-  pingIntro: "posts to the main public channel as the bot, exactly as written. the format below is remembered for next time.",
+  pingIntro:
+    "posts to the main public channel as the bot. slack formatting works: *bold* _italic_ ~strike~ `code` <https://example.com|link>. the @ping format below is remembered for next time; typing @here in the text will not ping anyone.",
   pingMessageLabel: "Message",
   pingMentionLabel: "Ping",
   pingMentionNone: "no @ping - message only",
@@ -322,6 +323,7 @@ export default {
   pingErrMention: "that ping choice is not one of the options.",
   pingErrStyle: "that ping style is not one of the options.",
   pingSend: "Send ping",
+  pingAttribution: "sent from the admin dashboard by @{name}",
   // --- admin settings modal ---
   settingsModalTitle: "Settings",
   setGroupSchedule: "Schedule",
