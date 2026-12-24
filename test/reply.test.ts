@@ -11,6 +11,7 @@ import { BODY_MAX, afterNoteInserted } from '../src/flow-send'
 import { openReply, replyComposeModal, submitReply } from '../src/flow-reply'
 import { buildDeliveryMessages } from '../src/delivery'
 import { getNote, insertNote } from '../src/notes'
+import { pendingCard } from '../src/cards'
 import { clearSettingsCache } from '../src/settings'
 import { clearUserCache } from '../src/users'
 import { clearReviewerCache } from '../src/roles'
@@ -286,6 +287,23 @@ describe('submitting a reply', () => {
 })
 
 describe('the delivered reply', () => {
+  test('the review card marks a reply as a reply to the original note', () => {
+    const blocks = pendingCard(
+      {
+        id: 21,
+        sender_id: RECIP,
+        recipient_id: SANTA,
+        body: 'a reply body',
+        anonymous: 1,
+        reply_to: 4,
+      } as any,
+      { n: 1, cap: 3, recipientName: `<@${SANTA}>`, images: [] }
+    )
+    const json = JSON.stringify(blocks)
+    expect(json).toContain(fmt(M.cardReplyContext, { id: 4 }))
+    expect(json).toContain('#4')
+  })
+
   test('a reply chain is allowed: each reply is itself an anonymous note', async () => {
     const { env } = setup()
     const original = await sentAnonymousNote(env)
