@@ -6,7 +6,9 @@ import { runCron } from '../src/cron'
 import { createOrchardRuntime } from './env'
 
 async function main(): Promise<void> {
-  const runtime = await createOrchardRuntime()
+  // The server applies the schema on boot. Running it every minute would take
+  // exclusive locks on notes while people are using it.
+  const runtime = await createOrchardRuntime({ applySchema: false })
   try {
     await runCron(runtime.env)
     console.log('orchard cron ok', new Date().toISOString())

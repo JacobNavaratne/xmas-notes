@@ -64,9 +64,11 @@ import {
   cleanCardBody,
   normalizeCardOptions,
   renderCardPdf,
+  RenderBusyError,
   type CardNote,
   type CardOptions,
 } from './card-pdf'
+import { bestName, isSlackId, lookupNames } from './names'
 import type { OrchardRuntime } from './env'
 
 const SESSION_COOKIE = 'xmas_admin'
@@ -175,7 +177,12 @@ function parseCookies(header: string | null): Record<string, string> {
     if (idx < 0) continue
     const key = part.slice(0, idx).trim()
     const value = part.slice(idx + 1).trim()
-    if (key) out[key] = decodeURIComponent(value)
+    if (!key) continue
+    try {
+      out[key] = decodeURIComponent(value)
+    } catch {
+      out[key] = value
+    }
   }
   return out
 }
@@ -383,6 +390,32 @@ function notifyCardGeneration(
   })
 }
 
+// Anyone with a card link can reload it all day, so hit notices are throttled:
+// one per card per day, and a hard hourly ceiling across all cards.
+const HIT_PER_CARD_MS = DAY_MS
+const HITS_PER_HOUR = 20
+const hitNotified = new Map<string, number>()
+let hitTimes: number[] = []
+
+export function clearCardHitThrottle(): void {
+  hitNotified.clear()
+  hitTimes = []
+}
+
+function allowCardHitNotice(cardUrl: string): boolean {
+  const now = Date.now()
+  if (now - (hitNotified.get(cardUrl) ?? 0) < HIT_PER_CARD_MS) return false
+  hitTimes = hitTimes.filter((t) => now - t < HOUR_MS)
+  if (hitTimes.length >= HITS_PER_HOUR) return false
+  hitTimes.push(now)
+  hitNotified.set(cardUrl, now)
+  if (hitNotified.size > 5000) {
+    const oldest = hitNotified.keys().next().value
+    if (oldest) hitNotified.delete(oldest)
+  }
+  return true
+}
+
 function notifyCardHit(
   env: Env,
   ownerId: string,
@@ -390,7 +423,7 @@ function notifyCardHit(
   cardUrl: string,
   request: Request
 ): void {
-  if (!env.SLACK_BOT_TOKEN) return
+  if (!env.SLACK_BOT_TOKEN || !allowCardHitNotice(cardUrl)) return
   fireAndForget(async () => {
     const details = await clientDetails(request)
     await reviewNotice(
@@ -952,23 +985,47 @@ async function loadCardUser(
   env: Env,
   userId: string
 ): Promise<{ userId: string; name: string; toName: string }> {
-  const me = await env.DB
+  let me = await env.DB
     .prepare('SELECT display, real, name FROM user_names WHERE user_id = ?1')
     .bind(userId)
     .first<{ display?: string; real?: string; name?: string }>()
     .catch(() => null)
+  if (!me?.display?.trim() && !me?.real?.trim() && !me?.name?.trim()) {
+    me = (await lookupNames(env, [userId], { urgent: true, budgetMs: 3000 })).get(userId) ?? null
+  }
   const display = me?.display?.trim() || ''
   const real = me?.real?.trim() || ''
   const slackName = me?.name?.trim() || ''
   const name = display || real || slackName || userId
-  const rawTo = real || display || slackName || userId
-  // Slack stores some names all-lowercase; the printed card looks better with
-  // the usual initial capitals when the name has no capitals of its own.
-  const toName =
-    rawTo === rawTo.toLowerCase()
-      ? rawTo.replace(/(^|[\s'-])\p{L}/gu, (m) => m.toUpperCase())
-      : rawTo
+  const toName = titleName(real || display || slackName || userId)
   return { userId, name, toName }
+}
+
+// Slack stores some names all-lowercase; the printed card looks better with
+// the usual initial capitals when the name has no capitals of its own.
+function titleName(raw: string): string {
+  return raw === raw.toLowerCase()
+    ? raw.replace(/(^|[\s'-])\p{L}/gu, (m) => m.toUpperCase())
+    : raw
+}
+
+// Cards saved while a name was unknown hold the raw Slack id. Swap in the name
+// at render time; the printed card never shows an id.
+async function namedCard(
+  env: Env,
+  toName: string,
+  notes: CardNote[]
+): Promise<{ toName: string; notes: CardNote[] }> {
+  const ids = [toName, ...notes.map((n) => n.sender)].filter(isSlackId)
+  if (ids.length === 0) return { toName, notes }
+  const names = await lookupNames(env, ids, { urgent: true, budgetMs: 3000 })
+  const to = names.get(toName)
+  return {
+    toName: isSlackId(toName) ? titleName(to?.real || bestName(to) || 'you') : toName,
+    notes: notes.map((n) =>
+      isSlackId(n.sender) ? { ...n, sender: bestName(names.get(n.sender)) || 'someone' } : n
+    ),
+  }
 }
 
 async function loadReceivedNotes(env: Env, userId: string): Promise<CardNoteRow[]> {
@@ -982,6 +1039,13 @@ async function loadReceivedNotes(env: Env, userId: string): Promise<CardNoteRow[
     )
     .bind(userId)
     .all<Record<string, unknown>>()
+  const names = await lookupNames(
+    env,
+    (rows.results ?? [])
+      .filter((n) => n.anonymous !== 1 && nameOf(n, 'sender', 'sender_id') === String(n.sender_id ?? ''))
+      .map((n) => String(n.sender_id ?? '')),
+    { urgent: true, budgetMs: 3000 }
+  )
   return (rows.results ?? []).map((n) => {
     const anonymous = n.anonymous === 1
     const sender = anonymous
@@ -989,6 +1053,7 @@ async function loadReceivedNotes(env: Env, userId: string): Promise<CardNoteRow[
       : String(n.sender_display ?? '').trim() ||
         String(n.sender_real ?? '').trim() ||
         String(n.sender_name ?? '').trim() ||
+        bestName(names.get(String(n.sender_id ?? ''))) ||
         String(n.sender_id ?? '')
     return {
       id: Number(n.id),
@@ -1165,13 +1230,28 @@ async function createCardGeneration(
 const PUBLIC_STATS_TTL_MS = 30_000
 let publicStatsCache: { at: number; value: Record<string, unknown> } | null = null
 
+let publicStatsInFlight: Promise<Record<string, unknown>> | null = null
+
+export function clearStatsCache(): void {
+  publicStatsCache = null
+  publicStatsInFlight = null
+  orchardStatsCache = null
+}
+
 export async function publicStats(env: Env): Promise<Record<string, unknown>> {
   if (publicStatsCache && Date.now() - publicStatsCache.at < PUBLIC_STATS_TTL_MS) {
     return publicStatsCache.value
   }
-  const value = await computePublicStats(env)
-  publicStatsCache = { at: Date.now(), value }
-  return value
+  // Everyone who arrives while the numbers are being counted shares that count.
+  publicStatsInFlight ??= computePublicStats(env)
+    .then((value) => {
+      publicStatsCache = { at: Date.now(), value }
+      return value
+    })
+    .finally(() => {
+      publicStatsInFlight = null
+    })
+  return publicStatsInFlight
 }
 
 async function computePublicStats(env: Env): Promise<Record<string, unknown>> {
@@ -1230,6 +1310,8 @@ async function computePublicStats(env: Env): Promise<Record<string, unknown>> {
   } catch {
     // fall back to ids; Cachet fills names in the browser
   }
+  const unnamed = [...tallies, ...sendersBoard].map((t) => t.user_id).filter((id) => !names.has(id))
+  for (const [id, found] of await lookupNames(env, unnamed)) names.set(id, bestName(found))
   const leaderboard = tallies.map((t) => ({
     userId: t.user_id,
     name: names.get(t.user_id) || 'a reviewer',
@@ -1360,6 +1442,11 @@ export async function computeDeliveries(env: Env): Promise<DeliverySummary> {
       const day = new Date(Date.now() - i * 86400_000).toISOString().slice(0, 10)
       daily.push({ day, n: dailyMap.get(day) ?? 0 })
     }
+    const recentRows = recent.results ?? []
+    await fillNames(env, recentRows, [
+      ['recipient', 'recipient_id'],
+      ['sender', 'sender_id'],
+    ])
     return {
       sent: count(sent),
       sentToday: count(sentToday),
@@ -1368,7 +1455,7 @@ export async function computeDeliveries(env: Env): Promise<DeliverySummary> {
       thanks: count(thanks),
       failed24h: count(failed),
       daily,
-      recent: (recent.results ?? []).map((row) => ({
+      recent: recentRows.map((row) => ({
         id: Number(row.id),
         recipient_id: String(row.recipient_id ?? ''),
         recipient_label: nameOf(row, 'recipient', 'recipient_id'),
@@ -1423,6 +1510,7 @@ export async function computeCards(env: Env): Promise<CardsSummary> {
         )
         .all<Record<string, unknown>>(),
     ])
+    await fillNames(env, recent.results ?? [], [['user', 'user_id']])
     return {
       generations: Number(totals?.n ?? 0),
       makers: Number(totals?.makers ?? 0),
@@ -1458,7 +1546,18 @@ function readTextFile(file: string): string {
   }
 }
 
-export async function orchardStats(env: Env): Promise<Record<string, unknown>> {
+const ORCHARD_STATS_TTL_MS = 5_000
+let orchardStatsCache: { at: number; db: D1Database; value: Promise<Record<string, unknown>> } | null = null
+
+export function orchardStats(env: Env): Promise<Record<string, unknown>> {
+  const hit = orchardStatsCache
+  if (hit && hit.db === env.DB && Date.now() - hit.at < ORCHARD_STATS_TTL_MS) return hit.value
+  const value = computeOrchardStats(env)
+  orchardStatsCache = { at: Date.now(), db: env.DB, value }
+  return value
+}
+
+async function computeOrchardStats(env: Env): Promise<Record<string, unknown>> {
   let memBytes = 0
   let memMax = 0
   const memCurrent = readTextFile('/sys/fs/cgroup/memory.current')
@@ -1518,6 +1617,32 @@ function nameOf(row: Record<string, unknown>, prefix: string, idKey: string): st
   return String(row[idKey] ?? '')
 }
 
+// Fills the name columns of joined rows that user_names knew nothing about.
+async function fillNames(
+  env: Env,
+  rows: Record<string, unknown>[],
+  fields: [prefix: string, idKey: string][]
+): Promise<void> {
+  const missing: { row: Record<string, unknown>; prefix: string; id: string }[] = []
+  for (const row of rows) {
+    for (const [prefix, idKey] of fields) {
+      const id = String(row[idKey] ?? '')
+      if (id && nameOf(row, prefix, idKey) === id) missing.push({ row, prefix, id })
+    }
+  }
+  if (missing.length === 0) return
+  const names = await lookupNames(env, missing.map((m) => m.id))
+  for (const { row, prefix, id } of missing) {
+    const found = names.get(id)
+    if (!found) continue
+    for (const key of ['display', 'real', 'name'] as const) row[`${prefix}_${key}`] = found[key]
+  }
+}
+
+// The dashboard searches, counts and groups in the browser, so it needs every
+// row. The bound is only there to stop a runaway table.
+const ADMIN_ROW_LIMIT = 10_000
+
 async function adminData(env: Env, session: SessionInfo): Promise<Record<string, unknown>> {
   // Same rule as the review channel: nobody reads their own surprise. Notes
   // addressed to the admin who is looking are left out of the list.
@@ -1535,7 +1660,7 @@ async function adminData(env: Env, session: SessionInfo): Promise<Record<string,
          LEFT JOIN user_names s ON s.user_id = n.sender_id
          LEFT JOIN user_names r ON r.user_id = n.recipient_id
          WHERE n.recipient_id <> ?1
-         ORDER BY n.id DESC LIMIT 500`
+         ORDER BY n.id DESC LIMIT ${ADMIN_ROW_LIMIT}`
       )
       .bind(session.userId)
       .all<Record<string, unknown>>(),
@@ -1543,7 +1668,7 @@ async function adminData(env: Env, session: SessionInfo): Promise<Record<string,
       .prepare(
         `SELECT p.*, u.name AS slack_name, u.display AS slack_display, u.real AS slack_real
          FROM people p LEFT JOIN user_names u ON u.user_id = p.user_id
-         ORDER BY p.first_seen DESC LIMIT 500`
+         ORDER BY p.first_seen DESC LIMIT ${ADMIN_ROW_LIMIT}`
       )
       .all<Record<string, unknown>>(),
     listRecentBulkGroups(env.DB, 60),
@@ -1557,6 +1682,12 @@ async function adminData(env: Env, session: SessionInfo): Promise<Record<string,
     computeCards(env),
     listPendingBulkApplications(env.DB),
   ])
+  // One call so the whole page waits for one lookup budget, not one per list.
+  const noteNames = fillNames(env, notes.results ?? [], [
+    ['sender', 'sender_id'],
+    ['recipient', 'recipient_id'],
+  ])
+  await Promise.all([noteNames, fillNames(env, people.results ?? [], [['slack', 'user_id']])])
   const noteRows = (notes.results ?? []).map((n) => ({
     ...n,
     sender_label: nameOf(n, 'sender', 'sender_id'),
@@ -2661,7 +2792,8 @@ export async function handleSiteRequest(
       } catch {
         options = normalizeCardOptions({})
       }
-      const bytes = await renderCardPdf({ toName: row.to_name, notes, options })
+      const named = await namedCard(env, row.to_name, notes)
+      const bytes = await renderCardPdf({ ...named, options })
       return new Response(Buffer.from(bytes), {
         status: 200,
         headers: {
@@ -2673,6 +2805,13 @@ export async function handleSiteRequest(
         },
       })
     } catch (err) {
+      if (err instanceof RenderBusyError) {
+        return html(
+          '<main class="card-page-main card-narrow"><h1>lots of cards are printing right now. try again in a minute</h1></main>',
+          503,
+          { 'retry-after': '30' }
+        )
+      }
       console.error('card pdf failed', String(err))
       return html('<main class="card-page-main card-narrow"><h1>could not open that card</h1></main>', 500)
     }

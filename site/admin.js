@@ -149,9 +149,9 @@
     const ids = new Set()
     if (d.user && d.user.userId) ids.add(d.user.userId)
     if (state.section === 'people') {
-      for (const p of filteredPeople(d)) ids.add(p.user_id)
+      for (const p of filteredPeople(d).slice(0, ROW_CAP)) ids.add(p.user_id)
     } else if (state.section === 'notes') {
-      for (const n of filteredNotes(d)) {
+      for (const n of filteredNotes(d).slice(0, ROW_CAP)) {
         ids.add(n.sender_id)
         ids.add(n.recipient_id)
       }
@@ -186,6 +186,12 @@
     activity: ['Activity', 'Recent admin actions and the bot debug log.'],
     backups: ['Backups', 'Download a full export or CSV slices. Orchard also backs up Postgres daily.'],
     orchard: ['Orchard', 'Runtime and deployment stats for this Orchard app.'],
+  }
+
+  // Search covers every row; only this many are drawn so typing stays quick.
+  const ROW_CAP = 500
+  function capNote(total) {
+    return total > ROW_CAP ? `<p class="muted small">Showing the first ${num(ROW_CAP)} of ${num(total)}. Search to narrow the list.</p>` : ''
   }
 
   const state = {
@@ -575,8 +581,9 @@
         <span class="muted small">${num(rows.length)} of ${num(d.notes.length)} notes</span>
       </div>
       <div class="table-wrap">
-        ${rows.length === 0 ? '<div class="empty-state">No notes match that filter.</div>' : `<table class="data"><thead><tr><th>#</th><th>From → to</th><th>Note</th><th>Status</th><th>Hack Club AI</th><th>Created</th></tr></thead><tbody>${rows.map(noteRow).join('')}</tbody></table>`}
-      </div>`
+        ${rows.length === 0 ? '<div class="empty-state">No notes match that filter.</div>' : `<table class="data"><thead><tr><th>#</th><th>From → to</th><th>Note</th><th>Status</th><th>Hack Club AI</th><th>Created</th></tr></thead><tbody>${rows.slice(0, ROW_CAP).map(noteRow).join('')}</tbody></table>`}
+      </div>
+      ${capNote(rows.length)}`
   }
 
   function bindNotes() {
@@ -754,7 +761,7 @@
         <span class="muted small">${num(rows.length)} of ${num(d.people.length)} people</span>
       </div>
       <div class="table-wrap">
-        ${rows.length === 0 ? '<div class="empty-state">Nobody matches that search.</div>' : `<table class="data"><thead><tr><th>Person</th><th>Flags</th><th>First seen</th><th>Actions</th></tr></thead><tbody>${rows.map((p) => {
+        ${rows.length === 0 ? '<div class="empty-state">Nobody matches that search.</div>' : `<table class="data"><thead><tr><th>Person</th><th>Flags</th><th>First seen</th><th>Actions</th></tr></thead><tbody>${rows.slice(0, ROW_CAP).map((p) => {
           const owner = p.user_id === 'U0AEYDUCLKF'
           const flags = [
             p.is_admin ? '<span class="badge badge-green">Admin</span>' : '',
@@ -777,7 +784,8 @@
           const label = p.label || p.user_id
           return `<tr><td data-label=""><div class="person-cell"><img class="avatar-img" src="${esc(avatarUrl(p.user_id))}" alt="" loading="lazy"><div class="person-text"><div class="person-name" data-pname="${esc(p.user_id)}" data-fallback="${esc(label)}">${esc(label)}</div><div class="person-meta" data-pmeta="${esc(p.user_id)}">${esc(p.user_id)}</div>${p.banned && p.banned_reason ? `<div class="muted small">Reason: ${esc(p.banned_reason)}</div>` : ''}</div></div></td><td data-label="Flags"><div class="tag-row">${flags || '<span class="muted small">—</span>'}</div></td><td data-label="First seen" class="muted small cell-nowrap">${esc(fmtDay(p.first_seen))}</td><td data-label="Actions"><div class="cell-actions">${acts.join('') || '<span class="muted small">—</span>'}</div></td></tr>`
         }).join('')}</tbody></table>`}
-      </div>`
+      </div>
+      ${capNote(rows.length)}`
   }
   function bindPeople() {
     const search = document.getElementById('people-search')
@@ -1053,7 +1061,8 @@
 
   // nav + global buttons
   document.querySelectorAll('#side-nav .nav-item').forEach((b) => {
-    b.addEventListener('click', () => { state.section = b.dataset.section; render(); if (state.section === 'overview') attachOverview() })
+    // The content observer below binds the overview buttons.
+    b.addEventListener('click', () => { state.section = b.dataset.section; render() })
   })
   document.getElementById('refresh-btn').addEventListener('click', async () => { await reload(); toast('Refreshed') })
   document.getElementById('logout-btn').addEventListener('click', async () => {

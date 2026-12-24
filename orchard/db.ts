@@ -114,6 +114,8 @@ export function createPgD1(connectionString: string): { pool: Pool; db: PgD1 } {
     connectionString,
     max: Number(process.env.PG_POOL_MAX ?? 5),
     application_name: 'xmas-notes-orchard',
+    // Fail a request rather than queue forever when every connection is busy.
+    connectionTimeoutMillis: 10_000,
   })
   // An idle client dropped by Postgres (restart/failover) must not crash the
   // Node process as an unhandled 'error' event; the pool reconnects on demand.

@@ -2,6 +2,7 @@
 // border and notes on page 2 (inside double page). Uses the same Zarathustra
 // font as the card artwork.
 
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
@@ -612,7 +613,89 @@ function fitNotes(
   return null
 }
 
+// Fills both inside pages line by line and marks where the text was cut.
+function truncateNotes(
+  notes: CardNote[],
+  font: PDFFont,
+  charset: Set<number>,
+  opts: {
+    baseSize: number
+    senderRatio: number
+    showSenders: boolean
+    noteStyle: CardOptions['noteStyle']
+    emoji: EmojiMap
+  },
+  boxes: ContentBox[]
+): PlacedLine[][] {
+  const size = opts.baseSize
+  const pieces = buildNoteLinePieces(notes, font, charset, {
+    bodySize: size,
+    senderSize: Math.max(2.4, size * opts.senderRatio),
+    showSenders: opts.showSenders,
+    noteStyle: opts.noteStyle,
+    boxWidth: boxes[0]!.width,
+    emoji: opts.emoji,
+  }).flat()
+  const placed: PlacedLine[][] = boxes.map(() => [])
+  const markHeight = size * 1.22
+  let boxIdx = 0
+  let top = boxes[0]!.top
+  for (const piece of pieces) {
+    const last = boxIdx === boxes.length - 1
+    // The last page keeps one line free for the ellipsis.
+    if (top + piece.height > boxes[boxIdx]!.bottom - (last ? markHeight : 0) + 0.01) {
+      if (last) break
+      boxIdx += 1
+      top = boxes[boxIdx]!.top
+    }
+    placed[boxIdx]!.push({ ...piece, x: boxes[boxIdx]!.x, top })
+    top += piece.height
+  }
+  placed[boxIdx]!.push({ kind: 'body', text: '...', height: markHeight, size, x: boxes[boxIdx]!.x, top })
+  return placed
+}
+
 let renderQueue: Promise<unknown> = Promise.resolve()
+
+// Finished PDFs, keyed by everything that goes into them, so an edited card is
+// a new key. The TTL lets a card rendered while an emoji lookup failed heal.
+const CACHE_MAX_BYTES = 48 * 1024 * 1024
+const CACHE_TTL_MS = 60 * 60_000
+const MAX_PENDING_RENDERS = 16
+const pdfCache = new Map<string, { at: number; bytes: Uint8Array }>()
+const inFlight = new Map<string, Promise<Uint8Array>>()
+let cachedBytes = 0
+let pendingRenders = 0
+
+export class RenderBusyError extends Error {
+  constructor() {
+    super('card render queue is full')
+  }
+}
+
+export function clearCardPdfCache(): void {
+  pdfCache.clear()
+  inFlight.clear()
+  cachedBytes = 0
+}
+
+function dropCached(key: string): void {
+  const entry = pdfCache.get(key)
+  if (!entry) return
+  cachedBytes -= entry.bytes.length
+  pdfCache.delete(key)
+}
+
+function cachePdf(key: string, bytes: Uint8Array): void {
+  if (bytes.length > CACHE_MAX_BYTES) return
+  dropCached(key)
+  pdfCache.set(key, { at: Date.now(), bytes })
+  cachedBytes += bytes.length
+  for (const oldest of pdfCache.keys()) {
+    if (cachedBytes <= CACHE_MAX_BYTES) break
+    dropCached(oldest)
+  }
+}
 
 // Render one PDF at a time: decoding/encoding image + font data in parallel
 // multiplies peak memory and this pod has 384 MB.
@@ -622,7 +705,36 @@ export function renderCardPdf(input: {
   options: CardOptions
   emojiAssets?: Map<string, CardEmojiAsset>
 }): Promise<Uint8Array> {
-  const job = renderQueue.then(() => renderCardPdfNow(input))
+  const key = input.emojiAssets
+    ? null
+    : createHash('sha256')
+        .update(JSON.stringify([input.toName, input.notes, input.options]))
+        .digest('hex')
+  if (key) {
+    const hit = pdfCache.get(key)
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+      // Re-insert so the least recently used card is evicted first.
+      pdfCache.delete(key)
+      pdfCache.set(key, hit)
+      return Promise.resolve(hit.bytes)
+    }
+    dropCached(key)
+    const running = inFlight.get(key)
+    if (running) return running
+  }
+  if (pendingRenders >= MAX_PENDING_RENDERS) return Promise.reject(new RenderBusyError())
+  pendingRenders++
+  const job = renderQueue
+    .then(() => renderCardPdfNow(input))
+    .then((bytes) => {
+      if (key) cachePdf(key, bytes)
+      return bytes
+    })
+    .finally(() => {
+      pendingRenders--
+      if (key) inFlight.delete(key)
+    })
+  if (key) inFlight.set(key, job)
   renderQueue = job.catch(() => undefined)
   return job
 }
@@ -740,10 +852,19 @@ async function renderCardPdfNow(input: {
       { baseSize: Math.max(2.6, 5.5 * s), senderRatio: 0.82, showSenders: options.showSenders, noteStyle: options.noteStyle, emoji },
       boxes
     )
-    if (tiny) {
-      for (let b = 0; b < boxes.length; b++) {
-        for (const line of tiny[b] ?? []) drawLinePiece(page2, font, line, boxes[b]!, style, H, emoji)
-      }
+    // Too much text even at the smallest size: cut it off with an ellipsis
+    // rather than leaving the inside of the card blank.
+    const shown =
+      tiny ??
+      truncateNotes(
+        input.notes,
+        font,
+        charset,
+        { baseSize: Math.max(2.6, 5.5 * s), senderRatio: 0.82, showSenders: options.showSenders, noteStyle: options.noteStyle, emoji },
+        boxes
+      )
+    for (let b = 0; b < boxes.length; b++) {
+      for (const line of shown[b] ?? []) drawLinePiece(page2, font, line, boxes[b]!, style, H, emoji)
     }
   } else {
     for (let b = 0; b < boxes.length; b++) {
