@@ -522,6 +522,16 @@ export default {
   bulkApplySend: "Send application",
   bulkApplyDm: ":mailbox_with_mail: <@{user}> applied for bulk access",
   bulkApplyRate: "you already applied recently. give the admins a moment to catch up.",
+  bulkAppApprove: "Approve",
+  bulkAppReject: "Reject",
+  bulkAppSuperseded:
+    ":hourglass: replaced by a newer application from this person - the newest message has the buttons.",
+  bulkAppApprovedLine: ":white_check_mark: <@{admin}> approved this - <@{user}> now has bulk access.",
+  bulkAppRejectedLine: "<@{admin}> declined this application.",
+  bulkAccessGranted:
+    "you are in! :tada: you now have bulk access - open the bulk tab in the app to send one note to many people at once. please use it kindly.",
+  bulkAccessDeclined:
+    "hey - thanks for applying for bulk access. the admins looked at it and decided not to grant it for now. you can apply again later, and if you want to know more just ask one of the admins.",
   bulkRecentTitle: "Your recent bulk notes",
   bulkRecentNone: "No bulk notes yet.",
   bulkRecentRow: "{status} · {n} recipients · {when}\n{body}",

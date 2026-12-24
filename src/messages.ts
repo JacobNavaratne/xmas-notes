@@ -35,6 +35,16 @@ const DRAFTS = {
   bulkApplySend: 'Send application',
   bulkApplyDm: ':mailbox_with_mail: <@{user}> applied for bulk access',
   bulkApplyRate: 'You already applied recently. Give the admins a moment to catch up.',
+  bulkAppApprove: 'Approve',
+  bulkAppReject: 'Reject',
+  bulkAppSuperseded:
+    ':hourglass: replaced by a newer application from this person — the newest message has the buttons.',
+  bulkAppApprovedLine: ':white_check_mark: <@{admin}> approved this — <@{user}> now has bulk access.',
+  bulkAppRejectedLine: '<@{admin}> declined this application.',
+  bulkAccessGranted:
+    'You are in! :tada: You now have bulk access — open the Bulk tab in the app to send one note to many people at once. Please use it kindly.',
+  bulkAccessDeclined:
+    'Hey — thanks for applying for bulk access. The admins looked at it and decided not to grant it for now. You can apply again later, and if you want to know more just ask one of the admins.',
   bulkRecentTitle: 'Your recent bulk notes',
   bulkRecentNone: 'No bulk notes yet.',
   bulkRecentRow: '{status} · {n} recipients · {when}\n{body}',

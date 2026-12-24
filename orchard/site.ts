@@ -18,6 +18,7 @@ import { ensurePerson, getPerson, setIsAdmin } from '../src/people'
 import { clearReviewerCache, isAdmin, isOwner } from '../src/roles'
 import { openDm, postMessage, SlackApiError } from '../src/slack'
 import { parsePing, pingAttributionFor, sendAdminPing } from '../src/ping'
+import { decideBulkApplication, listPendingBulkApplications } from '../src/bulk'
 import { runApprove, runReject, runRetract } from '../src/flow-review'
 import { runBan, runUnban, senderTallies } from '../src/admin'
 import { runOptOut, runOptIn } from '../src/flow-optout'
@@ -1516,7 +1517,8 @@ function nameOf(row: Record<string, unknown>, prefix: string, idKey: string): st
 async function adminData(env: Env, session: SessionInfo): Promise<Record<string, unknown>> {
   // Same rule as the review channel: nobody reads their own surprise. Notes
   // addressed to the admin who is looking are left out of the list.
-  const [stats, orchard, settings, notes, people, groups, audit, debug, me, deliveries, cards] = await Promise.all([
+  const [stats, orchard, settings, notes, people, groups, audit, debug, me, deliveries, cards, applications] =
+    await Promise.all([
     computePublicStats(env),
     orchardStats(env),
     allSettings(env.DB),
@@ -1549,6 +1551,7 @@ async function adminData(env: Env, session: SessionInfo): Promise<Record<string,
       .first<Record<string, unknown>>(),
     computeDeliveries(env),
     computeCards(env),
+    listPendingBulkApplications(env.DB),
   ])
   const noteRows = (notes.results ?? []).map((n) => ({
     ...n,
@@ -1575,6 +1578,7 @@ async function adminData(env: Env, session: SessionInfo): Promise<Record<string,
     debug: debug.results ?? [],
     deliveries,
     cards,
+    bulkApplications: applications ?? [],
     generatedAt: nowIso(),
   }
 }
@@ -1858,6 +1862,27 @@ async function handleAdminApi(
       const why = err instanceof SlackApiError ? err.slackError : 'Slack did not answer.'
       return json({ ok: false, error: `The ping did not send (${why}).` }, 502)
     }
+  }
+  // Approve or reject a bulk-access application from the dashboard. The same
+  // core as the DM buttons: admins only, never the applicant, idempotent
+  // once decided.
+  const am = pathname.match(/^\/admin\/api\/bulk-applications\/(\d+)\/(approve|reject)$/)
+  if (method === 'POST' && am) {
+    const result = await decideBulkApplication(
+      env,
+      session.userId,
+      Number(am[1]),
+      am[2] as 'approve' | 'reject'
+    )
+    if (result.ok) return json({ ok: true })
+    if (result.why === 'not_found') return json({ ok: false, error: 'Application not found.' }, 404)
+    if (result.why === 'not_pending') {
+      return json({ ok: false, error: 'That application was already handled.' }, 409)
+    }
+    if (result.why === 'rate_limited') {
+      return json({ ok: false, error: 'Too many decisions today — try again later.' }, 429)
+    }
+    return json({ ok: false, error: 'You cannot decide this application.' }, 403)
   }
   let m = pathname.match(/^\/admin\/api\/notes\/(\d+)\/(approve|reject|retract|return_to_manual)$/)
   if (method === 'POST' && m) {
