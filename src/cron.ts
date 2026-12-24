@@ -315,12 +315,14 @@ export async function releaseStuckRequests(env: Env, now: Date, budget: CronBudg
 }
 
 // Admins' notes are never held: they stay reviewable after review_close.
+// Nor are anonymous replies: they can only be written once a note has been
+// delivered, which is always after review_close.
 async function listHoldable(env: Env): Promise<Note[]> {
   const rows = await env.DB.prepare('SELECT user_id FROM people WHERE is_admin = 1').all<{
     user_id: string
   }>()
   const admins = new Set((rows.results ?? []).map((r) => r.user_id)).add(env.OWNER_ID)
-  return (await listPendingHeldNotes(env.DB)).filter((n) => !admins.has(n.sender_id))
+  return (await listPendingHeldNotes(env.DB)).filter((n) => !admins.has(n.sender_id) && !n.reply_to)
 }
 
 // With late notes on, review_close no longer ends review: a pending note is
