@@ -1,12 +1,14 @@
-// "say thanks" on a delivered note: an anonymous thank-you to the sender.
-// The recipient is never named, so the sender only learns that their note
-// landed well - which is the whole point.
+// "say thanks" on a delivered note: a thank-you to the sender, naming the
+// person who tapped it - a sender with several recipients otherwise cannot
+// tell which one replied. Only this DM names the thanker; the note itself
+// never names its sender.
 
 import type { Env } from './config'
-import { M } from './messages'
+import { M, fmt } from './messages'
 import { claimThanks, getNote } from './notes'
 import { getPerson } from './people'
 import { openDm, postMessage } from './slack'
+import { userDisplayMrkdwn } from './users'
 
 export async function runThanks(env: Env, actorId: string, value: string): Promise<void> {
   const ids = value
@@ -31,7 +33,13 @@ export async function runThanks(env: Env, actorId: string, value: string): Promi
       const senderPerson = await getPerson(env.DB, sender)
       if (senderPerson?.opted_out) continue
       const dm = await openDm(env, sender)
-      await postMessage(env, { channel: dm, text: M.thanksReceived })
+      // The sender sent to several people, so "someone" is useless: name the
+      // person who tapped the button. Only this DM changes - the note itself
+      // never names its sender.
+      await postMessage(env, {
+        channel: dm,
+        text: fmt(M.thanksReceived, { who: await userDisplayMrkdwn(env, actorId) }),
+      })
     } catch (err) {
       console.error('thanks dm failed', String(err))
     }

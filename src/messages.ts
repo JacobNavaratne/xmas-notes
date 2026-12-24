@@ -410,7 +410,7 @@ const DRAFTS = {
   phantomThanks: 'with a *say thanks* button (not active in a rehearsal)',
   phantomOutro:
     "that's the whole flow. remove the words 'phantom review' from your note to send it for real.", 
-  thanksReceived: 'someone said thank you for the christmas note you sent :heart:',
+  thanksReceived: '{who} said thank you for the christmas note you sent :heart:',
   kindLabel: 'what kind of note?',
   kindMerry: 'merry christmas',
   kindThanks: 'thank you',
