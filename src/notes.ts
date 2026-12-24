@@ -741,6 +741,39 @@ export async function statusCounts(db: D1Database): Promise<Record<string, numbe
   return out
 }
 
+// How long notes waited from submission to a review decision, in seconds,
+// averaged over every decided note. Every decision counts — human, AI or
+// demo — because it is the wait the note experienced. Still-pending, held
+// and withdrawn notes have no decision yet; an edited note had its decision
+// cleared, so its second wait starts fresh but is measured from its original
+// submission. Unparseable or impossible waits (decided before submitted) are
+// left out. The averaging happens here rather than in SQL so the same query
+// runs on D1's SQLite and Orchard's Postgres.
+export async function averageReviewSeconds(
+  db: D1Database,
+  opts: { excludeDemo?: boolean } = {}
+): Promise<{ seconds: number | null; n: number }> {
+  const rows = await db
+    .prepare(
+      `SELECT created_at, reviewed_at FROM notes
+       WHERE reviewed_at IS NOT NULL AND status IN ('approved', 'sent', 'rejected')
+       ${opts.excludeDemo ? 'AND demo = 0' : ''}`
+    )
+    .all<{ created_at: string; reviewed_at: string }>()
+  let totalMs = 0
+  let n = 0
+  for (const row of rows.results ?? []) {
+    const submitted = Date.parse(row.created_at)
+    const decided = Date.parse(row.reviewed_at)
+    if (Number.isNaN(submitted) || Number.isNaN(decided)) continue
+    const wait = decided - submitted
+    if (wait < 0) continue
+    totalMs += wait
+    n += 1
+  }
+  return { seconds: n > 0 ? totalMs / n / 1000 : null, n }
+}
+
 // Who reviewed what. Only human decisions count: demo auto-approvals are
 // signed 'demo', and a ban's sweep of someone's notes is signed by the admin
 // but was never a review. Anonymous-note reviews DO count for reviewers.

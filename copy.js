@@ -437,6 +437,8 @@ export default {
   statsReviewersNone: "no reviews yet",
   statsReviewerRow: "{n} reviewed ({approved} approved, {rejected} rejected)",
   statsReviewersTotal: "{n} decisions by {people} reviewers: {approved} approved, {rejected} rejected.",
+  statsAvgReview: "average review time",
+  statsAvgReviewNone: "no reviews yet",
   reviewerHomeTitle: "Reviewing",
   reviewerQueueLabel: "Waiting for review",
   reviewerQueueLine: "{n} · oldest {age}",

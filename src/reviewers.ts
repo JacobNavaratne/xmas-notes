@@ -19,6 +19,18 @@ export function waitedFor(sinceIso: string | null, now: number): string {
   return `${Math.floor(hours / 24)}d ${hours % 24}h`
 }
 
+// Durations like '2h 15m' with minutes kept, for averages: a wait of hours
+// is more readable with the minutes than waitedFor's coarse '2h'. Sub-minute
+// waits say so instead of reading as zero.
+export function waitedDuration(ms: number): string {
+  const mins = Math.floor(Math.max(0, ms) / 60_000)
+  if (mins < 1) return '<1m'
+  if (mins < 60) return `${mins}m`
+  const hours = Math.floor(mins / 60)
+  if (hours < 48) return mins % 60 ? `${hours}h ${mins % 60}m` : `${hours}h`
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`
+}
+
 // Where someone sits on the board: 1-based, 0 when they have no reviews.
 export function rankOf(tallies: ReviewerTally[], userId: string): number {
   return tallies.findIndex((t) => t.user_id === userId) + 1
