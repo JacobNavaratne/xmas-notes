@@ -24,6 +24,7 @@ import {
   type NoteStatus,
 } from './notes'
 import { ensurePerson, getPerson, setOptedOut } from './people'
+import { recipientLabelForSender } from './reply-visibility'
 import { openDm, postMessage } from './slack'
 import { userDisplayMrkdwn, userTz } from './users'
 
@@ -72,7 +73,10 @@ export async function runOptOut(env: Env, userId: string): Promise<void> {
       // Tell the sender, in the thread for that specific note.
       if (note.sender_ts) {
         const senderDm = await openDm(env, note.sender_id)
-        const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
+        const recipientName = recipientLabelForSender(
+          note,
+          await userDisplayMrkdwn(env, note.recipient_id)
+        )
         await postMessage(env, {
           channel: senderDm,
           text: fmt(M.optOutCancelledSender, { recipient: recipientName }),
@@ -154,7 +158,10 @@ export async function runOptIn(env: Env, userId: string): Promise<void> {
       if (fresh.status === 'approved' && !fresh.feed_ts) await queueFeedNote(env, fresh)
       if (fresh.sender_ts) {
         const senderDm = await openDm(env, fresh.sender_id)
-        const recipientName = await userDisplayMrkdwn(env, fresh.recipient_id)
+        const recipientName = recipientLabelForSender(
+          fresh,
+          await userDisplayMrkdwn(env, fresh.recipient_id)
+        )
         await postMessage(env, {
           channel: senderDm,
           text: fmt(M.optInRestoredSender, { recipient: recipientName }),

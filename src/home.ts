@@ -9,6 +9,7 @@ import { M, fmt } from './messages'
 import { countSenderNotes, listSenderNotes, oldestPendingCard, statusCounts, type Note } from './notes'
 import { countOptedOut, ensurePerson, type Person } from './people'
 import { previewText } from './render'
+import { recipientLabelForSender } from './reply-visibility'
 import { canReview, isAdmin } from './roles'
 import { reviewerHomeBlocks } from './reviewers'
 import { allSettings, isOn, parseAllowList } from './settings'
@@ -67,7 +68,9 @@ export async function editClosedReason(env: Env, person: Person): Promise<string
 
 export function statusLineFor(note: Note, recipientName: string, late: boolean): string {
   if (withdrawable(note) && late) {
-    return fmt(M.withdrawTooLate, { recipient: recipientName })
+    return note.reply_to
+      ? M.withdrawTooLateReply
+      : fmt(M.withdrawTooLate, { recipient: recipientName })
   }
   switch (note.status) {
     case 'pending':
@@ -413,10 +416,11 @@ export async function homeBlocks(
     // feel like it was thinking.
     const rows = await Promise.all(
       notes.map(async (note) => {
-        const [recipientName, tz] = await Promise.all([
+        const [rawRecipientName, tz] = await Promise.all([
           userDisplayMrkdwn(env, note.recipient_id),
           userTz(env, note.recipient_id),
         ])
+        const recipientName = recipientLabelForSender(note, rawRecipientName)
         const canWithdraw = withdrawable(note)
         const late = canWithdraw && now >= withdrawDeadline(tz).getTime()
         return {

@@ -14,7 +14,6 @@ import { countCaps, countPair, getNote, insertNote, type Note } from './notes'
 import { ensurePerson, getPerson } from './people'
 import { getNumberSetting } from './settings'
 import { openView } from './slack'
-import { userDisplayMrkdwn } from './users'
 import { BODY_MAX, afterNoteInserted, aiOptInModal } from './flow-send'
 
 export function replyComposeModal(note: Note): Record<string, unknown> {
@@ -95,8 +94,10 @@ export async function submitReply(
   if (recipientId && !errors.block_reply_body) {
     const recipient = await getPerson(env.DB, recipientId)
     if (recipient?.opted_out) {
+      // Never name the original sender here: a validation error is still a
+      // sender-facing message, and would undo the anonymous note.
       errors.block_reply_body = fmt(M.errRecipientOptedOut, {
-        recipient: await userDisplayMrkdwn(env, recipientId),
+        recipient: M.replyRecipientLabel,
       })
     }
   }
@@ -115,16 +116,13 @@ export async function submitReply(
     if (pair >= capPair) {
       errors.block_reply_body = fmt(M.errPairCap, {
         n: pair,
-        recipient: await userDisplayMrkdwn(env, recipientId),
+        recipient: M.replyRecipientLabel,
         cap: capPair,
       })
     } else if (sent >= capSender) {
       errors.block_reply_body = fmt(M.errSenderCap, { cap: capSender })
     } else if (held >= capRecipient) {
-      errors.block_reply_body = fmt(M.errRecipientCap, {
-        recipient: await userDisplayMrkdwn(env, recipientId),
-        cap: capRecipient,
-      })
+      errors.block_reply_body = fmt(M.errRecipientCapReply, { cap: capRecipient })
     }
   }
 

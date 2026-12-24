@@ -42,6 +42,7 @@ import {
   type Note,
 } from './notes'
 import { ensurePerson, getPerson } from './people'
+import { recipientLabelForSender } from './reply-visibility'
 import { canReview } from './roles'
 import { openDm, openView, postEphemeral, postMessage, updateMessage } from './slack'
 import { userDisplayMrkdwn } from './users'
@@ -186,7 +187,10 @@ export async function runApprove(
   if (fresh.sender_ts && !senderPerson?.opted_out) {
     try {
       const dmChannel = await openDm(env, fresh.sender_id)
-      const recipientName = await userDisplayMrkdwn(env, fresh.recipient_id)
+      const recipientName = recipientLabelForSender(
+        fresh,
+        await userDisplayMrkdwn(env, fresh.recipient_id)
+      )
       await postMessage(env, {
         channel: dmChannel,
         text: fmt(M.senderApproved, { recipient: recipientName }),
@@ -306,7 +310,10 @@ export async function runReject(
   if (note.sender_ts && !senderPerson?.opted_out) {
     try {
       const dmChannel = await openDm(env, note.sender_id)
-      const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
+      const recipientName = recipientLabelForSender(
+        note,
+        await userDisplayMrkdwn(env, note.recipient_id)
+      )
       const text =
         reason === M.rejectReasonOther
           ? fmt(M.senderRejectedOther, { recipient: recipientName, detail: escapeNames(detail) })
@@ -425,7 +432,10 @@ export async function runSenderRequestReview(env: Env, actorId: string, noteId: 
     const senderPerson = await getPerson(env.DB, fresh.sender_id)
     if (!senderPerson?.opted_out) {
       const dm = await openDm(env, fresh.sender_id)
-      const recipientName = await userDisplayMrkdwn(env, fresh.recipient_id)
+      const recipientName = recipientLabelForSender(
+        fresh,
+        await userDisplayMrkdwn(env, fresh.recipient_id)
+      )
       await postMessage(env, {
         channel: dm,
         text: fmt(M.senderReviewRequested, { recipient: recipientName }),

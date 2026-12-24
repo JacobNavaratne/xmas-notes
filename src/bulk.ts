@@ -39,6 +39,7 @@ import {
 } from './notes'
 import { ensurePerson, getPerson, listAdminIds } from './people'
 import { previewText, quotedSections, renderBody } from './render'
+import { recipientLabelForSender } from './reply-visibility'
 import { richTextInputValue } from './richtext'
 import { canReview, isAdmin } from './roles'
 import { allSettings, clearSettingsCache, isOn, parseAllowList, setSettings } from './settings'
@@ -1215,7 +1216,10 @@ export async function runAiToManual(env: Env, actorId: string, noteId: number): 
     const senderPerson = await getPerson(env.DB, fresh.sender_id)
     if (!senderPerson?.opted_out) {
       const dm = await openDm(env, fresh.sender_id)
-      const recipientName = await userDisplayMrkdwn(env, fresh.recipient_id)
+      const recipientName = recipientLabelForSender(
+        fresh,
+        await userDisplayMrkdwn(env, fresh.recipient_id)
+      )
       await postMessage(env, {
         channel: dm,
         text: fmt(M.aiReturnedSender, { recipient: recipientName }),

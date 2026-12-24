@@ -58,6 +58,7 @@ import {
 } from './images'
 import { isPhantomReview, sendPhantomExplainer } from './phantom'
 import { queueFeedNote } from './feed'
+import { recipientLabelForSender } from './reply-visibility'
 import { resolveRecipient, userDisplayMrkdwn } from './users'
 
 export const BODY_MAX = 2000
@@ -691,7 +692,8 @@ async function postDemoApproval(
   // Due now: the demo is for watching the whole thing land at once.
   await setSendAt(env.DB, noteId, new Date(await virtualNow(env)).toISOString())
 
-  const recipientName = await userDisplayMrkdwn(env, recipientId)
+  const note = await getNote(env.DB, noteId)
+  const recipientName = recipientLabelForSender(note, await userDisplayMrkdwn(env, recipientId))
   const dmChannel = await openDm(env, senderId)
   await postMessage(env, {
     channel: dmChannel,
@@ -763,7 +765,7 @@ export async function postToReview(env: Env, noteId: number): Promise<void> {
 
   const note = await getNote(env.DB, noteId)
   if (!note) return
-  const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
+  const recipientName = recipientLabelForSender(note, await userDisplayMrkdwn(env, note.recipient_id))
 
   // The "on its way" DM first: its ts is the thread anchor for every decision.
   // Best effort: if it fails the note still needs its card, or it would sit
@@ -795,7 +797,10 @@ async function finishAiApproved(env: Env, noteId: number): Promise<void> {
   if (!senderPerson?.opted_out) {
     try {
       const dmChannel = await openDm(env, fresh.sender_id)
-      const recipientName = await userDisplayMrkdwn(env, fresh.recipient_id)
+      const recipientName = recipientLabelForSender(
+        fresh,
+        await userDisplayMrkdwn(env, fresh.recipient_id)
+      )
       await postMessage(env, {
         channel: dmChannel,
         text: fmt(M.senderApproved, { recipient: recipientName }),
@@ -824,7 +829,10 @@ async function finishAiRejected(env: Env, noteId: number, shortReason: string): 
   if (!senderPerson?.opted_out) {
     try {
       const dmChannel = await openDm(env, fresh.sender_id)
-      const recipientName = await userDisplayMrkdwn(env, fresh.recipient_id)
+      const recipientName = recipientLabelForSender(
+        fresh,
+        await userDisplayMrkdwn(env, fresh.recipient_id)
+      )
       const text = fmt(M.senderRejected, { recipient: recipientName, reason })
       await postMessage(env, {
         channel: dmChannel,

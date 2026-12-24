@@ -30,6 +30,7 @@ import {
 } from './notes'
 import { ensurePerson } from './people'
 import { isPhantomReview } from './phantom'
+import { recipientLabelForSender } from './reply-visibility'
 import { markdownToRichText, richTextInputValue } from './richtext'
 import { deleteMessage, openView, updateMessage } from './slack'
 import { withdrawDeadline } from './time'
@@ -56,7 +57,7 @@ export function editModal(note: Note, recipientName: string): Record<string, unk
     private_metadata: String(note.id),
     blocks: [
       // Already escaped or a live mention by the caller.
-      section(fmt(M.editIntro, { recipient: recipientName })),
+      section(fmt(note.reply_to ? M.editIntroReply : M.editIntro, { recipient: recipientName })),
       input({
         block_id: 'block_body',
         label: M.bodyLabel,
@@ -103,7 +104,10 @@ export async function openEditModal(
     await openView(env, userId, closedView(refusal), triggerId)
     return
   }
-  const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
+  const recipientName = recipientLabelForSender(
+    note,
+    await userDisplayMrkdwn(env, note.recipient_id)
+  )
   await openView(env, userId, editModal(note, recipientName), triggerId)
 }
 

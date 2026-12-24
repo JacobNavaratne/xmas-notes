@@ -18,6 +18,10 @@ export async function postFeedNote(env: Env, note: Note): Promise<void> {
   // line pinged the sender once (and flooded the channel). Delivery day has
   // nothing to reveal for them either — recipients get their note directly.
   if (note.bulk_group != null) return
+  // A reply's recipient is the anonymous author of the original note. A
+  // public reveal naming them would tell the replier who sent the note they
+  // answered, so replies stay out of the public feed entirely.
+  if (note.reply_to) return
   try {
     // No names, no sender... unless it is not anonymous: then the sender is
     // named and the wording is picked from a few interchangeable variants,
@@ -76,7 +80,7 @@ export function queueFeedNote(env: Env, note: Note): Promise<void> {
 // True when there is nothing left to do: revealed, or the line is gone for
 // good (deleted by hand). False only for a failure worth retrying.
 export async function revealFeedNote(env: Env, note: Note): Promise<boolean> {
-  if (!env.HELP_CHANNEL_ID || !guard(note)) return true
+  if (!env.HELP_CHANNEL_ID || !guard(note) || note.reply_to) return true
   try {
     const text = note.anonymous
       ? fmt(M.feedAnonRevealed, { recipient: note.recipient_id })

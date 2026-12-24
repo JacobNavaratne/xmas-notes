@@ -16,6 +16,7 @@ import { republishHome } from './home'
 import { M, fmt } from './messages'
 import { getNote, withdrawNote } from './notes'
 import { getPerson } from './people'
+import { recipientLabelForSender } from './reply-visibility'
 import { allSettings, isOn } from './settings'
 import { openView, postMessage } from './slack'
 import { withdrawDeadline } from './time'
@@ -51,7 +52,10 @@ export async function openWithdrawModal(
   const note = await getNote(env.DB, noteId)
   // Only the sender can open their own withdrawal, even if an id is guessed.
   if (!note || note.sender_id !== userId) return
-  const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
+  const recipientName = recipientLabelForSender(
+    note,
+    await userDisplayMrkdwn(env, note.recipient_id)
+  )
   await openView(env, userId, withdrawModal(noteId, recipientName), triggerId)
 }
 

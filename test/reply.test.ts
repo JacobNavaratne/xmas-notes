@@ -12,6 +12,10 @@ import { openReply, replyComposeModal, submitReply } from '../src/flow-reply'
 import { buildDeliveryMessages } from '../src/delivery'
 import { getNote, insertNote } from '../src/notes'
 import { pendingCard } from '../src/cards'
+import { runApprove } from '../src/flow-review'
+import { homeBlocks, statusLineFor } from '../src/home'
+import { openWithdrawModal } from '../src/flow-withdraw'
+import { editModal } from '../src/flow-edit'
 import { clearSettingsCache } from '../src/settings'
 import { clearUserCache } from '../src/users'
 import { clearReviewerCache } from '../src/roles'
@@ -51,11 +55,21 @@ function d1Shim(sqlite: Database): any {
 let posted: { method: string; channel: string; text: string; blocks: any[] | undefined }[] = []
 let views: Record<string, any>[] = []
 let usersInfo: (id: string) => { ok: boolean; error?: string }
+let usersNames: Record<string, string>
 
 function stubFetch(): typeof fetch {
   let ts = 100
   return (async (input: any, init?: any) => {
     const url = new URL(String(input))
+    if (url.hostname === 'ai.hackclub.com') {
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '{"badness": 1, "reason": "kind"}' } }],
+          model: 'test-model',
+        }),
+        { status: 200 }
+      )
+    }
     const method = url.pathname.split('/api/')[1] ?? ''
     const body = init?.body ? JSON.parse(String(init.body)) : {}
     let data: any = { ok: true }
@@ -72,7 +86,15 @@ function stubFetch(): typeof fetch {
       const user = url.searchParams.get('user')
       const info = usersInfo(user ?? '')
       data = info.ok
-        ? { ok: true, user: { id: user, name: 'someone', profile: {}, tz: 'UTC' } }
+        ? {
+            ok: true,
+            user: {
+              id: user,
+              name: usersNames[user ?? ''] ?? 'someone',
+              profile: {},
+              tz: 'UTC',
+            },
+          }
         : info
     }
     return new Response(JSON.stringify(data), { status: 200 })
@@ -149,6 +171,7 @@ beforeEach(() => {
   views = []
   waits = []
   usersInfo = () => ({ ok: true })
+  usersNames = {}
   globalThis.fetch = stubFetch()
   clearSettingsCache()
   clearUserCache()
@@ -268,20 +291,30 @@ describe('submitting a reply', () => {
     expect((optedOut as any).errors.block_reply_body).toBe(M.errSenderOptedOut)
     await sqlite.prepare('UPDATE people SET opted_out = 0 WHERE user_id = ?').run(RECIP)
 
+    usersNames = { [SANTA]: 'SecretSenderName' }
+    clearUserCache()
     await sqlite.prepare('UPDATE people SET opted_out = 1 WHERE user_id = ?').run(SANTA)
     const recipientGone = await submitReply(env, replyPayload(id, 'hi'), ctx())
-    expect((recipientGone as any).errors.block_reply_body).toContain('opted out')
+    const optedOutError = (recipientGone as any).errors.block_reply_body as string
+    expect(optedOutError).toContain('opted out')
+    expect(optedOutError).not.toContain('SecretSenderName')
+    expect(optedOutError).not.toContain(SANTA)
   })
 
   test('a reply counts against the pair cap like any other note', async () => {
     const { env, sqlite } = setup()
     const id = await sentAnonymousNote(env)
+    usersNames = { [SANTA]: 'SecretSenderName' }
+    clearUserCache()
     await sqlite.prepare("UPDATE settings SET value = '0' WHERE key = 'cap_pair'").run()
     clearSettingsCache()
 
     const res = await submitReply(env, replyPayload(id, 'hi'), ctx())
-    // The cap error names the recipient the way the write modal does.
-    expect((res as any).errors.block_reply_body).toContain('(limit is 0)')
+    const capError = (res as any).errors.block_reply_body as string
+    expect(capError).toContain('(limit is 0)')
+    // The cap error must not name the anonymous author of the original note.
+    expect(capError).not.toContain('SecretSenderName')
+    expect(capError).not.toContain(SANTA)
     expect(await replyRow(env, id)).toBeNull()
   })
 })
@@ -342,6 +375,87 @@ describe('the delivered reply', () => {
     const texts = JSON.stringify(messages[0]!.blocks)
     expect(texts).toContain(M.deliveryFromReply)
     expect(texts).not.toContain(RECIP)
+  })
+})
+
+describe('the replier never sees the original sender named', () => {
+  function replierMessages(): string {
+    return posted
+      .filter((p) => p.channel === `D-${RECIP}`)
+      .map((p) => `${p.text}\n${JSON.stringify(p.blocks ?? '')}`)
+      .join('\n')
+  }
+
+  test('on-its-way and approved DMs use the neutral reply label, never the name', async () => {
+    const { env } = setup()
+    usersNames = { [SANTA]: 'SecretSenderName', [RECIP]: 'ReplierName' }
+    clearUserCache()
+    const id = await sentAnonymousNote(env)
+    await submitReply(env, replyPayload(id, 'a reply'), ctx())
+    await flush()
+
+    expect(replierMessages()).toContain(fmt(M.onItsWay, { recipient: M.replyRecipientLabel }))
+    expect(replierMessages()).not.toContain('SecretSenderName')
+    expect(replierMessages()).not.toContain(SANTA)
+
+    const row = await replyRow(env, id)
+    await runApprove(env, env.OWNER_ID, row.id)
+    expect(replierMessages()).toContain(
+      fmt(M.senderApproved, { recipient: M.replyRecipientLabel })
+    )
+    expect(replierMessages()).not.toContain('SecretSenderName')
+    expect(replierMessages()).not.toContain(SANTA)
+  })
+
+  test('an AI auto-approved reply DM does not name the sender and posts no public feed line', async () => {
+    const { env, sqlite } = setup()
+    env.HACKCLUB_AI_API_KEY = 'test-key'
+    usersNames = { [SANTA]: 'SecretSenderName', [RECIP]: 'ReplierName' }
+    clearUserCache()
+    await sqlite
+      .prepare('UPDATE people SET ai_opt_in = 1, ai_asked = 1 WHERE user_id = ?')
+      .run(RECIP)
+    const id = await sentAnonymousNote(env)
+    await submitReply(env, replyPayload(id, 'a reply'), ctx())
+    await flush()
+
+    const row = await replyRow(env, id)
+    expect(row.status).toBe('approved')
+    expect(replierMessages()).toContain(
+      fmt(M.senderApproved, { recipient: M.replyRecipientLabel })
+    )
+    expect(replierMessages()).not.toContain('SecretSenderName')
+    expect(replierMessages()).not.toContain(SANTA)
+    // A help-channel line would be revealed later with the recipient's mention.
+    expect(posted.some((p) => p.channel === 'C_HELP')).toBe(false)
+  })
+
+  test('home row, withdraw modal, edit intro and late status all hide the recipient', async () => {
+    const { env } = setup()
+    usersNames = { [SANTA]: 'SecretSenderName', [RECIP]: 'ReplierName' }
+    clearUserCache()
+    const id = await sentAnonymousNote(env)
+    await submitReply(env, replyPayload(id, 'a reply'), ctx())
+    await flush()
+    const row = (await replyRow(env, id)) as any
+
+    const home = JSON.stringify(await homeBlocks(env, RECIP, 'notes'))
+    expect(home).toContain(M.replyRecipientLabel)
+    expect(home).not.toContain('SecretSenderName')
+    expect(home).not.toContain(SANTA)
+
+    await openWithdrawModal(env, RECIP, row.id, 'trig-w')
+    const withdraw = JSON.stringify(views.at(-1))
+    expect(withdraw).toContain(M.replyRecipientLabel)
+    expect(withdraw).not.toContain('SecretSenderName')
+    expect(withdraw).not.toContain(SANTA)
+
+    const edit = JSON.stringify(editModal(row, M.replyRecipientLabel))
+    expect(edit).toContain(M.editIntroReply)
+    expect(edit).not.toContain('SecretSenderName')
+
+    expect(statusLineFor(row, M.replyRecipientLabel, true)).toBe(M.withdrawTooLateReply)
+    expect(statusLineFor(row, M.replyRecipientLabel, true)).not.toContain('SecretSenderName')
   })
 })
 

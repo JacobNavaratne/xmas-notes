@@ -229,6 +229,7 @@ const DRAFTS = {
   errPairCap: "You've already sent {n} notes to {recipient} (limit {cap}).",
   errSenderCap: "You've hit your limit of {cap} notes this year.",
   errRecipientCap: "{recipient}'s postbox is full ({cap} notes).",
+  errRecipientCapReply: "That person's postbox is full ({cap} notes).",
   errImageCount: 'You can attach up to {max} images.',
   errImageType: 'Images must be jpg, png, gif or webp.',
   errImageTooBig: 'Images must be 4 MB or smaller.',
@@ -300,6 +301,7 @@ const DRAFTS = {
   withdrawBody: 'Your note to {recipient} will be pulled out before it is sent. This cannot be undone.',
   withdrawSubmit: 'Yes, withdraw',
   withdrawTooLate: 'Too late to withdraw: it goes out at midnight, {recipient} time.',
+  withdrawTooLateReply: 'Too late to withdraw: it goes out at midnight their time.',
   errWithdrawTooLate: 'Too late to withdraw this note.',
   errWithdrawState: 'This note can no longer be withdrawn.',
   reviewWithdrawn: '<@{sender}> withdrew their note to <@{recipient}>.',
@@ -315,6 +317,7 @@ const DRAFTS = {
   editModalTitle: 'Edit your note',
   editSubmit: 'Save and re-send',
   editIntro: 'Your note to {recipient}. Change the words and save.',
+  editIntroReply: 'Your anonymous reply. Change the words and save.',
   editHint:
     'An edited note is reviewed again before it can be delivered, even if it was already approved. Only the words change: who it is for, whether it is anonymous and any pictures stay the same.',
   errEditState: 'This note can no longer be edited.',
@@ -387,6 +390,7 @@ const DRAFTS = {
   creditLine: 'made by <@U0AEYDUCLKF> and <@U078VN0UU2K> · inspired by hugs bot by <@U09D42Q0ARJ> · hosted by <@U09A2B4JQ0G>',
   thanksButton: 'say thanks',
   replyButton: 'reply anonymously',
+  replyRecipientLabel: 'the person who sent you that note',
   replyModalTitle: 'Anonymous reply',
   replyIntro:
     'Your reply goes to the person who sent you that note. It is anonymous both ways: they will not know who replied, and you still do not know who they are. It is reviewed like any note before it is delivered.',
