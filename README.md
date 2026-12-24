@@ -7,7 +7,7 @@
 
 ## Welcome to Christmas Notes! 
 
-This a slack-contained bot used for sending optionally anon christmas notes to your friends, delivered on Christmas Day. 
+This is a bot for sending optionally anonymous christmas notes, checked by humans and delivered at the recipient's midnight, 25 December, their local time. It has many many bonus features! 
 
 [![Hackatime](https://hackatime.hackclub.com/api/v1/badge/U0AEYDUCLKF/xmas-notes)](https://hackatime.hackclub.com/api/v1/badge/U0AEYDUCLKF/xmas-notes)
 ![checks](https://github.com/JacobNavaratne/xmas-notes/actions/workflows/checks.yml/badge.svg)
