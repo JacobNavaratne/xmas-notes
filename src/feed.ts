@@ -36,7 +36,10 @@ export async function postFeedNote(env: Env, note: Note): Promise<void> {
 // really went out recently: a single approval posts instantly.
 export const FEED_GAP_MS = 1500
 let feedTail: Promise<void> = Promise.resolve()
-let lastFeedPostAt = 0
+// Monotonic, on purpose: the wall clock can be frozen or rewound (Slack event
+// replays, test suites calling setSystemTime), and a rewound clock would make
+// the wait below balloon. performance.now() exists in Workers and bun alike.
+let lastFeedPostAt = -Infinity
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -54,10 +57,10 @@ function feedGapMs(env: Env): number {
 export function queueFeedNote(env: Env, note: Note): Promise<void> {
   const gap = feedGapMs(env)
   const run = feedTail.then(async () => {
-    const wait = gap - (Date.now() - lastFeedPostAt)
+    const wait = gap - (performance.now() - lastFeedPostAt)
     if (wait > 0) await sleep(wait)
     await postFeedNote(env, note)
-    lastFeedPostAt = Date.now()
+    lastFeedPostAt = performance.now()
   })
   feedTail = run.catch(() => {})
   return run
