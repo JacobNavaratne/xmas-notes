@@ -17,7 +17,7 @@ import { allSettings, clearSettingsCache, setSettings } from '../src/settings'
 import { ensurePerson, getPerson, setIsAdmin } from '../src/people'
 import { clearReviewerCache, isAdmin, isOwner } from '../src/roles'
 import { openDm, postMessage, SlackApiError } from '../src/slack'
-import { parsePing, sendAdminPing } from '../src/ping'
+import { parsePing, pingAttributionFor, sendAdminPing } from '../src/ping'
 import { runApprove, runReject, runRetract } from '../src/flow-review'
 import { runBan, runUnban, senderTallies } from '../src/admin'
 import { runOptOut, runOptIn } from '../src/flow-optout'
@@ -1844,21 +1844,12 @@ async function handleAdminApi(
       mention: body.mention,
       style: body.style,
       threadEmoji: body.threadEmoji,
+      link: body.link,
     })
     if ('error' in parsed) return json({ ok: false, error: parsed.error }, 400)
     // Dashboard sends sign themselves with a small italic credit line, so the
-    // channel can tell them from App Home sends. A failed or empty name
-    // lookup drops the credit rather than blocking the ping.
-    let attribution: string | undefined
-    try {
-      const user = await slackUser(env, session.userId)
-      const name = user ? displayName(user, session.userId) : ''
-      if (name && !name.startsWith('<@')) {
-        attribution = fmt(M.pingAttribution, { name: escapeNames(name) })
-      }
-    } catch {
-      // Name lookup failed: the ping still sends, just unsigned.
-    }
+    // channel can tell them from App Home sends.
+    const attribution = await pingAttributionFor(env, session.userId, M.pingAttribution)
     try {
       const result = await sendAdminPing(env, session.userId, parsed.options, attribution)
       return json({ ok: true, channel: result.channel, messages: result.messages.length })

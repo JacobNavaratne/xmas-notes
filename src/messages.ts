@@ -440,12 +440,19 @@ const DRAFTS = {
   adminPingButton: 'Ping the channel',
   pingModalTitle: 'Channel ping',
   pingIntro:
-    'Posts to the main public channel as the bot. Slack formatting works: *bold* _italic_ ~strike~ `code` <https://example.com|link>. The @ping format below is remembered for next time; typing @here in the text will not ping anyone.',
+    'Posts to the main public channel as the bot. Bold, italic, links and emoji are in the composer toolbar. The @ping format below is remembered for next time.',
   pingMessageLabel: 'Message',
+  pingMessagePlaceholder: 'what should the channel hear?',
   pingMentionLabel: 'Ping',
   pingMentionNone: 'No @ping — message only',
   pingMentionChannel: '@channel — everyone in the channel',
   pingMentionHere: '@here — active members only',
+  pingMentionHint:
+    'Slack apps in this workspace cannot send @channel or @here, so the bot mentions each channel member individually instead.',
+  pingLinkLabel: 'Link (optional)',
+  pingLinkHint:
+    'A link to the note, thread or message this ping is about. It shows as an "open the message" line under the text.',
+  pingLinkText: 'open the message',
   pingStyleLabel: 'Ping style',
   pingStyleInline: 'Built into the message text',
   pingStyleSeparate: 'A separate @ping after the message',
@@ -456,8 +463,10 @@ const DRAFTS = {
   pingErrTooLong: 'Keep the ping under {max} characters.',
   pingErrMention: 'That ping choice is not one of the options.',
   pingErrStyle: 'That ping style is not one of the options.',
+  pingErrLink: 'That link does not look like a web address.',
   pingSend: 'Send ping',
   pingAttribution: 'sent from the admin dashboard by @{name}',
+  pingAttributionAppHome: 'sent from the Slack app by @{name}',
 
   // --- admin: send DM (one person or a preset group) ---
   sendDmModalTitle: 'Send DM',
