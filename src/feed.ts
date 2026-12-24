@@ -15,16 +15,55 @@ function guard(note: Note): boolean {
 export async function postFeedNote(env: Env, note: Note): Promise<void> {
   if (!env.HELP_CHANNEL_ID) return
   try {
-    // No names, no sender: just the fact that the list grew. The reveal on
-    // christmas morning is where the pair is named (unless it is anon).
-    const text = note.anonymous
-      ? M.feedAnonSent
-      : fmt(M.feedSent, { sender: note.sender_id })
+    // No names, no sender... unless it is not anonymous: then the sender is
+    // named and the wording is picked from a few interchangeable variants,
+    // each of them still recipient-free. The reveal on christmas morning
+    // replaces the whole line, so any variant survives it.
+    const variants = [M.feedSent, M.feedSent2, M.feedSent3]
+    const line = variants[Math.floor(Math.random() * variants.length)] ?? M.feedSent
+    const text = note.anonymous ? M.feedAnonSent : fmt(line, { sender: note.sender_id })
     const ts = await postMessage(env, { channel: env.HELP_CHANNEL_ID, text })
     if (ts) await setFeedTs(env.DB, note.id, ts)
   } catch (err) {
     console.error('feed post failed', String(err))
   }
+}
+
+// Spacing for bursts. Slack throttles a channel to roughly one message a
+// second, and one approved bulk group can want a dozen feed lines at once,
+// which is also about the speed a human reading along can absorb. The queue
+// posts one line at a time and waits between them, but only when a line
+// really went out recently: a single approval posts instantly.
+export const FEED_GAP_MS = 1500
+let feedTail: Promise<void> = Promise.resolve()
+// Monotonic, on purpose: the wall clock can be frozen or rewound (Slack event
+// replays, test suites calling setSystemTime), and a rewound clock would make
+// the wait below balloon. performance.now() exists in Workers and bun alike.
+let lastFeedPostAt = -Infinity
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+// The gap only exists when production configures it: an unset FEED_GAP_MS
+// posts every queued line immediately, which is what tests want and what a
+// misconfigured deployment would silently fall back to. Production
+// entrypoints (orchard/env.ts, wrangler.toml [vars]) always set it.
+function feedGapMs(env: Env): number {
+  const configured = Number(env.FEED_GAP_MS)
+  return Number.isFinite(configured) && configured > 0 ? configured : 0
+}
+
+export function queueFeedNote(env: Env, note: Note): Promise<void> {
+  const gap = feedGapMs(env)
+  const run = feedTail.then(async () => {
+    const wait = gap - (performance.now() - lastFeedPostAt)
+    if (wait > 0) await sleep(wait)
+    await postFeedNote(env, note)
+    lastFeedPostAt = performance.now()
+  })
+  feedTail = run.catch(() => {})
+  return run
 }
 
 // Delivery day: the line now names both ends.

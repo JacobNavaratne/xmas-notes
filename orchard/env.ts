@@ -39,6 +39,8 @@ export async function createOrchardRuntime(
     HACKCLUB_AI_API_KEY: process.env.HACKCLUB_AI_API_KEY ?? '',
     HCA_CLIENT_ID: process.env.HCA_CLIENT_ID ?? 'b6c1160a9f51d80aabd43c2ddc080966',
     HCA_CLIENT_SECRET: process.env.HCA_CLIENT_SECRET ?? '',
+    // Spacing between help-channel feed posts during an approval burst.
+    FEED_GAP_MS: process.env.FEED_GAP_MS ?? '1500',
   } as Env
   return {
     env,

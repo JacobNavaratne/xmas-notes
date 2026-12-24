@@ -71,7 +71,7 @@ async function call(method: string, token: string, body: Record<string, unknown>
 export async function apiGet(
   env: Env,
   method: string,
-  params: Record<string, string | number | undefined> = {}
+  params: Record<string, string | number | boolean | undefined> = {}
 ): Promise<any> {
   const url = new URL(`https://slack.com/api/${method}`)
   for (const [key, value] of Object.entries(params)) {

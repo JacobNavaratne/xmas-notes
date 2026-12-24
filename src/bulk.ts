@@ -23,7 +23,7 @@ import { nowIso } from './config'
 import { inDemo } from './demo'
 import { logDebug } from './debug'
 import { refreshDigest } from './digest'
-import { dropFeedNote, postFeedNote } from './feed'
+import { dropFeedNote, queueFeedNote } from './feed'
 import { escapeNames } from './escape'
 import { M, fmt } from './messages'
 import {
@@ -509,7 +509,7 @@ export async function runBulkSubmit(env: Env, groupId: number): Promise<void> {
       for (const id of noteIds) {
         if (!(await approveNote(env.DB, id, 'ai'))) continue
         const fresh = await getNote(env.DB, id)
-        if (fresh) await postFeedNote(env, fresh).catch((err) => console.error('bulk feed failed', String(err)))
+        if (fresh) await queueFeedNote(env, fresh).catch((err) => console.error('bulk feed failed', String(err)))
       }
     } else if (verdict.decision === 'rejected') {
       status = 'rejected'
@@ -748,7 +748,7 @@ export async function runBulkApprove(env: Env, actorId: string, groupId: number)
     if (!(await approveNote(env.DB, note.id, actorId))) continue
     approved++
     const fresh = await getNote(env.DB, note.id)
-    if (fresh) await postFeedNote(env, fresh).catch((err) => console.error('bulk feed failed', String(err)))
+    if (fresh) await queueFeedNote(env, fresh).catch((err) => console.error('bulk feed failed', String(err)))
   }
   const fresh = await getBulkGroup(env.DB, groupId)
   if (fresh) await editBulkGroupCard(env, fresh).catch((err) => console.error('bulk edit failed', String(err)))

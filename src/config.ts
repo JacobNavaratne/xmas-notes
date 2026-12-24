@@ -18,6 +18,10 @@ export interface Env {
   // Hack Club Auth OAuth app (https://auth.hackclub.com).
   HCA_CLIENT_ID?: string
   HCA_CLIENT_SECRET?: string
+  // Optional: gap in milliseconds between help-channel feed posts during a
+  // burst of approvals. Production entrypoints set it; tests leave it unset,
+  // which posts every queued line immediately.
+  FEED_GAP_MS?: string
 }
 
 export function nowIso(): string {

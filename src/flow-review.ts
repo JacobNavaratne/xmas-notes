@@ -22,7 +22,7 @@ import {
   reviewStatus,
   withdrawnCard,
 } from './cards'
-import { dropFeedNote, postFeedNote } from './feed'
+import { dropFeedNote, queueFeedNote } from './feed'
 import { cardInfoFor, postCardToReview } from './flow-send'
 import { deleteImagesForNotes } from './images'
 import { escapeNames } from './escape'
@@ -198,7 +198,7 @@ export async function runApprove(
   }
 
   // The help channel gets a spoiler-free line, revealed on delivery day.
-  await postFeedNote(env, fresh)
+  await queueFeedNote(env, fresh)
 
   await refreshDigest(env)
   await republishHome(env, fresh.sender_id)
