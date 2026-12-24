@@ -20,6 +20,14 @@
     if (h < 24) return h + 'h ' + (m % 60) + 'm'
     return Math.floor(h / 24) + 'd ' + (h % 24) + 'h'
   }
+  function fmtWait(seconds) {
+    const m = Math.floor(Number(seconds || 0) / 60)
+    if (m < 1) return '<1m'
+    if (m < 60) return m + 'm'
+    const h = Math.floor(m / 60)
+    if (h < 48) return (m % 60) ? h + 'h ' + (m % 60) + 'm' : h + 'h'
+    return Math.floor(h / 24) + 'd ' + (h % 24) + 'h'
+  }
 
   // --- Cachet profiles for the leaderboard -------------------------------
   const CACHET_USERS = 'https://cachet.hackclub.com/users/'
@@ -163,9 +171,13 @@
         })
         .join('')
       const total = board.reduce((n, r) => n + Number(r.total || 0), 0)
+      const avgWait =
+        d.avgReviewSeconds != null
+          ? ` notes waited ${fmtWait(d.avgReviewSeconds)} on average for a review decision.`
+          : ''
       const note = isSenders
         ? `${num(total)} named notes from ${num(board.length)} senders. anonymous notes don't count.`
-        : `${num(total)} human reviews by ${num(board.length)} reviewers. anonymous notes count.`
+        : `${num(total)} human reviews by ${num(board.length)} reviewers. anonymous notes count.${avgWait}`
       return `<p class="kicker">leaderboard</p>${toggle}<div class="lb">${rows}</div><p class="stat-note">${note}</p>`
     }
     if (id === 'daily') {

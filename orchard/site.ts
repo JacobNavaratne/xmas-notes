@@ -53,7 +53,7 @@ import {
 } from '../src/rate'
 import { impersonationClaim } from '../src/impersonation'
 import { republishHome, republishListChangeHomes } from '../src/home'
-import { reviewerTallies } from '../src/notes'
+import { averageReviewSeconds, reviewerTallies } from '../src/notes'
 import { slackUser } from '../src/users'
 import {
   CARD_STYLES,
@@ -1201,6 +1201,7 @@ async function computePublicStats(env: Env): Promise<Record<string, unknown>> {
     daily.push({ day, n: dailyMap.get(day) ?? 0 })
   }
   const s = await allSettings(db)
+  const reviewWait = await averageReviewSeconds(db, { excludeDemo: true })
   const now = Date.now()
   const openAt = Date.parse(s.submissions_open ?? '')
   const closeAt = Date.parse(s.submissions_close ?? '')
@@ -1249,6 +1250,10 @@ async function computePublicStats(env: Env): Promise<Record<string, unknown>> {
     leaderboard,
     senderLeaderboard,
     daily,
+    // How long notes waited from submission to a review decision, on average.
+    // Null while nothing has been decided yet; the site hides the line then.
+    avgReviewSeconds: reviewWait.seconds,
+    avgReviewCount: reviewWait.n,
     schedule: {
       phase,
       submissionsOpen: s.submissions_open ?? '',

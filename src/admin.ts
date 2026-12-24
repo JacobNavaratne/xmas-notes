@@ -38,6 +38,7 @@ import { editCard } from './flow-review'
 import { republishHome, republishListChangeHomes } from './home'
 import { M, fmt } from './messages'
 import {
+  averageReviewSeconds,
   clearSentForRecipient,
   countSentForRecipient,
   eraseAllNotes,
@@ -65,6 +66,7 @@ import {
   updateView,
 } from './slack'
 import { slackUser, userDisplayMrkdwn, userDisplayPlain } from './users'
+import { waitedDuration } from './reviewers'
 import { fmtUtc } from './time'
 
 async function guardAdmin(env: Env, actorId: string): Promise<boolean> {
@@ -1175,12 +1177,13 @@ export function reviewerLines(
 }
 
 export async function statsMarkdown(env: Env): Promise<string> {
-  const [counts, optedOut, admins, s, tallies] = await Promise.all([
+  const [counts, optedOut, admins, s, tallies, avgReview] = await Promise.all([
     statusCounts(env.DB),
     countOptedOut(env.DB),
     env.DB.prepare('SELECT COUNT(*) AS n FROM people WHERE is_admin = 1 OR user_id = ?1').bind(env.OWNER_ID).first<{ n: number }>(),
     allSettings(env.DB),
     reviewerTallies(env.DB),
+    averageReviewSeconds(env.DB),
   ])
   const senders = await env.DB
     .prepare('SELECT COUNT(DISTINCT sender_id) AS n FROM notes')
@@ -1216,6 +1219,12 @@ export async function statsMarkdown(env: Env): Promise<string> {
     bullet(M.numPending, counts.pending ?? 0),
     bullet(M.numApproved, counts.approved ?? 0),
     bullet(M.numSent, counts.sent ?? 0),
+    bullet(
+      M.statsAvgReview,
+      avgReview.n > 0 && avgReview.seconds != null
+        ? waitedDuration(avgReview.seconds * 1000)
+        : M.statsAvgReviewNone
+    ),
     '',
     '## decided',
     '',
