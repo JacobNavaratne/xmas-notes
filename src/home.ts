@@ -120,7 +120,7 @@ export async function submissionsGate(
   return { open: true, reason: '' }
 }
 
-function tabBar(current: HomePage, showAdmin: boolean, showBulk: boolean): Block {
+function tabBar(current: HomePage, showAdmin: boolean): Block {
   const tabs: Block[] = [
     button({
       action_id: 'home_tab_notes',
@@ -137,15 +137,15 @@ function tabBar(current: HomePage, showAdmin: boolean, showBulk: boolean): Block
       })
     )
   }
-  if (showBulk) {
-    tabs.push(
-      button({
-        action_id: 'home_tab_bulk',
-        text: M.homeTabBulk,
-        style: current === 'bulk' ? 'primary' : undefined,
-      })
-    )
-  }
+  // The bulk tab is for everyone now: people without access see the apply
+  // view there instead of the composer.
+  tabs.push(
+    button({
+      action_id: 'home_tab_bulk',
+      text: M.homeTabBulk,
+      style: current === 'bulk' ? 'primary' : undefined,
+    })
+  )
   return actions(...tabs)
 }
 
@@ -162,9 +162,19 @@ function aiPrefBlocks(person: Person): Block[] {
   ]
 }
 
-// Bulk notes: Private Access Only. Only people on the bulk access list
-// (admins included) ever see the tab.
-async function bulkPage(env: Env, userId: string, person: Person): Promise<Block[]> {
+// Bulk notes: the tab is visible to everyone. People on the bulk access
+// list get the composer; everyone else gets an apply view, and applying
+// DMs the admins.
+async function bulkPage(env: Env, userId: string, person: Person, allowed: boolean): Promise<Block[]> {
+  if (!allowed) {
+    return [
+      section(M.bulkIntro),
+      context(M.bulkApplyNote),
+      actions(
+        button({ action_id: 'bulk_apply', text: M.bulkApplyButton, style: 'primary' })
+      ),
+    ]
+  }
   const groups = await listSenderBulkGroups(env.DB, userId, 5)
   const blocks: Block[] = [
     section(M.bulkIntro),
@@ -309,19 +319,18 @@ export async function homeBlocks(
   const admin = isAdmin(env, person)
   const bulk = isBulkAllowed(await allSettings(env.DB), userId)
   const wanted: HomePage = page ?? ((person.home_tab as HomePage) || 'notes')
-  const current: HomePage =
-    wanted === 'admin' && admin ? 'admin' : wanted === 'bulk' && bulk ? 'bulk' : 'notes'
+  const current: HomePage = wanted === 'admin' && admin ? 'admin' : wanted === 'bulk' ? 'bulk' : 'notes'
   const now = await nowFor(env, person)
 
   const blocks: Block[] = [header(M.homeTitle)]
-  if (admin || bulk) blocks.push(tabBar(current, admin, bulk))
+  blocks.push(tabBar(current, admin))
 
   if (current === 'admin') {
     blocks.push(...(await adminPage(env, person)))
     return blocks
   }
   if (current === 'bulk') {
-    blocks.push(...(await bulkPage(env, userId, person)))
+    blocks.push(...(await bulkPage(env, userId, person, bulk)))
     return blocks
   }
 

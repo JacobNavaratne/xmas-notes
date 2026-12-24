@@ -155,26 +155,10 @@ describe('feed wording variants', () => {
     for (const line of lines) expect(line.text).toBe(M.feedAnonSent)
   })
 
-  test('bulk sends post a sender-less line, pinging nobody', async () => {
+  test('bulk sends post nothing to the channel', async () => {
     const { sqlite, env } = setup({ FEED_GAP_MS: '10' })
     for (let i = 0; i < 3; i++) await queueFeedNote(env, makeNote(sqlite, { bulk: 7 }))
-    const lines = posted.filter((p) => p.channel === HELP)
-    expect(lines.length).toBe(3)
-    for (const line of lines) {
-      expect(line.text).toBe(M.feedBulkSent)
-      expect(line.text).not.toContain('<@')
-    }
-  })
-
-  test('a bulk note still reveals both ends on delivery day', async () => {
-    const { sqlite, env } = setup()
-    const note = makeNote(sqlite, { bulk: 7 })
-    await postFeedNote(env, note)
-    note.feed_ts = '1700000000.000500'
-    await revealFeedNote(env, note)
-    expect(updated.length).toBe(1)
-    expect(updated[0]?.text).toContain('<@UFAN01>')
-    expect(updated[0]?.text).toContain('<@UREC01>')
+    expect(posted.filter((p) => p.channel === HELP)).toHaveLength(0)
   })
 
   test('the delivery-day reveal replaces the whole line, variant or not', async () => {

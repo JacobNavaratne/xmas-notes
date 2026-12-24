@@ -24,7 +24,7 @@ import { inDemo } from './demo'
 import { logDebug } from './debug'
 import { refreshDigest } from './digest'
 import { dropFeedNote, queueFeedNote } from './feed'
-import { escapeNames } from './escape'
+import { escapeBody, escapeNames, snippet } from './escape'
 import { M, fmt } from './messages'
 import {
   approveNote,
@@ -36,12 +36,14 @@ import {
   setBulkGroupAi,
   type Note,
 } from './notes'
-import { ensurePerson, getPerson } from './people'
+import { ensurePerson, getPerson, listAdminIds } from './people'
 import { previewText, quotedSections } from './render'
 import { richTextInputValue } from './richtext'
 import { canReview } from './roles'
 import { allSettings, isOn, parseAllowList } from './settings'
 import { openDm, postEphemeral, postMessage, updateMessage } from './slack'
+import { countRateEvent, DAY_MS } from './rate'
+import { writeAudit } from './audit'
 import { republishHome, submissionsGate } from './home'
 import { userDisplayMrkdwn } from './users'
 
@@ -128,6 +130,73 @@ export async function listRecentBulkGroups(
 
 export function isBulkAllowed(settings: Record<string, string>, userId: string): boolean {
   return parseAllowList(settings.bulk_access).includes(userId)
+}
+
+// --- bulk access applications ---
+//
+// The bulk tab is visible to everyone; people without access see an apply
+// button. Applying DMs every admin (the people rows plus the owner), who
+// then add the applicant to the bulk_access list in the dashboard.
+
+// A per-user daily cap so nobody can DM-bomb the admin team.
+export const BULK_APPLIES_PER_USER_PER_DAY = 2
+
+// The apply modal: one optional reason field. Everyone can open it, so it
+// carries no access check.
+export function bulkApplyModal(): Record<string, unknown> {
+  return modal({
+    callback_id: 'bulk_apply',
+    title: M.bulkApplyModalTitle,
+    submit: M.bulkApplySend,
+    close: M.cancel,
+    blocks: [
+      input({
+        block_id: 'block_bulk_apply_reason',
+        label: M.bulkApplyReasonLabel,
+        hint: M.bulkApplyReasonHint,
+        optional: true,
+        element: plainTextInput({ action_id: 'reason', multiline: true, max_length: 500 }),
+      }),
+    ],
+  })
+}
+
+// A view submission from the apply modal. DMs every admin; one failed DM
+// must not sink the rest, but if no admin could be reached the application
+// would be lost, so that comes back as an inline error worth retrying.
+export async function submitBulkApply(
+  env: Env,
+  payload: any
+): Promise<{ response_action: 'errors'; errors: Record<string, string> } | Record<string, never>> {
+  const userId = payload.user.id
+  const reason = String(
+    payload.view?.state?.values?.block_bulk_apply_reason?.reason?.value ?? ''
+  ).trim()
+  const applications = await countRateEvent(env, 'bulk_apply', userId, DAY_MS)
+  if (applications > BULK_APPLIES_PER_USER_PER_DAY) {
+    return { response_action: 'errors', errors: { block_bulk_apply_reason: M.bulkApplyRate } }
+  }
+  const admins = [...new Set([...(await listAdminIds(env.DB)), env.OWNER_ID].filter(Boolean))].filter(
+    (id) => id !== userId
+  )
+  const text = fmt(M.bulkApplyDm, { user: userId })
+  const blocks =
+    reason.length > 0 ? [section(`>${escapeBody(snippet(reason, 400))}`)] : undefined
+  let delivered = 0
+  for (const adminId of admins) {
+    try {
+      const dm = await openDm(env, adminId)
+      await postMessage(env, blocks ? { channel: dm, text, blocks } : { channel: dm, text })
+      delivered++
+    } catch (err) {
+      console.error('bulk apply dm failed', adminId, String(err))
+    }
+  }
+  if (delivered === 0) {
+    return { response_action: 'errors', errors: { block_bulk_apply_reason: M.errActionFailed } }
+  }
+  await writeAudit(env.DB, userId, 'bulk_apply', `${delivered} admins`, snippet(reason, 200) || null)
+  return {}
 }
 
 // Bulk note templates can personalise each copy with {user.name} and

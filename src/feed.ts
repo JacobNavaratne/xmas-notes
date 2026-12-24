@@ -14,20 +14,18 @@ function guard(note: Note): boolean {
 
 export async function postFeedNote(env: Env, note: Note): Promise<void> {
   if (!env.HELP_CHANNEL_ID) return
+  // Bulk sends post nothing here: one approval is dozens of notes, and each
+  // line pinged the sender once (and flooded the channel). Delivery day has
+  // nothing to reveal for them either — recipients get their note directly.
+  if (note.bulk_group != null) return
   try {
     // No names, no sender... unless it is not anonymous: then the sender is
     // named and the wording is picked from a few interchangeable variants,
-    // each of them still recipient-free. Bulk sends stay sender-less: one
-    // approval can be dozens of notes, and mentioning the sender in every
-    // line pinged them once per note. The reveal on christmas morning
+    // each of them still recipient-free. The reveal on christmas morning
     // replaces the whole line, so any variant survives it.
     const variants = [M.feedSent, M.feedSent2, M.feedSent3]
     const line = variants[Math.floor(Math.random() * variants.length)] ?? M.feedSent
-    const text = note.anonymous
-      ? M.feedAnonSent
-      : note.bulk_group != null
-        ? M.feedBulkSent
-        : fmt(line, { sender: note.sender_id })
+    const text = note.anonymous ? M.feedAnonSent : fmt(line, { sender: note.sender_id })
     const ts = await postMessage(env, { channel: env.HELP_CHANNEL_ID, text })
     if (ts) await setFeedTs(env.DB, note.id, ts)
   } catch (err) {

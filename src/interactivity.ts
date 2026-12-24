@@ -53,6 +53,8 @@ import {
   runBulkAiToManual,
   runBulkApprove,
   runBulkSenderRequestReview,
+  bulkApplyModal,
+  submitBulkApply,
   submitBulkCompose,
   submitBulkConfirm,
   submitBulkRecipients,
@@ -203,12 +205,14 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
     }
     case 'bulk_new':
       return openView(env, actor, await bulkComposeModal(env, actor), trigger)
+    case 'bulk_apply':
+      return openView(env, actor, bulkApplyModal(), trigger)
     case 'ai_to_manual':
       return runAiToManual(env, actor, Number(action.value))
     case 'admin_bulk':
       return openView(env, actor, await adminBulkModal(env), trigger)
     case 'home_tab_bulk': {
-      if (!isBulkAllowed(await allSettings(env.DB), actor)) return
+      // The tab is for everyone: without access it shows the apply view.
       await setHomeTab(env.DB, actor, 'bulk')
       await republishHome(env, actor, 'bulk')
       return
@@ -337,6 +341,8 @@ async function dispatchView(
       return submitAdminDmEdit(env, payload)
     case 'admin_ping':
       return submitAdminPing(env, payload)
+    case 'bulk_apply':
+      return submitBulkApply(env, payload)
     case 'admin_mailbox':
       return submitAdminMailbox(env, payload)
     case 'admin_erase_all':
