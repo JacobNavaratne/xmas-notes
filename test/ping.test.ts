@@ -41,7 +41,7 @@ const ADMIN = 'UPINGADMIN'
 const PUBLIC_CHANNEL = 'C_PUBLIC01'
 
 // Captures every chat.postMessage the code sends, in order.
-let posted: { channel: string; text: string }[] = []
+let posted: { channel: string; text?: string; attachments?: { text: string; fallback: string }[] }[] = []
 let slackFails = false
 let usersFail = false
 // How many roster lookups happened. The spec is none, ever.
@@ -56,7 +56,7 @@ function stubFetch(): typeof fetch {
       if (slackFails) data = { ok: false, error: 'channel_not_found' }
       else {
         const body = JSON.parse(init?.body ?? '{}')
-        posted.push({ channel: body.channel, text: body.text })
+        posted.push({ channel: body.channel, text: body.text, attachments: body.attachments })
       }
     } else if (method === 'conversations.members') {
       memberCalls += 1
@@ -122,6 +122,12 @@ afterEach(() => {
 
 // The mention is a single broadcast token, never a roster of users.
 const TOKEN = '<!channel>'
+
+// The message body rides in the attachment's text field: the only place a
+// broadcast token survives as a live mention in this workspace (top-level
+// text strips <!channel>/<!here> down to literal "@channel" and notifies
+// nobody — verified against the live workspace).
+const pingText = (p?: (typeof posted)[number]) => p?.attachments?.[0]?.text ?? p?.text ?? ''
 
 describe('composePing', () => {
   test('inline puts the single broadcast token at the end of the message', () => {
@@ -232,8 +238,8 @@ describe('sendAdminPing', () => {
     const { sqlite, env } = setup()
     const r = await sendAdminPing(env, ADMIN, opts({ style: 'separate', threadEmoji: true }))
     expect(r.channel).toBe(PUBLIC_CHANNEL)
-    expect(posted.map((p) => p.text)).toEqual(['notes close soon!', TOKEN, ':thread:'])
-    expect(posted.every((p) => p.channel === PUBLIC_CHANNEL)).toBe(true)
+    expect(posted.map((p) => pingText(p))).toEqual(['notes close soon!', TOKEN, ':thread:'])
+    expect(posted.every((p) => p.channel === PUBLIC_CHANNEL && p.text === undefined)).toBe(true)
     const saved = (k: string) =>
       (sqlite.query('SELECT value FROM settings WHERE key = ?').get(k) as any)?.value
     expect(saved('ping_mention')).toBe('channel')
@@ -246,17 +252,32 @@ describe('sendAdminPing', () => {
   test('a channel ping is exactly one broadcast token, never individual mentions', async () => {
     const { env } = setup()
     await sendAdminPing(env, ADMIN, opts())
-    // One token, one notification - even if the token does not notify in this
-    // workspace, that is the accepted trade-off.
-    expect(posted.map((p) => p.text)).toEqual(['notes close soon!\n\n<!channel>'])
-    expect(posted[0]?.text).toContain('<!channel>')
-    expect(posted[0]?.text).not.toContain('<@')
+    // One token, one notification. The token only notifies from inside an
+    // attachment: top-level text strips it to literal text.
+    expect(posted.map((p) => pingText(p))).toEqual(['notes close soon!\n\n<!channel>'])
+    expect(pingText(posted[0])).toContain('<!channel>')
+    expect(pingText(posted[0])).not.toContain('<@')
+  })
+
+  test('pings ride in an attachment, which is where the token stays a live mention', async () => {
+    // Regression for the payload shape: Slack stores an app-sent <!channel>
+    // in top-level text as literal "@channel" (probe A vs C in the live
+    // workspace), but keeps the token markup inside attachment text (probe
+    // B vs D). Each message therefore posts with no top-level text and one
+    // attachment whose text and fallback both carry the body.
+    const { env } = setup()
+    await sendAdminPing(env, ADMIN, opts())
+    const body = 'notes close soon!\n\n<!channel>'
+    expect(posted[0]).toEqual({
+      channel: PUBLIC_CHANNEL,
+      attachments: [{ text: body, fallback: body }],
+    })
   })
 
   test('an @here ping posts exactly one <!here> token', async () => {
     const { env } = setup()
     await sendAdminPing(env, ADMIN, opts({ mention: 'here' }))
-    expect(posted.map((p) => p.text)).toEqual(['notes close soon!\n\n<!here>'])
+    expect(posted.map((p) => pingText(p))).toEqual(['notes close soon!\n\n<!here>'])
   })
 
   test('no roster lookup ever happens', async () => {
@@ -344,7 +365,7 @@ describe('submitAdminPing', () => {
     const r = await submitAdminPing(env, viewPayload())
     expect(r).toEqual({})
     // Signed, because app home pings sign themselves now.
-    expect(posted.map((p) => p.text)).toEqual([
+    expect(posted.map((p) => pingText(p))).toEqual([
       `hi everyone\n\n_sent from the slack app by @someone_\n\n${TOKEN}`,
     ])
   })
@@ -353,8 +374,8 @@ describe('submitAdminPing', () => {
     const { env } = setup()
     await submitAdminPing(env, viewPayload())
     // The stubbed users.info name resolves to "someone".
-    expect(posted[0]?.text).toContain('_sent from the slack app by @someone_')
-    expect(posted[0]?.text).toContain(TOKEN)
+    expect(pingText(posted[0])).toContain('_sent from the slack app by @someone_')
+    expect(pingText(posted[0])).toContain(TOKEN)
     expect(memberCalls).toBe(0)
   })
 
@@ -363,7 +384,7 @@ describe('submitAdminPing', () => {
     const payload = viewPayload()
     payload.view.state.values.block_ping_link.link.value = 'https://slack.com/archives/C1/p2'
     await submitAdminPing(env, payload)
-    expect(posted[0]?.text).toContain('<https://slack.com/archives/C1/p2|open the message>')
+    expect(pingText(posted[0])).toContain('<https://slack.com/archives/C1/p2|open the message>')
   })
 
   test('an empty message comes back as an inline error, posting nothing', async () => {
@@ -465,13 +486,13 @@ describe('the dashboard ping API, end to end', () => {
     // The dashboard signs its pings: the stubbed users.info name resolves to
     // "someone", so the credit rides under the message body, and the mention
     // is one broadcast token, not a roster of users.
-    expect(posted.map((p) => p.text)).toEqual([
+    expect(posted.map((p) => pingText(p))).toEqual([
       'the event is live!\n\n_sent from the admin dashboard by @someone_',
       TOKEN,
       ':thread:',
     ])
-    expect(posted.every((p) => p.channel === PUBLIC_CHANNEL)).toBe(true)
-    expect(posted.every((p) => !p.text.includes('<@U'))).toBe(true)
+    expect(posted.every((p) => p.channel === PUBLIC_CHANNEL && p.text === undefined)).toBe(true)
+    expect(posted.every((p) => !pingText(p).includes('<@U'))).toBe(true)
     const audit = sqlite.query('SELECT action FROM audit').all() as any[]
     expect(audit.some((a) => a.action === 'ping')).toBe(true)
   })
@@ -485,7 +506,7 @@ describe('the dashboard ping API, end to end', () => {
       link: 'https://slack.com/archives/C1/p2',
     })
     expect(res.status).toBe(200)
-    expect(posted[0]?.text).toBe(
+    expect(pingText(posted[0])).toBe(
       'check this one\n\n<https://slack.com/archives/C1/p2|open the message>\n\n_sent from the admin dashboard by @someone_'
     )
   })
@@ -506,7 +527,7 @@ describe('the dashboard ping API, end to end', () => {
     usersFail = true
     const res = await post({ message: 'hi', mention: '', style: 'inline', threadEmoji: false })
     expect(res.status).toBe(200)
-    expect(posted.map((p) => p.text)).toEqual(['hi'])
+    expect(posted.map((p) => pingText(p))).toEqual(['hi'])
   })
 
   test('a Slack failure comes back as a 502 with the Slack error named', async () => {
