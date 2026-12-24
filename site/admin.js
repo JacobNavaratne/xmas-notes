@@ -358,6 +358,11 @@
     document.querySelectorAll('#side-nav .nav-item').forEach((b) => {
       b.classList.toggle('active', b.dataset.section === state.section)
     })
+    // On phones the tab strip scrolls horizontally; keep the active tab in
+    // view when a section is chosen from elsewhere (deep links, overview
+    // buttons) or the strip was left scrolled.
+    const activeTab = document.querySelector('#side-nav .nav-item.active')
+    if (activeTab && activeTab.scrollIntoView) activeTab.scrollIntoView({ block: 'nearest', inline: 'center' })
     if (state.data && state.data.user) {
       const u = state.data.user
       const baseRole = u.isOwner ? 'Owner' : 'Admin'
@@ -447,7 +452,7 @@
           <div class="mini-stat"><span class="mini-label">Thank-yous</span><span class="mini-value">${num(dl.thanks)}</span><span class="mini-sub">recipients pressed the button</span></div>
           <div class="mini-stat"><span class="mini-label">Send failures</span><span class="mini-value">${num(dl.failed24h)}</span><span class="mini-sub">in the last 24 hours</span></div>
         </div>
-        ${dl.recent.length === 0 ? '<div class="empty-state">Nothing delivered yet.</div>' : `<div class="table-wrap"><table class="data"><thead><tr><th>#</th><th>To</th><th>From</th><th>Delivered</th><th>Thanks</th></tr></thead><tbody>${dl.recent.map((n) => `<tr data-note="${esc(n.id)}"><td>${esc(n.id)}</td><td>${personLine(n.recipient_id, n.recipient_label)}</td><td>${n.anonymous ? '<span class="muted">someone</span>' : personLine(n.sender_id, n.sender_label)}</td><td>${esc(fmtDate(n.sent_at))}</td><td>${n.thanked_at ? '💜 ' + esc(fmtDate(n.thanked_at)) : '—'}</td></tr>`).join('')}</tbody></table></div>`}
+        ${dl.recent.length === 0 ? '<div class="empty-state">Nothing delivered yet.</div>' : `<div class="table-wrap"><table class="data"><thead><tr><th>#</th><th>To</th><th>From</th><th>Delivered</th><th>Thanks</th></tr></thead><tbody>${dl.recent.map((n) => `<tr data-note="${esc(n.id)}"><td data-label="#">#${esc(n.id)}</td><td data-label="To">${personLine(n.recipient_id, n.recipient_label)}</td><td data-label="From">${n.anonymous ? '<span class="muted">someone</span>' : personLine(n.sender_id, n.sender_label)}</td><td data-label="Delivered">${esc(fmtDate(n.sent_at))}</td><td data-label="Thanks">${n.thanked_at ? '💜 ' + esc(fmtDate(n.thanked_at)) : '—'}</td></tr>`).join('')}</tbody></table></div>`}
       </div>
       <div class="card panel" style="margin-top:12px">
         <div class="panel-head"><div><h2>Orchard runtime</h2><p class="muted small">${esc(o.deployment)} · ${esc(o.buildTag)} · ${esc(o.pod)}</p></div><span class="badge badge-green">${esc(o.status)}</span></div>
@@ -488,10 +493,10 @@
         <div class="card stat-card"><div class="stat-label">Thank-yous</div><div class="stat-value">${num(dl.thanks)}</div><div class="stat-sub">recipients pressed the button</div></div>
         <div class="card stat-card"><div class="stat-label">Send failures</div><div class="stat-value">${num(dl.failed24h)}</div><div class="stat-sub">in the last 24 hours</div></div>
       </div>
-      ${daily.length === 0 ? '' : `<div class="card panel" style="margin-top:12px"><div class="panel-head"><div><h2>Delivered per day</h2><p class="muted small">Last seven days, UTC days.</p></div></div><div class="table-wrap"><table class="data"><thead><tr><th>Day</th><th>Delivered</th><th></th></tr></thead><tbody>${daily.map((x) => `<tr><td>${esc(x.day)}</td><td>${num(x.n)}</td><td><div style="background:var(--accent,#4ade80);height:8px;border-radius:4px;min-width:2px;width:${Math.round((x.n / maxDay) * 100)}%"></div></td></tr>`).join('')}</tbody></table></div></div>`}
+      ${daily.length === 0 ? '' : `<div class="card panel" style="margin-top:12px"><div class="panel-head"><div><h2>Delivered per day</h2><p class="muted small">Last seven days, UTC days.</p></div></div><div class="table-wrap"><table class="data"><thead><tr><th>Day</th><th>Delivered</th><th></th></tr></thead><tbody>${daily.map((x) => `<tr><td data-label="Day">${esc(x.day)}</td><td data-label="Delivered">${num(x.n)}</td><td data-label=""><div style="background:var(--accent,#4ade80);height:8px;border-radius:4px;min-width:2px;width:${Math.round((x.n / maxDay) * 100)}%"></div></td></tr>`).join('')}</tbody></table></div></div>`}
       <div class="card panel" style="margin-top:12px">
         <div class="panel-head"><div><h2>Recent deliveries</h2><p class="muted small">Newest first</p></div></div>
-        ${dl.recent.length === 0 ? '<div class="empty-state">Nothing delivered yet.</div>' : `<div class="table-wrap"><table class="data"><thead><tr><th>#</th><th>To</th><th>From</th><th>Delivered</th><th>Thanks</th></tr></thead><tbody>${dl.recent.map((n) => `<tr data-note="${esc(n.id)}"><td>${esc(n.id)}</td><td>${personLine(n.recipient_id, n.recipient_label)}</td><td>${n.anonymous ? '<span class="muted">someone</span>' : personLine(n.sender_id, n.sender_label)}</td><td>${esc(fmtDate(n.sent_at))}</td><td>${n.thanked_at ? '💜 ' + esc(fmtDate(n.thanked_at)) : '—'}</td></tr>`).join('')}</tbody></table></div>`}
+        ${dl.recent.length === 0 ? '<div class="empty-state">Nothing delivered yet.</div>' : `<div class="table-wrap"><table class="data"><thead><tr><th>#</th><th>To</th><th>From</th><th>Delivered</th><th>Thanks</th></tr></thead><tbody>${dl.recent.map((n) => `<tr data-note="${esc(n.id)}"><td data-label="#">#${esc(n.id)}</td><td data-label="To">${personLine(n.recipient_id, n.recipient_label)}</td><td data-label="From">${n.anonymous ? '<span class="muted">someone</span>' : personLine(n.sender_id, n.sender_label)}</td><td data-label="Delivered">${esc(fmtDate(n.sent_at))}</td><td data-label="Thanks">${n.thanked_at ? '💜 ' + esc(fmtDate(n.thanked_at)) : '—'}</td></tr>`).join('')}</tbody></table></div>`}
       </div>
       <div class="card panel" style="margin-top:12px">
         <div class="panel-head"><div><h2>Send failures</h2><p class="muted small">Cron delivery errors, newest first</p></div></div>
@@ -515,7 +520,7 @@
       </div>
       <div class="card panel" style="margin-top:12px">
         <div class="panel-head"><div><h2>Recent generations</h2><p class="muted small">Newest first</p></div></div>
-        ${c.recent.length === 0 ? '<div class="empty-state">No cards generated yet.</div>' : `<div class="table-wrap"><table class="data"><thead><tr><th>#</th><th>Maker</th><th>To</th><th>Options</th><th>Generated</th></tr></thead><tbody>${c.recent.map((g) => `<tr><td>${esc(g.id)}</td><td>${personLine(g.user_id, g.user_label)}</td><td>${esc(g.to_name || '—')}</td><td><span class="muted small">${esc(optionsLine(g.options))}</span></td><td>${esc(fmtDate(g.created_at))}</td></tr>`).join('')}</tbody></table></div>`}
+        ${c.recent.length === 0 ? '<div class="empty-state">No cards generated yet.</div>' : `<div class="table-wrap"><table class="data"><thead><tr><th>#</th><th>Maker</th><th>To</th><th>Options</th><th>Generated</th></tr></thead><tbody>${c.recent.map((g) => `<tr><td data-label="#">#${esc(g.id)}</td><td data-label="Maker">${personLine(g.user_id, g.user_label)}</td><td data-label="To">${esc(g.to_name || '—')}</td><td data-label="Options"><span class="muted small">${esc(optionsLine(g.options))}</span></td><td data-label="Generated">${esc(fmtDate(g.created_at))}</td></tr>`).join('')}</tbody></table></div>`}
       </div>`
   }
 
@@ -550,12 +555,12 @@
     const sender = n.sender_label || n.sender_id
     const recipient = n.recipient_label || n.recipient_id
     return `<tr data-note="${esc(n.id)}" class="clickable">
-      <td class="cell-nowrap mono muted">#${esc(n.id)}</td>
-      <td><div class="person-cell"><img class="avatar-img sm" src="${esc(avatarUrl(n.sender_id))}" alt="" loading="lazy"><div class="person-text"><div><span class="person-name" data-pname="${esc(n.sender_id)}" data-fallback="${esc(sender)}">${esc(sender)}</span>${n.anonymous ? ' <span class="badge">anon</span>' : ''}</div><div class="muted small">→ <span data-pname="${esc(n.recipient_id)}" data-fallback="${esc(recipient)}">${esc(recipient)}</span></div></div></div></td>
-      <td><div class="cell-body">${esc(n.body || '')}</div>${bulk}</td>
-      <td>${statusBadge(n.status)}</td>
-      <td>${aiBadge(n)}</td>
-      <td class="cell-nowrap muted small">${esc(fmtDate(n.created_at))}</td>
+      <td data-label="#" class="cell-nowrap mono muted">#${esc(n.id)}</td>
+      <td data-label="From → to"><div class="person-cell"><img class="avatar-img sm" src="${esc(avatarUrl(n.sender_id))}" alt="" loading="lazy"><div class="person-text"><div><span class="person-name" data-pname="${esc(n.sender_id)}" data-fallback="${esc(sender)}">${esc(sender)}</span>${n.anonymous ? ' <span class="badge">anon</span>' : ''}</div><div class="muted small">→ <span data-pname="${esc(n.recipient_id)}" data-fallback="${esc(recipient)}">${esc(recipient)}</span></div></div></div></td>
+      <td data-label=""><div class="cell-body">${esc(n.body || '')}</div>${bulk}</td>
+      <td data-label="Status">${statusBadge(n.status)}</td>
+      <td data-label="Hack Club AI">${aiBadge(n)}</td>
+      <td data-label="Created" class="cell-nowrap muted small">${esc(fmtDate(n.created_at))}</td>
     </tr>`
   }
 
@@ -770,7 +775,7 @@
               : `<button class="btn btn-secondary btn-sm" data-person="opt_out" data-id="${esc(p.user_id)}">Opt out</button>`)
           }
           const label = p.label || p.user_id
-          return `<tr><td><div class="person-cell"><img class="avatar-img" src="${esc(avatarUrl(p.user_id))}" alt="" loading="lazy"><div class="person-text"><div class="person-name" data-pname="${esc(p.user_id)}" data-fallback="${esc(label)}">${esc(label)}</div><div class="person-meta" data-pmeta="${esc(p.user_id)}">${esc(p.user_id)}</div>${p.banned && p.banned_reason ? `<div class="muted small">Reason: ${esc(p.banned_reason)}</div>` : ''}</div></div></td><td><div class="tag-row">${flags || '<span class="muted small">—</span>'}</div></td><td class="muted small cell-nowrap">${esc(fmtDay(p.first_seen))}</td><td><div class="cell-actions">${acts.join('') || '<span class="muted small">—</span>'}</div></td></tr>`
+          return `<tr><td data-label=""><div class="person-cell"><img class="avatar-img" src="${esc(avatarUrl(p.user_id))}" alt="" loading="lazy"><div class="person-text"><div class="person-name" data-pname="${esc(p.user_id)}" data-fallback="${esc(label)}">${esc(label)}</div><div class="person-meta" data-pmeta="${esc(p.user_id)}">${esc(p.user_id)}</div>${p.banned && p.banned_reason ? `<div class="muted small">Reason: ${esc(p.banned_reason)}</div>` : ''}</div></div></td><td data-label="Flags"><div class="tag-row">${flags || '<span class="muted small">—</span>'}</div></td><td data-label="First seen" class="muted small cell-nowrap">${esc(fmtDay(p.first_seen))}</td><td data-label="Actions"><div class="cell-actions">${acts.join('') || '<span class="muted small">—</span>'}</div></td></tr>`
         }).join('')}</tbody></table>`}
       </div>`
   }
@@ -844,9 +849,9 @@
         <div class="card panel">
           <div class="panel-head"><div><h2>Limits</h2><p class="muted small">Active notes (pending, approved, sent) per cap.</p></div></div>
           <div class="settings-grid">
-            <label class="field"><span>Per sender → recipient pair</span><input class="input" type="number" min="1" name="cap_pair" value="${esc(s.cap_pair || '')}"></label>
-            <label class="field"><span>Per sender</span><input class="input" type="number" min="1" name="cap_sender" value="${esc(s.cap_sender || '')}"></label>
-            <label class="field"><span>Per recipient</span><input class="input" type="number" min="1" name="cap_recipient" value="${esc(s.cap_recipient || '')}"></label>
+            <label class="field"><span>Per sender → recipient pair</span><input class="input" type="number" inputmode="numeric" min="1" name="cap_pair" value="${esc(s.cap_pair || '')}"></label>
+            <label class="field"><span>Per sender</span><input class="input" type="number" inputmode="numeric" min="1" name="cap_sender" value="${esc(s.cap_sender || '')}"></label>
+            <label class="field"><span>Per recipient</span><input class="input" type="number" inputmode="numeric" min="1" name="cap_recipient" value="${esc(s.cap_recipient || '')}"></label>
           </div>
         </div>
         <div class="card panel">
@@ -854,12 +859,12 @@
           <div class="settings-grid">
             ${check('ai_review_enabled', 'Enable AI first-pass review', 'Requires the HACKCLUB_AI_API_KEY secret on Orchard.')}
             <label class="field"><span>Model</span><input class="input mono" name="ai_model" value="${esc(s.ai_model || 'mistralai/mistral-nemo')}"></label>
-            <label class="field"><span>Auto-approve max badness (1–10)</span><input class="input" type="number" min="1" max="10" name="ai_auto_approve_max" value="${esc(s.ai_auto_approve_max || '4')}"></label>
-            <label class="field"><span>Auto-reject min badness (1–10)</span><input class="input" type="number" min="1" max="10" name="ai_auto_reject_min" value="${esc(s.ai_auto_reject_min || '9')}"></label>
+            <label class="field"><span>Auto-approve max badness (1–10)</span><input class="input" type="number" inputmode="numeric" min="1" max="10" name="ai_auto_approve_max" value="${esc(s.ai_auto_approve_max || '4')}"></label>
+            <label class="field"><span>Auto-reject min badness (1–10)</span><input class="input" type="number" inputmode="numeric" min="1" max="10" name="ai_auto_reject_min" value="${esc(s.ai_auto_reject_min || '9')}"></label>
           </div>
         </div>
         <div class="card panel">
-          <div class="panel-head"><div><h2>Channel ping</h2><p class="muted small">How the bot pings the #xmas-notes channel when you send one from here or the app home. A ping posts once with a single @channel (or @here) token — Slack apps here may not be able to notify from those tokens, but the ping itself always goes out.</p></div></div>
+          <div class="panel-head"><div><h2>Channel ping</h2><p class="muted small">How the bot pings the #xmas-notes channel when you send one from here or the app home. A ping posts once with a single @channel (or @here) token, sent so the token lands as a real mention.</p></div></div>
           <div class="settings-grid">
             <label class="field"><span>Ping</span><select class="input" name="ping_mention">
               <option value=""${s.ping_mention === '' ? ' selected' : ''}>no @ping — message only</option>
@@ -919,7 +924,7 @@
         openModal({
           title: 'Send a ping to #xmas-notes',
           html: `
-            <div class="toolbar">
+            <div class="toolbar toolbar-md">
               <button type="button" class="btn btn-secondary btn-sm" data-md="*" title="Bold"><b>B</b></button>
               <button type="button" class="btn btn-secondary btn-sm" data-md="_" title="Italic"><i>i</i></button>
               <button type="button" class="btn btn-secondary btn-sm" data-md="~" title="Strikethrough"><s>S</s></button>

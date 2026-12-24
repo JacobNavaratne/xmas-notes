@@ -124,6 +124,15 @@
 .admin-body { background: var(--bg-app); }
 .sidebar { background: var(--bg-app); }
 .btn-primary { box-shadow: none; }
+/* Destructive actions step back visually: outlined crimson instead of a
+   second filled red, so the filled rose is always the obvious primary. */
+.admin-body .btn-danger {
+  background: var(--bg-surface);
+  color: var(--crimson);
+  border-color: color-mix(in oklab, var(--crimson) 45%, transparent);
+  box-shadow: none;
+}
+.admin-body .btn-danger:hover { background: var(--crimson-soft); }
 .card, .panel { background: var(--bg-surface); }
 
 /* Cachet avatars + profile lines */
@@ -152,35 +161,186 @@
 .admin-credit a { color: inherit; }
 .admin-credit a:hover { color: var(--text-default); }
 
-/* Mobile admin: keep the nav, account actions and modal usable at phone widths. */
+/* Mobile admin. Three tiers: tablets get a scrollable tab strip and card
+   tables, phones additionally get an app-style shell (sticky tab bar under a
+   scrolling brand row), 44px touch targets, zoom-proof inputs, bottom-sheet
+   modals and sticky action bars. Desktop is untouched. */
 @media (max-width: 860px) {
-  .sidebar { padding: 8px 10px; gap: 6px 10px; }
-  .side-nav { flex-wrap: wrap; overflow-x: visible; gap: 4px; padding-bottom: 0; }
-  .nav-item { flex: 0 1 auto; height: 36px; padding: 0 11px; }
-  .sidebar-foot { flex-direction: column; align-items: flex-end; gap: 4px; }
-  .sidebar-foot .btn { height: 28px; }
-  .admin-credit { text-align: right; font-size: 10px; max-width: 21ch; }
+  .sidebar { padding: 10px 12px; gap: 8px; }
+  .side-nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+  .side-nav::-webkit-scrollbar { display: none; }
+  .nav-item {
+    flex: 0 0 auto;
+    height: 44px;
+    padding: 0 14px;
+    font-size: 13.5px;
+    border: 1px solid var(--border-default);
+    background: var(--bg-surface);
+    box-shadow: var(--shadow-raised);
+    border-radius: 999px;
+  }
+  .nav-item.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: color-mix(in oklab, var(--accent) 35%, transparent);
+    box-shadow: none;
+  }
+  .sidebar-foot { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }
+  .sidebar-foot .btn { height: 44px; width: auto; min-width: 96px; }
+  .admin-credit { text-align: right; font-size: 10px; max-width: 24ch; }
+
+  /* Data tables become stacked cards. Each cell carries data-label from
+     admin.js; an empty label renders as a full-width row (note bodies,
+     chart bars, person cells). */
+  .table-wrap { overflow-x: visible; background: transparent; box-shadow: none; border-radius: 0; }
+  table.data, table.data tbody { display: block; }
+  table.data thead { display: none; }
+  table.data tr {
+    display: block;
+    background: var(--bg-surface);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    padding: 6px 14px;
+    margin-bottom: 10px;
+  }
+  table.data tbody tr:hover { background: var(--bg-surface); }
+  table.data td {
+    display: grid;
+    grid-template-columns: minmax(84px, auto) minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 12px;
+    padding: 7px 0;
+    border-bottom: 0;
+    font-size: 13.5px;
+  }
+  table.data td[data-label]:not([data-label=''])::before {
+    content: attr(data-label);
+    font-size: 10.5px;
+    font-weight: 650;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+    padding-top: 2px;
+  }
+  table.data td[data-label=''] { grid-template-columns: minmax(0, 1fr); }
+  td .cell-body { max-width: none; -webkit-line-clamp: 4; }
+  .cell-nowrap { white-space: normal; }
+  .cell-actions { flex-wrap: wrap; }
 }
+
 @media (max-width: 700px) {
-  .admin-main { padding: 0 12px 40px; }
-  .admin-topbar { min-height: 64px; padding: 10px 0; }
-  .admin-topbar h1 { font-size: 19px; }
+  /* App-style shell: with the sidebar dissolving (display: contents) its
+     children flow directly in the shell flexbox — brand row on top, the
+     tab strip pinned under it, content below. */
+  .admin-shell { display: flex; flex-wrap: wrap; }
+  .sidebar { display: contents; }
+  .sidebar .brand { order: 0; flex: 1 1 auto; padding: 2px 0; }
+  .sidebar-label { display: none; }
+  .sidebar-foot { order: 1; margin: 0; display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 0; }
+  .sidebar-foot .btn { min-width: 0; padding: 0 12px; white-space: nowrap; }
+  .admin-credit { display: none; }
+  .side-nav {
+    order: 2;
+    flex: 1 1 100%;
+    position: sticky;
+    top: 0;
+    z-index: 35;
+    padding: 6px 14px;
+    background: var(--glass);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border-default);
+  }
+  .admin-main { order: 3; flex: 1 1 100%; padding: 0 14px calc(40px + env(safe-area-inset-bottom)); }
+
+  /* The page title scrolls away; the tabs stay pinned. */
+  .admin-topbar {
+    position: static;
+    min-height: 0;
+    padding: 12px 0 2px;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-bottom: 0;
+  }
+  .admin-topbar h1 { font-size: 20px; }
+  .admin-topbar .icon-btn { width: 44px; height: 44px; }
+  .admin-topbar .btn { min-height: 44px; }
+
+  /* 44px touch targets everywhere, and 16px input text so iOS stops
+     zooming the page on focus. */
+  .btn { min-height: 44px; }
+  .btn-sm { min-height: 44px; }
+  .icon-btn { width: 44px; height: 44px; }
+  .input, select.input, textarea.input { min-height: 44px; font-size: 16px; padding: 9px 12px; }
+  textarea.input { min-height: 96px; }
+  .modal-close { width: 44px; height: 44px; }
+  .check-row { min-height: 44px; align-items: center; padding: 10px 12px; font-size: 14px; }
+  .check-row input { width: 20px; height: 20px; margin-top: 0; accent-color: var(--accent); }
+
   .panel { padding: 14px; }
   .bulk-card { padding: 14px; }
   .toolbar { flex-direction: column; align-items: stretch; }
   .toolbar .input { max-width: none; }
-  .table-wrap { border-radius: var(--radius-panel); }
-  table.data { font-size: 12.5px; }
-  table.data th, table.data td { padding: 8px 9px; }
+  .toolbar.toolbar-md { flex-direction: row; align-items: center; flex-wrap: wrap; }
+  .toolbar.toolbar-md .btn { flex: 0 0 auto; min-width: 48px; }
+  .stat-value { font-size: 26px; }
+  .metric-value { font-size: 28px; }
   .kv-list { grid-template-columns: 1fr; }
   .kv-list > div { padding: 6px 0; }
   .kv-list > div:nth-child(-n + 2) { border-top: 1px solid var(--border-default); }
   .kv-list > div:first-child { border-top: 0; }
-  .modal-root { padding: 8px; align-items: end; }
-  .modal-card { width: 100%; max-height: 92vh; padding: 16px 14px 14px; border-radius: var(--radius-panel); }
-  .modal-actions { flex-direction: column-reverse; align-items: stretch; }
-  .modal-actions .btn { width: 100%; }
-  .toast-root { left: 12px; right: 12px; bottom: 12px; }
-  .cell-body { max-width: 220px; }
+
+  /* Primary actions stay reachable: form footers pin to the bottom of the
+     viewport while their form is in view (the settings Save button rides
+     along through the whole form; bulk approve/reject rides with its card). */
+  .form-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    margin: 16px -14px 0;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    background: var(--glass);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-top: 1px solid var(--border-default);
+  }
+  .form-actions .btn { flex: 1 1 auto; }
+  .panel-actions .btn { flex: 1 1 auto; }
+
+  /* Modals become bottom sheets with a fixed footer: the head and the
+     action buttons never scroll away, only the body does. */
+  .modal-root { padding: 0; place-items: end stretch; }
+  .modal-card {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-height: 92vh;
+    max-height: 92dvh;
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+    padding: 14px 16px 0;
+    overflow: hidden;
+  }
+  .modal-head { padding-bottom: 10px; }
+  .modal-body { flex: 1 1 auto; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
+  .modal-actions {
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    margin: 10px -16px 0;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    background: var(--bg-sheet);
+    border-top: 1px solid var(--border-default);
+  }
+  .modal-actions .btn { width: 100%; min-height: 48px; }
+  .toast-root { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
   .settings-grid { gap: 10px; }
 }
