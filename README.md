@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > Almost all of the code in this project has been created with OpenCode. Use and clone at your own risk as not the entire codebase has been read and checked. 
 
-## Welcome! 
+## Welcome to Christmas Notes! 
 
 This a slack-contained bot used for sending optionally anon christmas notes to your friends, delivered on Christmas Day. 
 
@@ -17,3 +17,45 @@ This a slack-contained bot used for sending optionally anon christmas notes to y
 ![built with OpenCode](https://img.shields.io/badge/built%20with-OpenCode-111111)
 
 <img width="1132" height="808" alt="image" src="https://github.com/user-attachments/assets/32568d99-b66c-4b71-8872-65daa32b6651" />
+
+## How it works at a glance
+
+
+## For everyone (public)
+
+
+## Bulk note sending (invite / application only)
+
+
+## Reviewing notes
+
+
+## Admins + Moderation 
+
+
+## Christmas Day delivery
+
+
+## The website
+
+
+## The Christmas Card Maker TM
+
+
+## Demo mode & phantom review walkthrough
+
+
+## Stats, leaderboard and audit
+
+
+## Security, privacy and safety (ew, boring)
+
+
+## Slack app setup, launch and permissions (incl full bot setup)
+
+
+## Deployment operations and CI
+
+
+## Credits and license :yay: 
+
