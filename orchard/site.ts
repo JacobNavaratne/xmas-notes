@@ -1487,6 +1487,9 @@ export interface CardsSummary {
     generation: string
     to_name: string
     options: Record<string, unknown>
+    notes: { sender: string; body: string; anonymous: boolean }[]
+    note_count: number
+    url: string
     created_at: string
   }[]
 }
@@ -1502,11 +1505,12 @@ export async function computeCards(env: Env): Promise<CardsSummary> {
         .first<{ n: number; makers: number }>(),
       env.DB
         .prepare(
-          `SELECT g.id, g.user_id, g.generation, g.to_name, g.options_json, g.created_at,
+          `SELECT g.id, g.user_id, g.generation, g.to_name, g.options_json, g.notes_json,
+             g.token, g.created_at,
              u.name AS user_name, u.display AS user_display, u.real AS user_real
            FROM card_generations g
            LEFT JOIN user_names u ON u.user_id = g.user_id
-           ORDER BY g.id DESC LIMIT 20`
+           ORDER BY g.id DESC LIMIT 50`
         )
         .all<Record<string, unknown>>(),
     ])
@@ -1521,13 +1525,40 @@ export async function computeCards(env: Env): Promise<CardsSummary> {
         } catch {
           options = {}
         }
+        let notes: { sender: string; body: string; anonymous: boolean }[] = []
+        try {
+          const parsed = JSON.parse(String(row.notes_json ?? '[]'))
+          if (Array.isArray(parsed)) {
+            notes = parsed
+              .filter((n) => n && typeof n === 'object')
+              .map((n) => {
+                const item = n as Record<string, unknown>
+                const anonymous = Boolean(item.anonymous)
+                return {
+                  sender: anonymous ? 'anon' : String(item.sender ?? ''),
+                  body: String(item.body ?? ''),
+                  anonymous,
+                }
+              })
+          }
+        } catch {
+          notes = []
+        }
+        const userId = String(row.user_id ?? '')
+        const generation = String(row.generation ?? '')
+        const token = String(row.token ?? '').trim()
         return {
           id: Number(row.id),
-          user_id: String(row.user_id ?? ''),
+          user_id: userId,
           user_label: nameOf(row, 'user', 'user_id'),
-          generation: String(row.generation ?? ''),
+          generation,
           to_name: String(row.to_name ?? ''),
           options: options as Record<string, unknown>,
+          notes,
+          note_count: notes.length,
+          url: token
+            ? `/card/${token}`
+            : `/card/${encodeURIComponent(userId)}/${encodeURIComponent(generation)}`,
           created_at: String(row.created_at ?? ''),
         }
       }),
@@ -1706,6 +1737,10 @@ async function adminData(env: Env, session: SessionInfo): Promise<Record<string,
     stats,
     orchard,
     settings,
+    channels: {
+      help: env.HELP_CHANNEL_ID || '',
+      review: env.REVIEW_CHANNEL_ID || '',
+    },
     notes: noteRows,
     people: peopleRows,
     bulkGroups: groups.map((g) => ({ ...g, statusLabel: bulkGroupStatusLabel(g) })),

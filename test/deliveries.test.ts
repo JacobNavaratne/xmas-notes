@@ -120,7 +120,9 @@ describe('admin card tracking', () => {
             user_name: 'Mika',
             generation: '1234',
             to_name: 'Robin',
+            token: 'abc123token',
             options_json: '{"paper":"a5","style":"plain","noteStyle":"compact","textSize":"auto","resolution":300}',
+            notes_json: '[{"sender":"anon","body":"a secret note","anonymous":true},{"sender":"Mika","body":"hello","anonymous":false}]',
             created_at: '2026-12-20T10:00:00.000Z',
           },
           {
@@ -129,6 +131,7 @@ describe('admin card tracking', () => {
             generation: '5678',
             to_name: '',
             options_json: 'not json',
+            notes_json: 'not json',
             created_at: '2026-12-19T10:00:00.000Z',
           },
         ],
@@ -140,7 +143,12 @@ describe('admin card tracking', () => {
     expect(c.recent.length).toBe(2)
     expect(c.recent[0]?.user_label).toBe('Mika')
     expect(c.recent[0]?.options.paper).toBe('a5')
+    expect(c.recent[0]?.url).toBe('/card/abc123token')
+    expect(c.recent[0]?.note_count).toBe(2)
+    expect(c.recent[0]?.notes[0]).toEqual({ sender: 'anon', body: 'a secret note', anonymous: true })
     expect(c.recent[1]?.options).toEqual({})
+    expect(c.recent[1]?.notes).toEqual([])
+    expect(c.recent[1]?.url).toBe('/card/U_MAKER002/5678')
     expect(c.recent[1]?.user_label).toBe('U_MAKER002')
   })
 })

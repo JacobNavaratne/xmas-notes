@@ -397,7 +397,7 @@
     if (state.section === 'overview') c.innerHTML = viewOverview(d)
     else if (state.section === 'notes') { c.innerHTML = viewNotes(d); bindNotes() }
     else if (state.section === 'deliveries') { c.innerHTML = viewDeliveries(d); bindDeliveries() }
-    else if (state.section === 'cards') c.innerHTML = viewCards(d)
+    else if (state.section === 'cards') { c.innerHTML = viewCards(d); bindCards() }
     else if (state.section === 'bulk') { c.innerHTML = viewBulk(d); bindBulk() }
     else if (state.section === 'people') { c.innerHTML = viewPeople(d); bindPeople() }
     else if (state.section === 'settings') { c.innerHTML = viewSettings(d); bindSettings() }
@@ -405,6 +405,277 @@
     else if (state.section === 'backups') c.innerHTML = viewBackups(d)
     else if (state.section === 'orchard') c.innerHTML = viewOrchard(d)
     hydrateVisibleProfiles()
+  }
+
+  function slackPermalink(channel, ts) {
+    if (!channel || !ts) return ''
+    const clean = String(ts).replace(/\./g, '')
+    if (!/^\d+$/.test(clean)) return ''
+    return `https://hackclub.slack.com/archives/${encodeURIComponent(channel)}/p${clean}`
+  }
+
+  function noteSlackLinks(n, d) {
+    const channels = (d && d.channels) || {}
+    const out = []
+    const review = slackPermalink(n.review_channel || channels.review, n.review_ts)
+    if (review) out.push(`<a href="${esc(review)}" target="_blank" rel="noopener">Slack card ↗</a>`)
+    const feed = slackPermalink(channels.help, n.feed_ts)
+    if (feed) out.push(`<a href="${esc(feed)}" target="_blank" rel="noopener">#xmas-notes line ↗</a>`)
+    return out.join('<span class="muted"> · </span>')
+  }
+
+  function summaryKv(rows) {
+    return `<div class="kv-list">${rows.map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${v}</div>`).join('')}</div>`
+  }
+
+  function detailNoteList(notes, emptyText) {
+    const all = notes || []
+    if (all.length === 0) return `<div class="empty-state">${esc(emptyText || 'Nothing here.')}</div>`
+    const rows = all.slice(0, 40).map((n) => {
+      const links = noteSlackLinks(n, state.data)
+      const sender = n.sender_label || n.sender_id
+      const recipient = n.recipient_label || n.recipient_id
+      const when = n.sent_at
+        ? ` · sent ${esc(fmtDate(n.sent_at))}`
+        : n.send_at && n.status === 'approved'
+          ? ` · due ${esc(fmtDate(n.send_at))}`
+          : ''
+      const thanked = n.thanked_at ? ` · 💜 ${esc(fmtDate(n.thanked_at))}` : ''
+      return `<div class="detail-row">
+        <div class="detail-row-main">
+          <div class="detail-row-title"><span class="mono muted">#${esc(n.id)}</span> ${statusBadge(n.status)} ${n.anonymous ? '<span class="badge">anon</span>' : ''}${n.bulk_group ? ` <span class="badge badge-gold">bulk #${esc(n.bulk_group)}</span>` : ''}${n.reply_to ? ` <span class="badge">reply to #${esc(n.reply_to)}</span>` : ''}</div>
+          <div class="detail-row-meta"><span data-pname="${esc(n.sender_id)}" data-fallback="${esc(sender)}">${esc(sender)}</span> → <span data-pname="${esc(n.recipient_id)}" data-fallback="${esc(recipient)}">${esc(recipient)}</span> · ${esc(fmtDate(n.created_at))}${when}${thanked}</div>
+          <div class="detail-row-body">${esc(n.body || '')}</div>
+        </div>
+        <div class="detail-row-actions">
+          <button type="button" class="btn btn-secondary btn-sm" data-detail-note="${esc(n.id)}">Details</button>
+          ${links}
+        </div>
+      </div>`
+    }).join('')
+    const more = all.length > 40 ? `<p class="muted small">Showing first 40 of ${num(all.length)}. Open the section for the rest.</p>` : ''
+    return `<div class="detail-list">${rows}</div>${more}`
+  }
+
+  function bindDetailNotes(notes) {
+    const card = modalRoot.querySelector('.modal-card')
+    if (!card) return
+    card.querySelectorAll('[data-detail-note]').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation()
+      const n = (state.data.notes || []).find((x) => String(x.id) === b.dataset.detailNote)
+      if (n) openNoteModal(n)
+    }))
+    card.querySelectorAll('[data-detail-bulk]').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation()
+      closeModal()
+      state.section = 'bulk'
+      render()
+    }))
+    card.querySelectorAll('[data-detail-card]').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation()
+      const g = ((state.data.cards || {}).recent || []).find((x) => String(x.id) === b.dataset.detailCard)
+      if (g) openCardGenerationModal(g)
+    }))
+    const ids = new Set()
+    for (const n of notes || []) { ids.add(n.sender_id); ids.add(n.recipient_id) }
+    loadProfiles([...ids])
+  }
+
+  function openCardGenerationModal(g) {
+    const url = String(g.url || '')
+    const notes = Array.isArray(g.notes) ? g.notes : []
+    const notesHtml = notes.length
+      ? `<div class="detail-list">${notes.map((n) => `<div class="detail-card-note"><div class="detail-row-title">${n.anonymous ? '<span class="badge">anonymous</span>' : `<strong>${esc(n.sender || '—')}</strong>`}</div><div class="note-detail-body" style="margin:8px 0 0">${esc(n.body || '')}</div></div>`).join('')}</div>`
+      : `<div class="empty-state">${g.note_count ? esc(String(g.note_count)) + ' notes — snapshot not available.' : 'No notes on this card.'}</div>`
+    openModal({
+      title: `Card #${g.generation}`,
+      html: `${url ? `<div class="panel-actions" style="margin:0 0 12px"><a class="btn btn-primary" href="${esc(url)}" target="_blank" rel="noopener">Open card PDF ↗</a></div>` : ''}
+        ${summaryKv([
+          ['Maker', personLine(g.user_id, g.user_label)],
+          ['To', esc(g.to_name || '—')],
+          ['Options', esc(optionsLine(g.options) || '—')],
+          ['Notes', esc(String(g.note_count ?? notes.length))],
+          ['Generated', esc(fmtDate(g.created_at))],
+          ['Card URL', url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>` : '—'],
+        ])}
+        <h3 class="detail-h">Notes on this card</h3>${notesHtml}`,
+      actions: [{ label: 'Close', cls: 'btn-ghost', onClick: closeModal }],
+      onMount() { loadProfiles([g.user_id]) },
+    })
+  }
+
+  function openCardDetail(key) {
+    const d = state.data
+    if (!d) return
+    const s = d.stats || {}
+    const counts = s.counts || {}
+    const dl = d.deliveries || { sent: 0, sentToday: 0, waiting: 0, overdue: 0, thanks: 0, failed24h: 0, recent: [] }
+    const o = d.orchard || {}
+    const c = d.cards || { generations: 0, makers: 0, recent: [] }
+    const allNotes = d.notes || []
+    const go = (section, status) => {
+      closeModal()
+      state.section = section
+      if (section === 'notes') { state.notesStatus = status || ''; state.notesQuery = '' }
+      render()
+    }
+    let title = ''
+    let html = ''
+    const actions = []
+    let bindNotes = []
+    let profileIds = []
+
+    if (key === 'notes-written') {
+      title = 'Notes written'
+      bindNotes = allNotes
+      html = summaryKv([
+        ['Total notes', num(s.total)],
+        ['Senders', num(s.senders)],
+        ['Recipients', num(s.recipients)],
+        ['By status', Object.entries(counts).sort().map(([k, v]) => `${statusBadge(k)} <span class="tabular">${num(v)}</span>`).join(' ') || '—'],
+      ]) + `<h3 class="detail-h">Recent notes</h3>` + detailNoteList(allNotes, 'No notes yet.')
+      actions.push({ label: 'Open all notes', cls: 'btn-secondary', onClick: () => go('notes', '') })
+    } else if (key === 'waiting-review') {
+      title = 'Waiting for review'
+      const pending = allNotes.filter((n) => n.status === 'pending')
+      const pendingBulk = (d.bulkGroups || []).filter((g) => g.status === 'pending_review')
+      bindNotes = pending
+      const bulkHtml = pendingBulk.length
+        ? `<h3 class="detail-h">Bulk groups waiting</h3><div class="detail-list">${pendingBulk.map((g) => {
+            const first = allNotes.find((n) => n.bulk_group === g.id)
+            return `<div class="detail-row"><div class="detail-row-main"><div class="detail-row-title"><span class="mono muted">#${esc(g.id)}</span> ${bulkBadge(g.status)} <span class="badge">${esc(g.note_count)} notes</span></div><div class="detail-row-meta">${personLine(g.sender_id, first && first.sender_label)} · ${esc(fmtDate(g.created_at))}</div><div class="detail-row-body">${esc(g.body || '')}</div></div><div class="detail-row-actions"><button type="button" class="btn btn-secondary btn-sm" data-detail-bulk="${esc(g.id)}">Open bulk group</button></div></div>`
+          }).join('')}</div>`
+        : ''
+      html = summaryKv([
+        ['Pending notes total', num(counts.pending || 0)],
+        ['Pending notes in view', num(pending.length)],
+        ['Bulk groups waiting', num(pendingBulk.length)],
+      ]) + bulkHtml + `<h3 class="detail-h">Pending notes</h3>` + detailNoteList(pending, 'No pending notes.')
+      actions.push({ label: 'Open pending notes', cls: 'btn-secondary', onClick: () => go('notes', 'pending') })
+    } else if (key === 'approved-ready') {
+      title = 'Approved / ready'
+      const approved = allNotes.filter((n) => n.status === 'approved')
+      bindNotes = approved
+      html = summaryKv([
+        ['Approved / delivered total', num(s.approved)],
+        ['Approved, awaiting delivery', num(counts.approved || 0)],
+        ['Delivered', num(counts.sent || 0)],
+      ]) + `<h3 class="detail-h">Approved notes</h3>` + detailNoteList(approved, 'No approved notes waiting.')
+      actions.push({ label: 'Open approved notes', cls: 'btn-secondary', onClick: () => go('notes', 'approved') })
+    } else if (key === 'rejected') {
+      title = 'Rejected'
+      const rejected = allNotes.filter((n) => ['rejected', 'withdrawn', 'held', 'cancelled'].includes(n.status))
+      bindNotes = rejected
+      html = summaryKv([
+        ['Rejected', num(counts.rejected || 0)],
+        ['Withdrawn', num(counts.withdrawn || 0)],
+        ['Held', num(counts.held || 0)],
+        ['Cancelled', num(counts.cancelled || 0)],
+      ]) + `<h3 class="detail-h">Rejected &amp; withdrawn notes</h3>` + detailNoteList(rejected, 'Nothing rejected or withdrawn.')
+      actions.push({ label: 'Open rejected notes', cls: 'btn-secondary', onClick: () => go('notes', 'rejected') })
+    } else if (key === 'delivered') {
+      title = 'Delivered notes'
+      const sent = allNotes.filter((n) => n.status === 'sent').sort((a, b) => String(b.sent_at || '').localeCompare(String(a.sent_at || '')))
+      bindNotes = sent
+      html = summaryKv([
+        ['Delivered total', num(dl.sent)],
+        ['Delivered today', num(dl.sentToday)],
+        ['Thank-yous', num(dl.thanks)],
+      ]) + `<h3 class="detail-h">Delivered notes</h3>` + detailNoteList(sent, 'Nothing delivered yet.')
+      actions.push({ label: 'Open delivered notes', cls: 'btn-secondary', onClick: () => go('notes', 'sent') })
+    } else if (key === 'waiting-send') {
+      title = 'Waiting to send'
+      const waiting = allNotes.filter((n) => n.status === 'approved').sort((a, b) => String(a.send_at || '').localeCompare(String(b.send_at || '')))
+      bindNotes = waiting
+      html = summaryKv([
+        ['Waiting to send', num(dl.waiting)],
+        ['Past their send time', num(dl.overdue)],
+      ]) + `<h3 class="detail-h">Approved notes waiting</h3>` + detailNoteList(waiting, 'Nothing waiting to send.')
+      actions.push({ label: 'Open approved notes', cls: 'btn-secondary', onClick: () => go('notes', 'approved') })
+    } else if (key === 'thank-yous') {
+      title = 'Thank-yous'
+      const thanked = allNotes.filter((n) => n.thanked_at).sort((a, b) => String(b.thanked_at || '').localeCompare(String(a.thanked_at || '')))
+      bindNotes = thanked
+      html = summaryKv([
+        ['Thank-yous', num(dl.thanks)],
+        ['Recent rows shown', num(thanked.length)],
+      ]) + `<h3 class="detail-h">Notes people said thanks for</h3>` + detailNoteList(thanked, 'No thank-yous yet.')
+      actions.push({ label: 'Open all notes', cls: 'btn-secondary', onClick: () => go('notes', '') })
+    } else if (key === 'send-failures') {
+      title = 'Send failures'
+      const failures = (d.debug || []).filter((r) => r.what === 'deliver failed')
+      html = summaryKv([
+        ['Failures in last 24h', num(dl.failed24h)],
+        ['Logged failures shown', num(failures.length)],
+      ]) + `<h3 class="detail-h">Delivery errors</h3>` +
+        (failures.length === 0
+          ? '<div class="empty-state">No delivery failures logged.</div>'
+          : failures.map((r) => `<div class="log-line"><div class="log-head"><span class="mono">${esc(r.at ? String(r.at).slice(0, 19).replace('T', ' ') : '')}</span><strong>${esc(r.what)}</strong></div><div class="log-detail">${esc(r.detail || '')}</div></div>`).join('')) +
+        `<p class="muted small">The debug log keeps the latest entries only.</p>`
+      actions.push({ label: 'Open activity log', cls: 'btn-secondary', onClick: () => go('activity') })
+    } else if (key === 'cards-generated') {
+      title = 'Cards generated'
+      const recent = c.recent || []
+      profileIds = recent.map((g) => g.user_id)
+      const rows = recent.map((g) => `<div class="detail-row"><div class="detail-row-main"><div class="detail-row-title"><span class="mono muted">#${esc(g.generation)}</span> <span class="muted small">by</span> <span data-pname="${esc(g.user_id)}" data-fallback="${esc(g.user_label)}">${esc(g.user_label)}</span></div><div class="detail-row-meta">${g.to_name ? 'to ' + esc(g.to_name) + ' · ' : ''}${esc(optionsLine(g.options))} · ${esc(fmtDate(g.created_at))}</div></div><div class="detail-row-actions"><button type="button" class="btn btn-secondary btn-sm" data-detail-card="${esc(g.id)}">Details</button>${g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">Open card PDF ↗</a>` : ''}</div></div>`).join('')
+      html = summaryKv([
+        ['Cards generated', num(c.generations)],
+        ['People making cards', num(c.makers)],
+      ]) + `<h3 class="detail-h">Recent generations</h3>` + (recent.length ? `<div class="detail-list">${rows}</div>` : '<div class="empty-state">No cards generated yet.</div>')
+    } else if (key === 'card-makers') {
+      title = 'People making cards'
+      const recent = c.recent || []
+      const byMaker = new Map()
+      for (const g of recent) {
+        const cur = byMaker.get(g.user_id)
+        if (cur) cur.count++
+        else byMaker.set(g.user_id, { user_id: g.user_id, label: g.user_label, count: 1, latest: g })
+      }
+      const makers = [...byMaker.values()]
+      profileIds = makers.map((m) => m.user_id)
+      const rows = makers.map((m) => `<div class="detail-row"><div class="detail-row-main"><div class="detail-row-title">${personLine(m.user_id, m.label)}</div><div class="detail-row-meta">${num(m.count)} recent card${m.count === 1 ? '' : 's'} · latest ${esc(fmtDate(m.latest.created_at))}</div></div><div class="detail-row-actions"><button type="button" class="btn btn-secondary btn-sm" data-detail-card="${esc(m.latest.id)}">Details</button>${m.latest.url ? `<a href="${esc(m.latest.url)}" target="_blank" rel="noopener">Open latest card PDF ↗</a>` : ''}</div></div>`).join('')
+      html = summaryKv([
+        ['People making cards', num(c.makers)],
+        ['Generations total', num(c.generations)],
+        ['Recent makers listed', num(makers.length)],
+      ]) + `<h3 class="detail-h">Recent makers</h3>` + (makers.length ? `<div class="detail-list">${rows}</div>` : '<div class="empty-state">No card makers yet.</div>') + `<p class="muted small">Counts are from the latest ${num(recent.length)} card generations.</p>`
+    } else if (key.startsWith('orchard')) {
+      const orchardTitles = {
+        'orchard-deployment': 'Deployment',
+        'orchard-memory': 'Memory',
+        'orchard-cpu': 'CPU',
+        'orchard-postgres': 'Postgres',
+        'orchard-uptime': 'Uptime',
+      }
+      title = orchardTitles[key] || 'Orchard runtime'
+      html = summaryKv([
+        ['Status', `<span class="badge badge-green">${esc(o.status)}</span>`],
+        ['Deployment', esc(o.deployment)],
+        ['Build tag', `<span class="mono">${esc(o.buildTag)}</span>`],
+        ['Pod', `<span class="mono">${esc(o.pod)}</span>`],
+        ['Node', `<span class="mono">${esc(o.node)}</span>`],
+        ['Uptime', esc(fmtUptime(o.uptimeSeconds))],
+        ['Memory', `${esc(o.memoryMB)} / ${esc(o.memoryLimitMB)} MB (${esc(o.memoryPct)}%)`],
+        ['CPU', `${esc(o.cpuPct)}% · request ${esc(o.cpuRequestMilli)}m`],
+        ['Postgres', `${esc(o.dbSizeMB)} MB · ${esc(o.dbLatencyMs)} ms query`],
+        ['Requests since start', num(o.requestsSinceStart)],
+        ['Health endpoint', '<a href="/status.json" target="_blank" rel="noopener">/status.json ↗</a>'],
+      ]) + `<p class="muted small">Live from this container; refresh for newer numbers.</p>`
+      actions.push({ label: 'Refresh stats', cls: 'btn-secondary', onClick: async () => { closeModal(); await reload(); toast('Refreshed') } })
+    } else {
+      return
+    }
+
+    actions.push({ label: 'Close', cls: 'btn-ghost', onClick: closeModal })
+    openModal({
+      title,
+      html,
+      actions,
+      onMount() {
+        bindDetailNotes(bindNotes)
+        if (profileIds.length) loadProfiles(profileIds)
+      },
+    })
   }
 
   function viewOverview(d) {
@@ -418,10 +689,10 @@
     const dl = d.deliveries || { sent: 0, sentToday: 0, waiting: 0, overdue: 0, thanks: 0, failed24h: 0, recent: [] }
     return `
       <div class="grid-4">
-        <div class="card stat-card"><div class="stat-label">Notes written</div><div class="stat-value">${num(s.total)}</div><div class="stat-sub">${num(s.senders)} senders · ${num(s.recipients)} recipients</div></div>
-        <div class="card stat-card"><div class="stat-label">Waiting for review</div><div class="stat-value">${num(counts.pending || 0)}</div><div class="stat-sub">${num(d.bulkGroups.filter((g) => g.status === 'pending_review').length)} bulk groups waiting</div></div>
-        <div class="card stat-card"><div class="stat-label">Approved / ready</div><div class="stat-value">${num(s.approved)}</div><div class="stat-sub">${num(counts.approved || 0)} approved · ${num(counts.sent || 0)} delivered</div></div>
-        <div class="card stat-card"><div class="stat-label">Rejected</div><div class="stat-value">${num(counts.rejected || 0)}</div><div class="stat-sub">${num(counts.withdrawn || 0)} withdrawn · ${num(counts.held || 0)} held</div></div>
+        <div class="card stat-card clickable-card" role="button" tabindex="0" data-card-detail="notes-written"><div class="stat-label">Notes written</div><div class="stat-value">${num(s.total)}</div><div class="stat-sub">${num(s.senders)} senders · ${num(s.recipients)} recipients</div></div>
+        <div class="card stat-card clickable-card" role="button" tabindex="0" data-card-detail="waiting-review"><div class="stat-label">Waiting for review</div><div class="stat-value">${num(counts.pending || 0)}</div><div class="stat-sub">${num(d.bulkGroups.filter((g) => g.status === 'pending_review').length)} bulk groups waiting</div></div>
+        <div class="card stat-card clickable-card" role="button" tabindex="0" data-card-detail="approved-ready"><div class="stat-label">Approved / ready</div><div class="stat-value">${num(s.approved)}</div><div class="stat-sub">${num(counts.approved || 0)} approved · ${num(counts.sent || 0)} delivered</div></div>
+        <div class="card stat-card clickable-card" role="button" tabindex="0" data-card-detail="rejected"><div class="stat-label">Rejected</div><div class="stat-value">${num(counts.rejected || 0)}</div><div class="stat-sub">${num(counts.withdrawn || 0)} withdrawn · ${num(counts.held || 0)} held</div></div>
       </div>
       <div class="grid-2" style="margin-top:12px">
         <div class="card panel">
@@ -453,20 +724,20 @@
       <div class="card panel" style="margin-top:12px">
         <div class="panel-head"><div><h2>Deliveries</h2><p class="muted small">The Christmas Day send: what has landed and what is stuck</p></div><span class="badge ${d.deliveries && d.deliveries.overdue > 0 ? 'badge-amber' : 'badge-green'}">${d.deliveries && d.deliveries.overdue > 0 ? num(d.deliveries.overdue) + ' overdue' : 'on track'}</span></div>
         <div class="grid-4">
-          <div class="mini-stat"><span class="mini-label">Delivered</span><span class="mini-value">${num(dl.sent)}</span><span class="mini-sub">${num(dl.sentToday)} today</span></div>
-          <div class="mini-stat"><span class="mini-label">Waiting to send</span><span class="mini-value">${num(dl.waiting)}</span><span class="mini-sub">${num(dl.overdue)} past their send time</span></div>
-          <div class="mini-stat"><span class="mini-label">Thank-yous</span><span class="mini-value">${num(dl.thanks)}</span><span class="mini-sub">recipients pressed the button</span></div>
-          <div class="mini-stat"><span class="mini-label">Send failures</span><span class="mini-value">${num(dl.failed24h)}</span><span class="mini-sub">in the last 24 hours</span></div>
+          <div class="mini-stat clickable-card" role="button" tabindex="0" data-card-detail="delivered"><span class="mini-label">Delivered</span><span class="mini-value">${num(dl.sent)}</span><span class="mini-sub">${num(dl.sentToday)} today</span></div>
+          <div class="mini-stat clickable-card" role="button" tabindex="0" data-card-detail="waiting-send"><span class="mini-label">Waiting to send</span><span class="mini-value">${num(dl.waiting)}</span><span class="mini-sub">${num(dl.overdue)} past their send time</span></div>
+          <div class="mini-stat clickable-card" role="button" tabindex="0" data-card-detail="thank-yous"><span class="mini-label">Thank-yous</span><span class="mini-value">${num(dl.thanks)}</span><span class="mini-sub">recipients pressed the button</span></div>
+          <div class="mini-stat clickable-card" role="button" tabindex="0" data-card-detail="send-failures"><span class="mini-label">Send failures</span><span class="mini-value">${num(dl.failed24h)}</span><span class="mini-sub">in the last 24 hours</span></div>
         </div>
         ${dl.recent.length === 0 ? '<div class="empty-state">Nothing delivered yet.</div>' : `<div class="table-wrap"><table class="data"><thead><tr><th>#</th><th>To</th><th>From</th><th>Delivered</th><th>Thanks</th></tr></thead><tbody>${dl.recent.map((n) => `<tr data-note="${esc(n.id)}"><td data-label="#">#${esc(n.id)}</td><td data-label="To">${personLine(n.recipient_id, n.recipient_label)}</td><td data-label="From">${n.anonymous ? '<span class="muted">someone</span>' : personLine(n.sender_id, n.sender_label)}</td><td data-label="Delivered">${esc(fmtDate(n.sent_at))}</td><td data-label="Thanks">${n.thanked_at ? '💜 ' + esc(fmtDate(n.thanked_at)) : '—'}</td></tr>`).join('')}</tbody></table></div>`}
       </div>
       <div class="card panel" style="margin-top:12px">
         <div class="panel-head"><div><h2>Orchard runtime</h2><p class="muted small">${esc(o.deployment)} · ${esc(o.buildTag)} · ${esc(o.pod)}</p></div><span class="badge badge-green">${esc(o.status)}</span></div>
         <div class="grid-4">
-          <div class="mini-stat"><span class="mini-label">Memory</span><span class="mini-value">${o.memoryMB} / ${o.memoryLimitMB} MB</span><span class="mini-sub">${o.memoryPct}% of limit</span></div>
-          <div class="mini-stat"><span class="mini-label">CPU</span><span class="mini-value">${o.cpuPct}%</span><span class="mini-sub">100m request</span></div>
-          <div class="mini-stat"><span class="mini-label">Postgres</span><span class="mini-value">${o.dbSizeMB} MB</span><span class="mini-sub">${o.dbLatencyMs} ms query</span></div>
-          <div class="mini-stat"><span class="mini-label">Uptime</span><span class="mini-value">${fmtUptime(o.uptimeSeconds)}</span><span class="mini-sub">${esc(o.node)}</span></div>
+          <div class="mini-stat clickable-card" role="button" tabindex="0" data-card-detail="orchard-memory"><span class="mini-label">Memory</span><span class="mini-value">${o.memoryMB} / ${o.memoryLimitMB} MB</span><span class="mini-sub">${o.memoryPct}% of limit</span></div>
+          <div class="mini-stat clickable-card" role="button" tabindex="0" data-card-detail="orchard-cpu"><span class="mini-label">CPU</span><span class="mini-value">${o.cpuPct}%</span><span class="mini-sub">100m request</span></div>
+          <div class="mini-stat clickable-card" role="button" tabindex="0" data-card-detail="orchard-postgres"><span class="mini-label">Postgres</span><span class="mini-value">${o.dbSizeMB} MB</span><span class="mini-sub">${o.dbLatencyMs} ms query</span></div>
+          <div class="mini-stat clickable-card" role="button" tabindex="0" data-card-detail="orchard-uptime"><span class="mini-label">Uptime</span><span class="mini-value">${fmtUptime(o.uptimeSeconds)}</span><span class="mini-sub">${esc(o.node)}</span></div>
         </div>
       </div>`
   }
@@ -494,10 +765,10 @@
     const maxDay = Math.max(1, ...daily.map((x) => x.n))
     return `
       <div class="grid-4">
-        <div class="card stat-card"><div class="stat-label">Delivered</div><div class="stat-value">${num(dl.sent)}</div><div class="stat-sub">${num(dl.sentToday)} today</div></div>
-        <div class="card stat-card"><div class="stat-label">Waiting to send</div><div class="stat-value">${num(dl.waiting)}</div><div class="stat-sub">${num(dl.overdue)} overdue</div></div>
-        <div class="card stat-card"><div class="stat-label">Thank-yous</div><div class="stat-value">${num(dl.thanks)}</div><div class="stat-sub">recipients pressed the button</div></div>
-        <div class="card stat-card"><div class="stat-label">Send failures</div><div class="stat-value">${num(dl.failed24h)}</div><div class="stat-sub">in the last 24 hours</div></div>
+        <div class="card stat-card clickable-card" role="button" tabindex="0" data-card-detail="delivered"><div class="stat-label">Delivered</div><div class="stat-value">${num(dl.sent)}</div><div class="stat-sub">${num(dl.sentToday)} today</div></div>
+        <div class="card stat-card clickable-card" role="button" tabindex="0" data-card-detail="waiting-send"><div class="stat-label">Waiting to send</div><div class="stat-value">${num(dl.waiting)}</div><div class="stat-sub">${num(dl.overdue)} overdue</div></div>
+        <div class="card stat-card clickable-card" role="button" tabindex="0" data-card-detail="thank-yous"><div class="stat-label">Thank-yous</div><div class="stat-value">${num(dl.thanks)}</div><div class="stat-sub">recipients pressed the button</div></div>
+        <div class="card stat-card clickable-card" role="button" tabindex="0" data-card-detail="send-failures"><div class="stat-label">Send failures</div><div class="stat-value">${num(dl.failed24h)}</div><div class="stat-sub">in the last 24 hours</div></div>
       </div>
       ${daily.length === 0 ? '' : `<div class="card panel" style="margin-top:12px"><div class="panel-head"><div><h2>Delivered per day</h2><p class="muted small">Last seven days, UTC days.</p></div></div><div class="table-wrap"><table class="data"><thead><tr><th>Day</th><th>Delivered</th><th></th></tr></thead><tbody>${daily.map((x) => `<tr><td data-label="Day">${esc(x.day)}</td><td data-label="Delivered">${num(x.n)}</td><td data-label=""><div style="background:var(--accent,#4ade80);height:8px;border-radius:4px;min-width:2px;width:${Math.round((x.n / maxDay) * 100)}%"></div></td></tr>`).join('')}</tbody></table></div></div>`}
       <div class="card panel" style="margin-top:12px">
@@ -521,13 +792,29 @@
     const c = d.cards || { generations: 0, makers: 0, recent: [] }
     return `
       <div class="grid-4">
-        <div class="card stat-card"><div class="stat-label">Cards generated</div><div class="stat-value">${num(c.generations)}</div><div class="stat-sub">public PDFs from the card maker</div></div>
-        <div class="card stat-card"><div class="stat-label">People making cards</div><div class="stat-value">${num(c.makers)}</div><div class="stat-sub">signed in to the card maker</div></div>
+        <div class="card stat-card clickable-card" role="button" tabindex="0" data-card-detail="cards-generated"><div class="stat-label">Cards generated</div><div class="stat-value">${num(c.generations)}</div><div class="stat-sub">public PDFs from the card maker</div></div>
+        <div class="card stat-card clickable-card" role="button" tabindex="0" data-card-detail="card-makers"><div class="stat-label">People making cards</div><div class="stat-value">${num(c.makers)}</div><div class="stat-sub">signed in to the card maker</div></div>
       </div>
       <div class="card panel" style="margin-top:12px">
-        <div class="panel-head"><div><h2>Recent generations</h2><p class="muted small">Newest first</p></div></div>
-        ${c.recent.length === 0 ? '<div class="empty-state">No cards generated yet.</div>' : `<div class="table-wrap"><table class="data"><thead><tr><th>#</th><th>Maker</th><th>To</th><th>Options</th><th>Generated</th></tr></thead><tbody>${c.recent.map((g) => `<tr><td data-label="#">#${esc(g.id)}</td><td data-label="Maker">${personLine(g.user_id, g.user_label)}</td><td data-label="To">${esc(g.to_name || '—')}</td><td data-label="Options"><span class="muted small">${esc(optionsLine(g.options))}</span></td><td data-label="Generated">${esc(fmtDate(g.created_at))}</td></tr>`).join('')}</tbody></table></div>`}
+        <div class="panel-head"><div><h2>Recent generations</h2><p class="muted small">Newest first · click a row for details and the card link</p></div></div>
+        ${c.recent.length === 0 ? '<div class="empty-state">No cards generated yet.</div>' : `<div class="table-wrap"><table class="data"><thead><tr><th>#</th><th>Maker</th><th>To</th><th>Options</th><th>Generated</th><th>Card</th></tr></thead><tbody>${c.recent.map((g) => `<tr data-card-generation="${esc(g.id)}" class="clickable" tabindex="0"><td data-label="#">#${esc(g.id)}</td><td data-label="Maker">${personLine(g.user_id, g.user_label)}</td><td data-label="To">${esc(g.to_name || '—')}</td><td data-label="Options"><span class="muted small">${esc(optionsLine(g.options))}</span></td><td data-label="Generated">${esc(fmtDate(g.created_at))}</td><td data-label="Card">${g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">Open PDF ↗</a>` : '<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table></div>`}
       </div>`
+  }
+
+  function bindCards() {
+    document.querySelectorAll('#content tr[data-card-generation]').forEach((tr) => {
+      const open = () => {
+        const g = ((state.data.cards || {}).recent || []).find((x) => String(x.id) === tr.dataset.cardGeneration)
+        if (g) openCardGenerationModal(g)
+      }
+      tr.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('a,button')) return
+        open()
+      })
+      tr.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open() }
+      })
+    })
   }
 
   function optionsLine(options) {
@@ -610,6 +897,7 @@
       actions.push({ label: `Open bulk group #${n.bulk_group}`, cls: 'btn-secondary', onClick: () => { closeModal(); state.section = 'bulk'; render() } })
     }
     actions.push({ label: 'Close', cls: 'btn-ghost', onClick: closeModal })
+    const slackLinks = noteSlackLinks(n, state.data)
     openModal({
       title: `Note #${n.id}`,
       html: `
@@ -619,6 +907,7 @@
           <div class="k">From</div><div class="v">${personLine(n.sender_id, n.sender_label)}</div>
           <div class="k">To</div><div class="v">${personLine(n.recipient_id, n.recipient_label)}</div>
           <div class="k">Created</div><div class="v">${esc(fmtDate(n.created_at))}</div>
+          ${slackLinks ? `<div class="k">Slack links</div><div class="v">${slackLinks}</div>` : ''}
           <div class="k">Reviewed</div><div class="v">${esc(n.reviewed_by || '—')} ${n.reviewed_at ? '· ' + esc(fmtDate(n.reviewed_at)) : ''}</div>
           ${n.reject_reason ? `<div class="k">Reject reason</div><div class="v">${esc(n.reject_reason)}${n.reject_detail ? ' — ' + esc(n.reject_detail) : ''}</div>` : ''}
           ${n.ai_score != null ? `<div class="k">Hack Club AI review</div><div class="v">badness ${esc(n.ai_score)}/10 (${esc(n.ai_decision)})${n.ai_note ? ' — ' + esc(n.ai_note) : ''}<div class="muted small">${esc(n.ai_model || '')}</div></div>` : ''}
@@ -1032,10 +1321,10 @@
   function viewOrchard(d) {
     const o = d.orchard
     return `<div class="grid-4">
-      <div class="card stat-card"><div class="stat-label">Deployment</div><div class="stat-value" style="font-size:20px">${esc(o.status)}</div><div class="stat-sub">${esc(o.deployment)}</div></div>
-      <div class="card stat-card"><div class="stat-label">Memory</div><div class="stat-value" style="font-size:20px">${o.memoryMB} / ${o.memoryLimitMB} MB</div><div class="meter"><span style="width:${Math.min(100, o.memoryPct)}%"></span></div><div class="stat-sub">${o.memoryPct}% of limit</div></div>
-      <div class="card stat-card"><div class="stat-label">CPU</div><div class="stat-value" style="font-size:20px">${o.cpuPct}%</div><div class="stat-sub">request ${o.cpuRequestMilli}m</div></div>
-      <div class="card stat-card"><div class="stat-label">Postgres</div><div class="stat-value" style="font-size:20px">${o.dbSizeMB} MB</div><div class="stat-sub">${o.dbLatencyMs} ms query</div></div>
+      <div class="card stat-card clickable-card" role="button" tabindex="0" data-card-detail="orchard-deployment"><div class="stat-label">Deployment</div><div class="stat-value" style="font-size:20px">${esc(o.status)}</div><div class="stat-sub">${esc(o.deployment)}</div></div>
+      <div class="card stat-card clickable-card" role="button" tabindex="0" data-card-detail="orchard-memory"><div class="stat-label">Memory</div><div class="stat-value" style="font-size:20px">${o.memoryMB} / ${o.memoryLimitMB} MB</div><div class="meter"><span style="width:${Math.min(100, o.memoryPct)}%"></span></div><div class="stat-sub">${o.memoryPct}% of limit</div></div>
+      <div class="card stat-card clickable-card" role="button" tabindex="0" data-card-detail="orchard-cpu"><div class="stat-label">CPU</div><div class="stat-value" style="font-size:20px">${o.cpuPct}%</div><div class="stat-sub">request ${o.cpuRequestMilli}m</div></div>
+      <div class="card stat-card clickable-card" role="button" tabindex="0" data-card-detail="orchard-postgres"><div class="stat-label">Postgres</div><div class="stat-value" style="font-size:20px">${o.dbSizeMB} MB</div><div class="stat-sub">${o.dbLatencyMs} ms query</div></div>
     </div>
     <div class="card panel" style="margin-top:12px">
       <div class="panel-head"><div><h2>Orchard runtime</h2><p class="muted small">Live from this container</p></div><span class="badge badge-green">${esc(o.status)}</span></div>
@@ -1057,6 +1346,18 @@
   window.addEventListener('DOMContentLoaded', () => {})
   document.addEventListener('click', (e) => {
     if (e.target && e.target.id === 'orchard-refresh') reload()
+    if (!e.target || !e.target.closest) return
+    if (e.target.closest('a,button,input,select,textarea')) return
+    const card = e.target.closest('[data-card-detail]')
+    if (card) openCardDetail(card.dataset.cardDetail)
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return
+    if (!e.target || !e.target.closest) return
+    const card = e.target.closest('[data-card-detail]')
+    if (!card) return
+    e.preventDefault()
+    openCardDetail(card.dataset.cardDetail)
   })
 
   // nav + global buttons
