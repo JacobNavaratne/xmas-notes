@@ -41,7 +41,7 @@ import {
   setSenderTs,
   type Note,
 } from './notes'
-import { claimAiPrompt, ensurePerson, getPerson, setAiOptIn } from './people'
+import { claimAiPrompt, ensurePerson, getPerson, setAiOptIn, type Person } from './people'
 import { canReview, isOwner, isReviewer, listReviewers } from './roles'
 import { republishHome, submissionsGate } from './home'
 import { allSettings, getNumberSetting, isOn } from './settings'
@@ -451,7 +451,9 @@ export async function submitWrite(
     return {}
   }
 
-  // Success: insert pending, then DM + review card off the request.
+  // Success: insert pending, then DM + review card off the request. The demo
+  // flag is read once here so the shared tail below can reuse it.
+  const demo = await inDemo(env, sender)
   let noteId: number
   try {
     noteId = await insertNote(env.DB, {
@@ -460,7 +462,7 @@ export async function submitWrite(
     body,
     anonymous: anon,
       kind,
-      demo: await inDemo(env, sender),
+      demo,
     })
   } catch (err) {
     console.error('insert note failed', String(err))
@@ -504,22 +506,54 @@ export async function submitWrite(
     }
   }
 
+  const { askAi } = await afterNoteInserted(
+    env,
+    ctx,
+    sender,
+    demo,
+    noteId,
+    recipientId as string,
+    body,
+    anon
+  )
+  if (askAi) return { response_action: 'update', view: aiOptInModal() }
+  return {}
+}
+
+// Everything that happens once a note's row exists: the quiet help-channel
+// invite, the demo shortcut, the AI opt-in menu for a first-time sender, and
+// the review card. The anonymous reply flow shares this tail, so a reply
+// rides the same pipeline as a note written from the composer.
+export async function afterNoteInserted(
+  env: Env,
+  ctx: ExecutionContext,
+  sender: Person,
+  demo: boolean,
+  noteId: number,
+  recipientId: string,
+  body: string,
+  anonymous: boolean
+): Promise<{ askAi: boolean }> {
+  // Added once, quietly, the first time they write a note. Recorded against
+  // this note so a member_joined_channel event can reply in its review thread.
+  ctx.waitUntil(inviteSenderToHelpChannel(env, sender.user_id, noteId).catch(() => {}))
+
   // Demo: no human in the loop. Approved straight away, one DM to the sender,
   // and a line in the public demo channel.
-  if (await inDemo(env, sender)) {
+  if (demo) {
     ctx.waitUntil(
-      postDemoApproval(env, noteId, userId, recipientId as string, body, anon).catch((err) =>
+      postDemoApproval(env, noteId, sender.user_id, recipientId, body, anonymous).catch((err) =>
         console.error('demo approval failed', String(err))
       )
     )
-    return {}
+    return { askAi: false }
   }
 
   // One-time AI review opt-in menu after a person's first note (or the first
   // note after this shipped): everyone starts with ai_asked = 0.
   let askAi = false
   try {
-    if (Number(sender.ai_asked ?? 0) !== 1) askAi = await claimAiPrompt(env.DB, userId)
+    if (Number(sender.ai_asked ?? 0) !== 1) askAi = await claimAiPrompt(env.DB, sender.user_id)
   } catch (err) {
     console.error('ai prompt claim failed', String(err))
   }
@@ -530,8 +564,7 @@ export async function submitWrite(
       await logDebug(env.DB, 'post to review failed', `note ${noteId} ${String(err)}`)
     })
   )
-  if (askAi) return { response_action: 'update', view: aiOptInModal() }
-  return {}
+  return { askAi }
 }
 
 export function aiOptInModal(): Record<string, unknown> {

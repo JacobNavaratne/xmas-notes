@@ -54,7 +54,8 @@ CREATE TABLE IF NOT EXISTS notes (
   ai_note         TEXT,
   ai_decision     TEXT,
   ai_model        TEXT,
-  ai_reviewed_at  TEXT
+  ai_reviewed_at  TEXT,
+  reply_to        INTEGER
 );
 
 -- Additive columns for databases created before 0018/0019.

@@ -32,12 +32,33 @@ const MESSAGE_CHARS_MAX = 20_000
 
 function fromLine(note: Note): Block {
   const emoji = kindEmoji(note.kind)
-  const who = note.anonymous ? M.deliveryFromAnon : fmt(M.deliveryFrom, { sender: note.sender_id })
+  // An anonymous reply-back says what it is instead of pretending to be a
+  // fresh note: the person reading it sent the original.
+  const who = note.reply_to
+    ? M.deliveryFromReply
+    : note.anonymous
+      ? M.deliveryFromAnon
+      : fmt(M.deliveryFrom, { sender: note.sender_id })
   return context(emoji ? `${emoji} ${who}` : who)
 }
 
 function noteBlocks(note: Note): Block[] {
-  return [divider(), ...quotedSections(note.body), fromLine(note)]
+  const blocks = [divider(), ...quotedSections(note.body), fromLine(note)]
+  // One "reply anonymously" button per anonymous note, right under it, so a
+  // delivery carrying several notes never leaves the reply target ambiguous.
+  // The reply rides the same review pipeline as any note.
+  if (note.anonymous) {
+    blocks.push(
+      actions(
+        button({
+          action_id: 'note_reply',
+          text: M.replyButton,
+          value: String(note.id),
+        })
+      )
+    )
+  }
+  return blocks
 }
 
 // Builds the DMs for one recipient. Deterministic and pure, so the tests can

@@ -1,0 +1,400 @@
+// Anonymous reply-back: the button under an anonymous delivery, the composer,
+// the submitted reply entering the same review pipeline, and every way it
+// must refuse to send.
+
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
+import fs from 'node:fs'
+import path from 'node:path'
+import { handleSlashCommand } from '../src/slash-command'
+import { BODY_MAX, afterNoteInserted } from '../src/flow-send'
+import { openReply, replyComposeModal, submitReply } from '../src/flow-reply'
+import { buildDeliveryMessages } from '../src/delivery'
+import { getNote, insertNote } from '../src/notes'
+import { clearSettingsCache } from '../src/settings'
+import { clearUserCache } from '../src/users'
+import { clearReviewerCache } from '../src/roles'
+import { M, fmt } from '../src/messages'
+
+const SANTA = 'USANTA0001'
+const RECIP = 'URECIP0001'
+const BYSTANDER = 'UBYSTND01'
+
+function d1Shim(sqlite: Database): any {
+  const make = (sql: string, params: unknown[] = []): any => ({
+    bind(...p: unknown[]) {
+      return make(sql, p)
+    },
+    async all() {
+      return { results: sqlite.query(sql).all(...(params as any[])) }
+    },
+    async first() {
+      return sqlite.query(sql).get(...(params as any[])) ?? null
+    },
+    async run() {
+      const r = sqlite.query(sql).run(...(params as any[])) as any
+      return { meta: { changes: r?.changes ?? 0, last_row_id: Number(r?.lastInsertRowid ?? 0) } }
+    },
+  })
+  return {
+    prepare: (sql: string) => make(sql),
+    async batch(stmts: any[]) {
+      const out = []
+      for (const s of stmts) out.push(await s.run())
+      return out
+    },
+  }
+}
+
+// Every chat.postMessage, chat.update and views.open, in order.
+let posted: { method: string; channel: string; text: string; blocks: any[] | undefined }[] = []
+let views: Record<string, any>[] = []
+let usersInfo: (id: string) => { ok: boolean; error?: string }
+
+function stubFetch(): typeof fetch {
+  let ts = 100
+  return (async (input: any, init?: any) => {
+    const url = new URL(String(input))
+    const method = url.pathname.split('/api/')[1] ?? ''
+    const body = init?.body ? JSON.parse(String(init.body)) : {}
+    let data: any = { ok: true }
+    if (method === 'conversations.open') {
+      data = { ok: true, channel: { id: `D-${(body.users ?? [body.user])[0]}` } }
+    } else if (method === 'chat.postMessage' || method === 'chat.update') {
+      ts += 1
+      posted.push({ method, channel: body.channel, text: body.text, blocks: body.blocks })
+      data = { ok: true, ts: String(ts) }
+    } else if (method === 'views.open') {
+      views.push(body.view)
+      data = { ok: true }
+    } else if (method === 'users.info') {
+      const user = url.searchParams.get('user')
+      const info = usersInfo(user ?? '')
+      data = info.ok
+        ? { ok: true, user: { id: user, name: 'someone', profile: {}, tz: 'UTC' } }
+        : info
+    }
+    return new Response(JSON.stringify(data), { status: 200 })
+  }) as unknown as typeof fetch
+}
+
+function setup(opts: { usersInfo?: (id: string) => { ok: boolean; error?: string } } = {}) {
+  const sqlite = new Database(':memory:')
+  const dir = path.join(import.meta.dir, '..', 'migrations')
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
+    sqlite.exec(fs.readFileSync(path.join(dir, file), 'utf8'))
+  }
+  for (const id of [SANTA, RECIP, BYSTANDER]) {
+    sqlite
+      .prepare(`INSERT INTO people (user_id, first_seen) VALUES (?, '2026-12-01T00:00:00Z')`)
+      .run(id)
+  }
+  const env = {
+    DB: d1Shim(sqlite),
+    OWNER_ID: 'UOWNER0001',
+    SLACK_BOT_TOKEN: 'x',
+    REVIEW_CHANNEL_ID: 'C_REV',
+    HELP_CHANNEL_ID: 'C_HELP',
+  } as any
+  if (opts.usersInfo) usersInfo = opts.usersInfo
+  return { sqlite, env }
+}
+
+// One anonymous note, delivered: SANTA sent it to RECIP.
+async function sentAnonymousNote(env: any, opts: { anonymous?: number; status?: string } = {}) {
+  const id = await insertNote(env.DB, {
+    sender_id: SANTA,
+    recipient_id: RECIP,
+    body: 'a secret santa note',
+    anonymous: opts.anonymous !== 0,
+  })
+  await env.DB.prepare('UPDATE notes SET status = ?2 WHERE id = ?1').bind(id, opts.status ?? 'sent').run()
+  return id
+}
+
+let waits: Promise<unknown>[] = []
+function ctx(): ExecutionContext {
+  return {
+    waitUntil(p: unknown) {
+      waits.push(Promise.resolve(p as Promise<unknown>))
+    },
+  } as unknown as ExecutionContext
+}
+async function flush() {
+  const pending = waits
+  waits = []
+  await Promise.allSettled(pending)
+}
+
+function replyPayload(noteId: number, body: unknown, userId = RECIP): any {
+  return {
+    user: { id: userId },
+    view: {
+      private_metadata: String(noteId),
+      state: { values: { block_reply_body: { body } } },
+    },
+  }
+}
+
+async function replyRow(env: any, toId: number) {
+  return env.DB
+    .prepare('SELECT * FROM notes WHERE reply_to = ?1 ORDER BY id DESC LIMIT 1')
+    .bind(toId)
+    .first()
+}
+
+beforeEach(() => {
+  posted = []
+  views = []
+  waits = []
+  usersInfo = () => ({ ok: true })
+  globalThis.fetch = stubFetch()
+  clearSettingsCache()
+  clearUserCache()
+  clearReviewerCache()
+})
+
+describe('the reply button', () => {
+  test('opens the composer for the recipient of a sent anonymous note', async () => {
+    const { env } = setup()
+    const id = await sentAnonymousNote(env)
+    await openReply(env, RECIP, String(id), 'trig-1')
+    expect(views).toHaveLength(1)
+    expect(views[0]!.callback_id).toBe('note_reply_submit')
+    expect(views[0]!.private_metadata).toBe(String(id))
+    expect(JSON.stringify(views[0]!.blocks)).toContain(M.replyIntro)
+  })
+
+  test('nobody else, and no other note, gets a composer', async () => {
+    const { env } = setup()
+    const id = await sentAnonymousNote(env)
+    const named = await sentAnonymousNote(env, { anonymous: 0 })
+    const pending = await sentAnonymousNote(env, { status: 'pending' })
+
+    await openReply(env, BYSTANDER, String(id), 'trig') // not the recipient
+    await openReply(env, RECIP, String(named), 'trig') // not anonymous
+    await openReply(env, RECIP, String(pending), 'trig') // not sent yet
+    await openReply(env, RECIP, 'junk', 'trig') // not an id
+    expect(views).toHaveLength(0)
+  })
+
+  test('the composer carries no recipient picker and no anon checkbox', async () => {
+    const { env } = setup()
+    const id = await sentAnonymousNote(env)
+    const modal = replyComposeModal((await getNote(env.DB, id))!)
+    const json = JSON.stringify(modal)
+    expect(json).not.toContain('users_select')
+    expect(json).not.toContain('checkboxes')
+  })
+})
+
+describe('submitting a reply', () => {
+  test('it becomes an anonymous pending note to the original sender and goes to review', async () => {
+    const { env } = setup()
+    const id = await sentAnonymousNote(env)
+    const res = await submitReply(env, replyPayload(id, 'thank you, santa!'), ctx())
+    await flush()
+
+    // A first-time replier gets the same AI opt-in menu a first-time sender does.
+    expect((res as any).response_action).toBe('update')
+    expect((res as any).view.callback_id).toBe('ai_opt_in')
+
+    const row = await replyRow(env, id)
+    expect(row.sender_id).toBe(RECIP)
+    expect(row.recipient_id).toBe(SANTA)
+    expect(row.anonymous).toBe(1)
+    expect(row.reply_to).toBe(id)
+    expect(row.status).toBe('pending')
+    expect(row.body).toBe('thank you, santa!')
+
+    // Same pipeline: a review card went up in the review channel.
+    expect(posted.some((p) => p.channel === 'C_REV')).toBe(true)
+  })
+
+  test('the replier is asked about AI review only once', async () => {
+    const { env } = setup()
+    const id = await sentAnonymousNote(env)
+    await submitReply(env, replyPayload(id, 'first reply'), ctx())
+    await flush()
+    const second = await submitReply(env, replyPayload(id, 'second reply'), ctx())
+    expect(second).toEqual({})
+  })
+
+  test('an empty or over-long reply is a field error on the composer', async () => {
+    const { env } = setup()
+    const id = await sentAnonymousNote(env)
+    const empty = await submitReply(env, replyPayload(id, ''), ctx())
+    expect((empty as any).errors.block_reply_body).toBe(M.replyErrEmpty)
+
+    const long = await submitReply(env, replyPayload(id, 'x'.repeat(BODY_MAX + 1)), ctx())
+    expect((long as any).errors.block_reply_body).toBe(fmt(M.replyErrTooLong, { max: BODY_MAX }))
+
+    // Nothing was stored for either.
+    expect(await replyRow(env, id)).toBeNull()
+  })
+
+  test('a note that is gone, not anonymous, or not yours cannot be replied to', async () => {
+    const { env } = setup()
+    const id = await sentAnonymousNote(env)
+    const named = await sentAnonymousNote(env, { anonymous: 0 })
+    const withdrawn = await sentAnonymousNote(env, { status: 'withdrawn' })
+
+    const stranger = await submitReply(env, replyPayload(id, 'hi', BYSTANDER), ctx())
+    expect((stranger as any).errors.block_reply_body).toBe(M.replyErrGone)
+
+    const notAnon = await submitReply(env, replyPayload(named, 'hi'), ctx())
+    expect((notAnon as any).errors.block_reply_body).toBe(M.replyErrGone)
+
+    const gone = await submitReply(env, replyPayload(withdrawn, 'hi'), ctx())
+    expect((gone as any).errors.block_reply_body).toBe(M.replyErrGone)
+
+    const missing = await submitReply(env, replyPayload(99999, 'hi'), ctx())
+    expect((missing as any).errors.block_reply_body).toBe(M.replyErrGone)
+  })
+
+  test('a banned or opted-out replier is stopped, and so is an opted-out original sender', async () => {
+    const { env, sqlite } = setup()
+    const id = await sentAnonymousNote(env)
+
+    await sqlite.prepare('UPDATE people SET banned = 1 WHERE user_id = ?').run(RECIP)
+    clearSettingsCache()
+    const banned = await submitReply(env, replyPayload(id, 'hi'), ctx())
+    expect((banned as any).errors.block_reply_body).toBe(M.errSenderBanned)
+    await sqlite.prepare('UPDATE people SET banned = 0 WHERE user_id = ?').run(RECIP)
+
+    await sqlite.prepare('UPDATE people SET opted_out = 1 WHERE user_id = ?').run(RECIP)
+    const optedOut = await submitReply(env, replyPayload(id, 'hi'), ctx())
+    expect((optedOut as any).errors.block_reply_body).toBe(M.errSenderOptedOut)
+    await sqlite.prepare('UPDATE people SET opted_out = 0 WHERE user_id = ?').run(RECIP)
+
+    await sqlite.prepare('UPDATE people SET opted_out = 1 WHERE user_id = ?').run(SANTA)
+    const recipientGone = await submitReply(env, replyPayload(id, 'hi'), ctx())
+    expect((recipientGone as any).errors.block_reply_body).toContain('opted out')
+  })
+
+  test('a reply counts against the pair cap like any other note', async () => {
+    const { env, sqlite } = setup()
+    const id = await sentAnonymousNote(env)
+    await sqlite.prepare("UPDATE settings SET value = '0' WHERE key = 'cap_pair'").run()
+    clearSettingsCache()
+
+    const res = await submitReply(env, replyPayload(id, 'hi'), ctx())
+    // The cap error names the recipient the way the write modal does.
+    expect((res as any).errors.block_reply_body).toContain('(limit is 0)')
+    expect(await replyRow(env, id)).toBeNull()
+  })
+})
+
+describe('the delivered reply', () => {
+  test('a reply chain is allowed: each reply is itself an anonymous note', async () => {
+    const { env } = setup()
+    const original = await sentAnonymousNote(env)
+    await submitReply(env, replyPayload(original, 'reply one'), ctx())
+    await flush()
+    const reply = await replyRow(env, original)
+    await env.DB.prepare('UPDATE notes SET status = ?2 WHERE id = ?1').bind(reply.id, 'sent').run()
+
+    // The reply was delivered to SANTA, so SANTA can reply back the same way.
+    await openReply(env, SANTA, String(reply.id), 'trig')
+    expect(views).toHaveLength(1)
+    expect(views[0]!.private_metadata).toBe(String(reply.id))
+
+    const res = await submitReply(env, replyPayload(reply.id, 'reply two', SANTA), ctx())
+    await flush()
+    expect((res as any).response_action ?? '').toBe('update') // SANTA's first send too
+    const second = await replyRow(env, reply.id)
+    expect(second.reply_to).toBe(reply.id)
+    expect(second.recipient_id).toBe(RECIP)
+    expect(second.anonymous).toBe(1)
+  })
+
+  test('the delivery DM says what a reply is, never who sent it', async () => {
+    setup()
+    const messages = buildDeliveryMessages([
+      {
+        id: 12,
+        sender_id: RECIP,
+        recipient_id: SANTA,
+        body: 'reply body',
+        anonymous: 1,
+        status: 'approved',
+        reply_to: 4,
+      } as any,
+    ])
+    const texts = JSON.stringify(messages[0]!.blocks)
+    expect(texts).toContain(M.deliveryFromReply)
+    expect(texts).not.toContain(RECIP)
+  })
+})
+
+describe('the shared post-insert tail', () => {
+  test('afterNoteInserted sends demo notes straight to approval without a review card', async () => {
+    const { env, sqlite } = setup()
+    await sqlite.prepare('UPDATE people SET demo = 1 WHERE user_id = ?').run(RECIP)
+    const sender = { user_id: RECIP, ai_asked: 1, demo: 1 } as any
+    const res = await afterNoteInserted(env, ctx(), sender, true, 1, SANTA, 'hi', true)
+    await flush()
+    expect(res).toEqual({ askAi: false })
+    expect(posted.some((p) => p.channel === 'C_REV')).toBe(false)
+  })
+})
+
+describe('the slash command with a hand-typed id', () => {
+  // The shipped default closes submissions on 2026-12-23; replies to real
+  // notes happen after that, and the slash test only needs the modal path.
+  async function openGate(env: any) {
+    await env.DB
+      .prepare("UPDATE settings SET value = '' WHERE key = 'submissions_close'")
+      .bind()
+      .run()
+    clearSettingsCache()
+  }
+
+  test('an unknown bare id answers not-found instead of opening a dead modal', async () => {
+    const { env } = setup({
+      usersInfo: (id) => (id === 'UKNOWN0000' ? { ok: false, error: 'user_not_found' } : { ok: true }),
+    })
+    await openGate(env)
+    const params = new URLSearchParams({ user_id: RECIP, trigger_id: 'trig', text: 'UKNOWN0000' })
+    const res = await handleSlashCommand(env, params, ctx())
+    await flush()
+    expect(await res.text()).toBe(
+      JSON.stringify({
+        response_type: 'ephemeral',
+        text: fmt(M.slashNotFound, { name: 'UKNOWN0000' }),
+      })
+    )
+    // The modal still opens, just without a prefill.
+    expect(views).toHaveLength(1)
+    expect(JSON.stringify(views[0]!)).not.toContain('UKNOWN0000')
+  })
+
+  test('a known bare id opens the modal prefilled', async () => {
+    const { env } = setup()
+    await openGate(env)
+    const params = new URLSearchParams({ user_id: RECIP, trigger_id: 'trig', text: SANTA })
+    const res = await handleSlashCommand(env, params, ctx())
+    await flush()
+    expect(res.status).toBe(200)
+    expect(views).toHaveLength(1)
+    expect(JSON.stringify(views[0]!)).toContain(SANTA)
+  })
+
+  test('a picked mention is trusted without a lookup', async () => {
+    const { env } = setup({
+      usersInfo: () => ({ ok: false, error: 'user_not_found' }),
+    })
+    await openGate(env)
+    const params = new URLSearchParams({
+      user_id: RECIP,
+      trigger_id: 'trig',
+      text: `<@${SANTA}|santa>`,
+    })
+    const res = await handleSlashCommand(env, params, ctx())
+    await flush()
+    expect(res.status).toBe(200)
+    expect(views).toHaveLength(1)
+    expect(JSON.stringify(views[0]!)).toContain(SANTA)
+  })
+})
+

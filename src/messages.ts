@@ -384,6 +384,15 @@ const DRAFTS = {
   homeArrival: 'They all arrive together at midnight on 25 December, in your timezone.',
   creditLine: 'made by <@U0AEYDUCLKF> and <@U078VN0UU2K> · inspired by hugs bot by <@U09D42Q0ARJ> · hosted by <@U09A2B4JQ0G>',
   thanksButton: 'say thanks',
+  replyButton: 'reply anonymously',
+  replyModalTitle: 'Anonymous reply',
+  replyIntro:
+    'Your reply goes to the person who sent you that note. It is anonymous both ways: they will not know who replied, and you still do not know who they are. It is reviewed like any note before it is delivered.',
+  replyErrEmpty: 'Write a reply to send.',
+  replyErrTooLong: 'Keep the reply under {max} characters.',
+  replyErrGone: 'That note is gone, so it cannot be replied to.',
+  deliveryFromReply: 'in reply to a note you sent',
+  cardReplyContext: 'this is an anonymous reply to note #{id} — the recipient wrote back',
   autoAddedToChannel:
     'hey I added you to <#{help_channel}> - you can leave if you want but it should help :)',
   phantomIntro:

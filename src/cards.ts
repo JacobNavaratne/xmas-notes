@@ -150,6 +150,9 @@ export function pendingCard(
   if (note.reviewer_id) {
     blocks.push(context(fmt(M.cardRequestedReviewer, { reviewer: note.reviewer_id })))
   }
+  if (note.reply_to) {
+    blocks.push(context(fmt(M.cardReplyContext, { id: note.reply_to })))
+  }
   if (retracted) {
     blocks.push(context(fmt(M.cardRetracted, { by: retracted.by, reason: escapeNames(retracted.reason) })))
   }

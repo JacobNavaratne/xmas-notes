@@ -8,7 +8,7 @@ import { submissionsGate } from './home'
 import { M, fmt } from './messages'
 import { ensurePerson } from './people'
 import { parseSlashRecipient } from './slash'
-import { resolveRecipientFast } from './users'
+import { resolveRecipientFast, slackUser } from './users'
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' }
 
@@ -42,6 +42,22 @@ export async function handleSlashCommand(
     const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 1000))
     recipient = (await Promise.race([resolveRecipientFast(env, text), timeout])) ?? undefined
     if (!recipient) notFound = text
+  }
+
+  // A bare id is typed by hand, so verify it names a real person before the
+  // modal opens prefilled with it: Slack rejects views.open for an unknown
+  // initial user, which would otherwise fail silently behind the ack. A
+  // picked mention is trusted, so only hand-typed ids pay the lookup.
+  if (recipient && !text.startsWith('<@')) {
+    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 1000))
+    const known = await Promise.race([
+      slackUser(env, recipient).then((user) => (user ? true : false)),
+      timeout,
+    ])
+    if (known !== true) {
+      notFound = text
+      recipient = undefined
+    }
   }
 
   ctx.waitUntil(

@@ -97,6 +97,26 @@ describe('buildDeliveryMessages', () => {
     const [message] = buildDeliveryMessages([note({ body: '<!channel> hi' })])
     expect(JSON.stringify(message!.blocks)).not.toContain('<!channel>')
   })
+
+  test('an anonymous note carries a reply button under it', () => {
+    const [message] = buildDeliveryMessages([note({ id: 7, anonymous: 1 })])
+    const texts = JSON.stringify(message!.blocks)
+    expect(texts).toContain('note_reply')
+    expect(texts).toContain(M.replyButton)
+    expect(texts).toContain('"value":"7"')
+  })
+
+  test('a named note carries no reply button', () => {
+    const [message] = buildDeliveryMessages([note({ anonymous: 0 })])
+    expect(JSON.stringify(message!.blocks)).not.toContain('note_reply')
+  })
+
+  test('a reply-back names what it is instead of an anonymous sender', () => {
+    const [message] = buildDeliveryMessages([note({ anonymous: 1, reply_to: 3 })])
+    const texts = JSON.stringify(message!.blocks)
+    expect(texts).toContain(M.deliveryFromReply)
+    expect(texts).not.toContain(M.deliveryFromAnon)
+  })
 })
 
 describe('delivery quoting', () => {
