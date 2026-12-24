@@ -641,12 +641,11 @@ export async function deliverAll(
 }
 
 // --- tell the review channel when notes actually go out -------------------
-// One initial @channel message starts the delivery log, then follow-up ticks
-// reply in its thread (without pinging the whole channel again) and a final
-// reply when every approved note has gone out.
+// Each delivery batch posts a fresh @channel ping. Like the admin channel
+// ping feature, the broadcast token rides inside an attachment text field:
+// top-level message text gets stored as literal "@channel" in this workspace.
 async function announceDeliveries(env: Env, tick: DeliveryStats): Promise<void> {
-  if (!env.REVIEW_CHANNEL_ID) return
-  const settings = await allSettings(env.DB)
+  if (!env.REVIEW_CHANNEL_ID || tick.notes <= 0) return
   const sent = await env.DB
     .prepare(
       "SELECT COUNT(*) AS notes, COUNT(DISTINCT recipient_id) AS recipients FROM notes WHERE status = 'sent' AND demo = 0"
@@ -654,7 +653,6 @@ async function announceDeliveries(env: Env, tick: DeliveryStats): Promise<void> 
     .first<{ notes: number; recipients: number }>()
   const sentNotes = sent?.notes ?? 0
   const sentRecipients = sent?.recipients ?? 0
-  if (sentNotes === 0) return
   const queued = await env.DB
     .prepare(
       "SELECT COUNT(*) AS notes, COUNT(DISTINCT recipient_id) AS recipients FROM notes WHERE status = 'approved' AND demo = 0"
@@ -662,39 +660,19 @@ async function announceDeliveries(env: Env, tick: DeliveryStats): Promise<void> 
     .first<{ notes: number; recipients: number }>()
   const queuedNotes = queued?.notes ?? 0
   const queuedRecipients = queued?.recipients ?? 0
-
-  const firstTs = settings.delivery_notice_ts ?? ''
-  if (!firstTs) {
-    const text = `<!channel> 📬 *christmas notes are going out!* ${sentNotes} notes have been sent to ${sentRecipients} recipients so far, with ${queuedNotes} notes still queued for ${queuedRecipients} recipients as each timezone hits local midnight.`
-    // Broadcast tokens in top-level message text do not notify from apps in
-    // this workspace; they only survive as a live mention inside an
-    // attachment's text field (same as the admin channel ping feature).
-    const ts = await postMessage(env, {
-      channel: env.REVIEW_CHANNEL_ID,
-      attachments: [{ text, fallback: text }],
-    })
-    await setSettings(env.DB, {
-      delivery_notice_ts: ts,
-      delivery_notice_done: queuedNotes === 0 ? '1' : '',
-    })
-    return
-  }
-
-  if (tick.notes > 0) {
-    await postMessage(env, {
-      channel: env.REVIEW_CHANNEL_ID,
-      thread_ts: firstTs,
-      text: `📬 ${tick.notes} more notes just went out to ${tick.recipients} recipients. Total sent so far: ${sentNotes} notes to ${sentRecipients} recipients. Still queued: ${queuedNotes} notes for ${queuedRecipients} recipients.`,
-    })
-  }
-  if (queuedNotes === 0 && settings.delivery_notice_done !== '1') {
-    await postMessage(env, {
-      channel: env.REVIEW_CHANNEL_ID,
-      thread_ts: firstTs,
-      text: `✅ all christmas notes have been sent out: ${sentNotes} notes to ${sentRecipients} recipients.`,
-    })
-    await setSettings(env.DB, { delivery_notice_done: '1' })
-  }
+  const done = queuedNotes === 0
+  const body = [
+    `📬 *notes sent out* — ${tick.notes} notes just went to ${tick.recipients} recipients at their local midnight.`,
+    `Total sent: ${sentNotes} notes to ${sentRecipients} recipients.`,
+    done
+      ? '✅ all christmas notes have been sent out.'
+      : `Still queued: ${queuedNotes} notes for ${queuedRecipients} recipients.`,
+  ].join(' ')
+  const text = `${body}\n\n<!channel>`
+  await postMessage(env, {
+    channel: env.REVIEW_CHANNEL_ID,
+    attachments: [{ text, fallback: text }],
+  })
 }
 
 // --- the help-channel lines name both ends once the notes have landed ---
