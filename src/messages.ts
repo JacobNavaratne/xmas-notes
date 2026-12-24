@@ -131,7 +131,7 @@ const DRAFTS = {
   btnAiOptOut: 'turn off AI review',
   btnAiOptIn: 'turn on AI review',
   errDbBusy:
-    "the database is busy right now (daily limit) - please try again after midnight UTC. your note was not sent.",
+    "something went wrong saving your note - please try again in a moment. your note was not sent.",
   errActionFailed: "that didn't work just now - try again in a moment.",
   slashRetry: "couldn't open the note box - try `/send-note` again in a second.",
   slashNotFound: "couldn't find `{name}` - pick them from the dropdown in the box that just opened.", 

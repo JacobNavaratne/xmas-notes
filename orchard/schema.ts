@@ -60,6 +60,11 @@ CREATE TABLE IF NOT EXISTS notes (
 
 -- Additive columns for databases created before 0018/0019.
 ALTER TABLE notes ADD COLUMN IF NOT EXISTS bulk_group INTEGER;
+-- 0016/0017/0027 added these on databases that predate them; the data import
+-- rebuilt the table from the pre-0016 shape, so the ALTERs are what add them.
+ALTER TABLE notes ADD COLUMN IF NOT EXISTS reviewer_id TEXT;
+ALTER TABLE notes ADD COLUMN IF NOT EXISTS card_dirty INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE notes ADD COLUMN IF NOT EXISTS reply_to INTEGER;
 ALTER TABLE notes ADD COLUMN IF NOT EXISTS ai_score INTEGER;
 ALTER TABLE notes ADD COLUMN IF NOT EXISTS ai_note TEXT;
 ALTER TABLE notes ADD COLUMN IF NOT EXISTS ai_decision TEXT;

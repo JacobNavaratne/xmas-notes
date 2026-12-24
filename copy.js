@@ -626,7 +626,7 @@ export default {
   aiPrefOff: "AI review is off for your notes. Notes go to human reviewers.",
   btnAiOptOut: "turn off AI review",
   btnAiOptIn: "turn on AI review",
-  errDbBusy: "the database is busy right now (daily limit) - please try again after midnight UTC. your note was not sent.",
+  errDbBusy: "something went wrong saving your note - please try again in a moment. your note was not sent.",
   errActionFailed: "that didn't work just now - try again in a moment.",
   // --- admin: send DM (one person or a preset group) ---
   sendDmModalTitle: "Send DM",
