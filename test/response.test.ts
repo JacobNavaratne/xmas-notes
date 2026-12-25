@@ -233,6 +233,46 @@ describe('retro-updating delivered messages', () => {
     expect(out.filter((b) => b.type === 'actions')).toHaveLength(1)
   })
 
+  test('gives a named note its response button when the old layout left it none', () => {
+    const blocks = [
+      { type: 'section', text: { type: 'mrkdwn', text: ':christmas_tree: a christmas note for you' } },
+      { type: 'divider' },
+      { type: 'section', text: { type: 'mrkdwn', text: '&gt; hello!' } },
+      { type: 'context', elements: [{ type: 'mrkdwn', text: 'from <@USANTA0001>' }] },
+      { type: 'context', elements: [{ type: 'mrkdwn', text: "that's all of them. happy christmas :heart:" }] },
+    ]
+    const out: any[] = moderniseDeliveryBlocks(blocks as any, [42])!
+    expect(out).toHaveLength(6)
+    expect(out[4].type).toBe('actions')
+    expect(out[4].elements[0].action_id).toBe('note_response')
+    expect(out[4].elements[0].value).toBe('42')
+    expect(out[5].elements[0].text).toContain('happy christmas')
+  })
+
+  test('leaves an already-restored named from-line alone and spends no id', () => {
+    const blocks = [
+      { type: 'section', text: { type: 'mrkdwn', text: ':christmas_tree: a christmas note for you' } },
+      { type: 'divider' },
+      { type: 'section', text: { type: 'mrkdwn', text: '&gt; hello!' } },
+      { type: 'context', elements: [{ type: 'mrkdwn', text: 'from <@USANTA0001>' }] },
+      {
+        type: 'actions',
+        elements: [{ type: 'button', action_id: 'note_response', text: { type: 'plain_text', text: 'send a response' }, value: '9' }],
+      },
+    ]
+    expect(moderniseDeliveryBlocks(blocks as any, [42])).toBeNull()
+  })
+
+  test('cannot restore a named note without an id, so it changes nothing', () => {
+    const blocks = [
+      { type: 'section', text: { type: 'mrkdwn', text: ':christmas_tree: a christmas note for you' } },
+      { type: 'divider' },
+      { type: 'section', text: { type: 'mrkdwn', text: '&gt; hello!' } },
+      { type: 'context', elements: [{ type: 'mrkdwn', text: 'from <@USANTA0001>' }] },
+    ]
+    expect(moderniseDeliveryBlocks(blocks as any)).toBeNull()
+  })
+
   test('leaves modern messages alone', () => {
     expect(moderniseDeliveryBlocks(oldBlocks().slice(0, 4) as any)).toBeNull()
     const [message] = buildDeliveryMessages([{ id: 1, body: 'one', anonymous: 1 }] as any)

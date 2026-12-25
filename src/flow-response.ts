@@ -140,15 +140,21 @@ async function sendPreset(env: Env, note: Note, canned: string): Promise<void> {
 
 // --- retro-fitting messages already delivered -------------------------------
 // Delivery DMs sent before this change carry a per-note "reply anonymously"
-// button and message-level "say thanks" / "wish them back" buttons. Swap the
-// reply button for the new one, drop the quick-action pair, and keep
-// everything else (images, and any future action). Returns null when a
-// message has none of the old buttons, so already-modern messages are left
+// button on anonymous notes only, plus message-level "say thanks" / "wish
+// them back" buttons covering the whole group. Swap the reply button for the
+// new one, drop the quick-action pair, and give every note that never had a
+// per-note button — named ones — a response button too, taking its id from
+// `idsForMissing` in order (the sweep matches those ids to the visible sender
+// in each from-line). Keep everything else (images, and any future action).
+// Returns null when nothing changed, so already-modern messages are left
 // untouched and the sweep is idempotent.
-export function moderniseDeliveryBlocks(blocks: any[]): any[] | null {
+export function moderniseDeliveryBlocks(blocks: any[], idsForMissing: number[] = []): any[] | null {
+  const list = blocks ?? []
   let changed = false
+  let nextMissing = 0
   const out: any[] = []
-  for (const block of blocks ?? []) {
+  for (let i = 0; i < list.length; i++) {
+    const block = list[i]
     if (block.type === 'actions' && Array.isArray(block.elements)) {
       const elements = block.elements.map((el: any) => {
         if (el.action_id === 'note_reply') {
@@ -161,6 +167,32 @@ export function moderniseDeliveryBlocks(blocks: any[]): any[] | null {
       if (kept.length !== elements.length) changed = true
       if (kept.length > 0) out.push({ ...block, elements: kept })
       continue
+    }
+    // A named note's from-line followed by something that is not its response
+    // button: the old layout gave named notes no per-note button, so put one
+    // in right under the note.
+    const isNamedFromLine =
+      block.type === 'context' && /from <@U[0-9A-Z]+>/.test(String(block.elements?.[0]?.text ?? ''))
+    if (isNamedFromLine) {
+      const next = list[i + 1]
+      const hasButton =
+        next &&
+        next.type === 'actions' &&
+        (next.elements ?? []).some((el: any) => el.action_id === 'note_response' || el.action_id === 'note_reply')
+      if (!hasButton && nextMissing < idsForMissing.length) {
+        out.push(block)
+        out.push(
+          actions(
+            button({
+              action_id: 'note_response',
+              text: M.responseButton,
+              value: String(idsForMissing[nextMissing++]),
+            })
+          )
+        )
+        changed = true
+        continue
+      }
     }
     out.push(block)
   }
