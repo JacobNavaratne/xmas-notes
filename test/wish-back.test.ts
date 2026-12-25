@@ -149,7 +149,7 @@ beforeEach(() => {
 })
 
 describe('the wish-back button and modal', () => {
-  test('the delivery message carries the button next to say thanks', () => {
+  test('the delivery message carries the single response button instead', () => {
     const note = {
       id: 7,
       sender_id: SANTA,
@@ -161,8 +161,9 @@ describe('the wish-back button and modal', () => {
     } as any
     const message = buildDeliveryMessages([note])[0]!
     const ids = JSON.stringify(message.blocks)
-    expect(ids).toContain('note_thanks')
-    expect(ids).toContain('note_wish_back')
+    expect(ids).toContain('note_response')
+    expect(ids).not.toContain('note_thanks')
+    expect(ids).not.toContain('note_wish_back')
   })
 
   test('the modal is one short input with the not-anonymous warning', async () => {

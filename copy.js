@@ -259,6 +259,17 @@ export default {
   creditLine: "made by <@U0AEYDUCLKF> and <@U078VN0UU2K> · inspired by hugs bot by <@U09D42Q0ARJ> · hosted by <@U09A2B4JQ0G>",
   thanksButton: "say thanks",
   replyButton: "reply anonymously",
+  responseButton: "send a response",
+  responseModalTitle: "Send a response",
+  responseIntro:
+    "every response is anonymous both ways: they will never know who responded, and for an anonymous note you never knew who they were. pick a quick response, or write your own below — written ones are reviewed like any note before they are delivered.",
+  responseThanksButton: "thanks",
+  responseWishButton: "wish em back",
+  responseWriteLabel: "Or write your own",
+  responseWritePlaceholder: "say it in your own words (optional).",
+  responseReceived: "someone you sent a note to sent a response:",
+  responseThanksText: "thank you :pray:",
+  responseWishText: "merry christmas to you too! :christmas_tree:",
   replyRecipientLabel: "the person who sent you that note",
   replyModalTitle: "Anonymous reply",
   replyIntro:
