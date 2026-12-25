@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import {
   FIRST_MIDNIGHT_MS,
   LAST_MIDNIGHT_MS,
+  fmtLocal,
+  fmtUtc,
   localMidnightUTC,
 } from '../src/time'
 
@@ -73,5 +75,18 @@ describe('localMidnightUTC across every IANA timezone', () => {
   test('the earliest and latest midnights match the delivery window bounds', () => {
     expect(localMidnightUTC('2026-12-25', 'Pacific/Kiritimati').getTime()).toBe(FIRST_MIDNIGHT_MS)
     expect(localMidnightUTC('2026-12-25', 'Etc/GMT+12').getTime()).toBe(LAST_MIDNIGHT_MS)
+  })
+})
+
+describe('fmtLocal', () => {
+  const ms = Date.parse('2026-12-25T19:30:00Z')
+
+  test('renders the time in the given timezone', () => {
+    expect(fmtLocal(ms, 'Europe/London')).toBe('25 Dec 19:30')
+    expect(fmtLocal(ms, 'America/Los_Angeles')).toBe('25 Dec 11:30')
+  })
+
+  test('an unknown timezone falls back to UTC rather than nothing', () => {
+    expect(fmtLocal(ms, 'Not/AZone')).toBe(fmtUtc(ms))
   })
 })
