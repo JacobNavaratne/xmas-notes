@@ -14,17 +14,18 @@ import { getNote, claimThanks, claimWishBack, type Note } from './notes'
 import { getPerson } from './people'
 import { writeAudit } from './audit'
 import { openDm, openView, postMessage, updateView } from './slack'
+import { seasonFor, type Season } from './season'
 
 export const PRESET_THANKS = M.responseThanksText
 export const PRESET_WISH = M.responseWishText
 
-function presetButtons(id: number): Block[] {
-  return [
-    actions(
-      button({ action_id: 'response_thanks', text: M.responseThanksButton, value: String(id) }),
-      button({ action_id: 'response_wish', text: M.responseWishButton, value: String(id) })
-    ),
-  ]
+// "wish em back" says merry christmas, so it is only offered at Christmas.
+function presetButtons(id: number, season: Season): Block[] {
+  const buttons = [button({ action_id: 'response_thanks', text: M.responseThanksButton, value: String(id) })]
+  if (season === 'christmas') {
+    buttons.push(button({ action_id: 'response_wish', text: M.responseWishButton, value: String(id) }))
+  }
+  return [actions(...buttons)]
 }
 
 // The modal reuses the reply composer's callback and block ids, so a written
@@ -76,12 +77,16 @@ function responseSentView(): Record<string, unknown> {
   })
 }
 
+// Once the season is over (see season.ts) the composer is gone: a written
+// response is a note, and nobody can send those. The quick thanks stays.
 export function responseModal(
   note: Note,
-  opts: { presets: boolean; notice?: string } = { presets: true }
+  opts: { presets: boolean; notice?: string; season?: Season } = { presets: true }
 ): Record<string, unknown> {
+  const season = opts.season ?? 'christmas'
   const named = note.anonymous !== 1
-  const blocks: any[] = [context(named ? M.responseIntroNamed : M.responseIntro)]
+  const intro = season === 'over' ? M.responseIntroOver : named ? M.responseIntroNamed : M.responseIntro
+  const blocks: any[] = [context(intro)]
   // A one-line reason the modal looks the way it does right now: the quick
   // responses are spent, the note closed, or one already went out.
   if (opts.notice) blocks.push(context(opts.notice))
@@ -101,10 +106,19 @@ export function responseModal(
       })
     )
   }
-  if (opts.presets) {
-    blocks.push(...presetButtons(note.id))
-    blocks.push(divider())
+  if (opts.presets) blocks.push(...presetButtons(note.id, season))
+  if (season === 'over') {
+    // Slack only takes an input (the signing choice on a named note) in a
+    // modal that can be submitted, so that one gets a submit that just closes.
+    return modal({
+      callback_id: 'response_sent',
+      title: M.responseModalTitle,
+      ...(named ? { submit: M.close, close: M.cancel } : { close: M.close }),
+      private_metadata: String(note.id),
+      blocks,
+    })
   }
+  if (opts.presets) blocks.push(divider())
   blocks.push(
     input({
       block_id: 'block_reply_body',
@@ -143,7 +157,8 @@ export async function openResponseModal(
   if (!note || note.recipient_id !== actorId) return
   if (note.status !== 'sent') return
   // Responses are exempt from every quota, so the presets never hide.
-  await openView(env, actorId, responseModal(note, { presets: true }), trigger)
+  const season = await seasonFor(env, actorId)
+  await openView(env, actorId, responseModal(note, { presets: true, season }), trigger)
   logDebug(env.DB, 'response modal', `note=${noteId} presets=1`).catch(() => {})
 }
 
@@ -164,9 +179,15 @@ export async function handleResponsePreset(
   if (!preset || !Number.isFinite(noteId) || noteId <= 0) return {}
   const note = await getNote(env.DB, noteId)
   if (!note || note.recipient_id !== actorId) return {}
-  if (note.status !== 'sent') {
+  const season = await seasonFor(env, actorId)
+  // A wish tapped in a modal left open since Christmas: thanks is what is left.
+  if (note.status !== 'sent' || (preset === 'wish' && season !== 'christmas')) {
     // The modal's buttons otherwise sit there doing nothing forever.
-    const view = responseModal(note, { presets: false, notice: M.responseClosedNotice })
+    const view = responseModal(note, {
+      presets: note.status === 'sent',
+      notice: M.responseClosedNotice,
+      season,
+    })
     return updateModal(env, ctx, viewId, view, { response_action: 'update', view })
   }
   // Open signing is only ever offered on named notes; a hand-crafted payload
@@ -179,7 +200,7 @@ export async function handleResponsePreset(
   const claimed =
     preset === 'thanks' ? await claimThanks(env.DB, noteId) : await claimWishBack(env.DB, noteId)
   if (!claimed) {
-    const view = responseModal(note, { presets: true, notice: M.responseAlreadyNotice })
+    const view = responseModal(note, { presets: true, notice: M.responseAlreadyNotice, season })
     return updateModal(env, ctx, viewId, view, { response_action: 'update', view })
   }
 

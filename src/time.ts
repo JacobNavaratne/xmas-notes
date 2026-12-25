@@ -2,13 +2,40 @@
 // drip interval comes straight from the note count.
 
 export const DELIVERY_DAY = '2026-12-25'
-// 25 December starts first at UTC+14 and last at UTC-12. Before the first
-// nobody is due; after the last everybody is, whatever their timezone.
+export const NEW_YEAR_DAY = '2027-01-01'
+
+const HOUR_MS = 60 * 60 * 1000
+// A calendar day starts first at UTC+14 and last at UTC-12, so it has started
+// for somebody 14 hours before UTC midnight, has started for everybody 12
+// hours after it, and is over for everybody a day after that.
 const DELIVERY_DAY_UTC_MS = Date.parse(`${DELIVERY_DAY}T00:00:00Z`)
-export const FIRST_MIDNIGHT_MS = DELIVERY_DAY_UTC_MS - 14 * 60 * 60 * 1000
-export const LAST_MIDNIGHT_MS = DELIVERY_DAY_UTC_MS + 12 * 60 * 60 * 1000
+const NEW_YEAR_DAY_UTC_MS = Date.parse(`${NEW_YEAR_DAY}T00:00:00Z`)
+// Before the first midnight nobody is due; after the last everybody is,
+// whatever their timezone.
+export const FIRST_MIDNIGHT_MS = DELIVERY_DAY_UTC_MS - 14 * HOUR_MS
+export const LAST_MIDNIGHT_MS = DELIVERY_DAY_UTC_MS + 12 * HOUR_MS
+// 25 December is over everywhere: Christmas notes stop (see season.ts).
+export const SEASON_END_MS = DELIVERY_DAY_UTC_MS + 36 * HOUR_MS
+// New Year notes: each sender can write until their own midnight on
+// 1 January, so nobody can after the last midnight. Reviewers get one more
+// day for what is still in the queue, then the rest is held.
+export const NEW_YEAR_FIRST_MIDNIGHT_MS = NEW_YEAR_DAY_UTC_MS - 14 * HOUR_MS
+export const NEW_YEAR_LAST_MIDNIGHT_MS = NEW_YEAR_DAY_UTC_MS + 12 * HOUR_MS
+export const NEW_YEAR_END_MS = NEW_YEAR_DAY_UTC_MS + 36 * HOUR_MS
 // The sender can withdraw until 1 hour before the recipient's local midnight.
-export const WITHDRAW_LEAD_MS = 60 * 60 * 1000
+export const WITHDRAW_LEAD_MS = HOUR_MS
+
+// A note's new_year column: empty for a Christmas note, 'now' for a New Year
+// note that goes out as soon as it is approved, 'midnight' for one that waits
+// for the recipient's 1 January.
+export type NewYear = 'now' | 'midnight'
+
+// The day whose local midnight a note waits for, or null when it waits for
+// nothing and goes out as soon as it is approved.
+export function waitsForDay(note: { new_year?: string | null }): string | null {
+  if (!note.new_year) return DELIVERY_DAY
+  return note.new_year === 'midnight' ? NEW_YEAR_DAY : null
+}
 
 function tzOffsetMs(tz: string, utc: number): number {
   const dtf = new Intl.DateTimeFormat('en-US', {
@@ -51,8 +78,12 @@ export function localMidnightUTC(dateStr: string, tz: string): Date {
   }
 }
 
-export function withdrawDeadline(tz: string): Date {
-  return new Date(localMidnightUTC(DELIVERY_DAY, tz).getTime() - WITHDRAW_LEAD_MS)
+// A note that waits for nothing can be withdrawn for as long as it has not
+// gone out, so its deadline never comes.
+export function withdrawDeadline(tz: string, note: { new_year?: string | null } = {}): Date {
+  const day = waitsForDay(note)
+  if (!day) return new Date(8.64e15)
+  return new Date(localMidnightUTC(day, tz).getTime() - WITHDRAW_LEAD_MS)
 }
 
 const MONTHS = [

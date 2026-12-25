@@ -115,7 +115,10 @@ async function fetchOne(env: Env, id: string): Promise<void> {
 
 function pump(): void {
   const now = Date.now()
-  tokens = Math.min(PER_MINUTE, tokens + ((now - refilledAt) / 60_000) * PER_MINUTE)
+  // Never a negative refill: a wall clock that steps backwards must not drain
+  // the bucket and stall every lookup behind it.
+  const elapsed = Math.max(0, now - refilledAt)
+  tokens = Math.min(PER_MINUTE, tokens + (elapsed / 60_000) * PER_MINUTE)
   refilledAt = now
   while (queue.length > 0 && active < CONCURRENCY) {
     const job = queue[0] as Job

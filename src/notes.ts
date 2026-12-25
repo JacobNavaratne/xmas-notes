@@ -1,4 +1,5 @@
 import { nowIso } from './config'
+import type { NewYear } from './time'
 
 export type NoteStatus =
   | 'pending'
@@ -54,10 +55,17 @@ export interface Note {
   ai_reviewed_at?: string | null
   // The note this one answers (migration 0027): an anonymous reply-back.
   reply_to?: number | null
+  // Empty for a Christmas note. A New Year note (migration 0030) goes out as
+  // soon as it is approved ('now') or waits for the recipient's 1 January
+  // ('midnight'). See season.ts.
+  new_year?: NewYear | null
 }
 
 // Caps count only pending, approved and sent.
 const CAP_STATUSES = "('pending', 'approved', 'sent')"
+// Christmas notes and New Year notes are counted apart, so a postbox that
+// filled up at Christmas is empty again for New Year.
+const capSeason = (newYear: boolean) => `new_year IS ${newYear ? 'NOT NULL' : 'NULL'}`
 
 export async function getNote(db: D1Database, id: number): Promise<Note | null> {
   return db.prepare('SELECT * FROM notes WHERE id = ?1').bind(id).first<Note>()
@@ -75,6 +83,7 @@ export async function insertNote(
     bulk?: boolean
     bulkGroup?: number | null
     replyTo?: number | null
+    newYear?: NewYear | null
   }
 ): Promise<number> {
   const result = await insertNoteStatement(db, note).run()
@@ -87,7 +96,7 @@ export function insertNoteStatement(
 ): D1PreparedStatement {
   return db
     .prepare(
-      'INSERT INTO notes (sender_id, recipient_id, body, anonymous, status, created_at, kind, demo, bulk, bulk_group, reply_to) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)'
+      'INSERT INTO notes (sender_id, recipient_id, body, anonymous, status, created_at, kind, demo, bulk, bulk_group, reply_to, new_year) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)'
     )
     .bind(
       note.sender_id,
@@ -100,7 +109,8 @@ export function insertNoteStatement(
       note.demo ? 1 : 0,
       note.bulk ? 1 : 0,
       note.bulkGroup ?? null,
-      note.replyTo ?? null
+      note.replyTo ?? null,
+      note.newYear ?? null
     )
 }
 
@@ -424,15 +434,16 @@ export async function setSendAt(db: D1Database, id: number, iso: string): Promis
 export async function countCaps(
   db: D1Database,
   who: 'sender' | 'recipient',
-  id: string
+  id: string,
+  newYear = false
 ): Promise<number> {
   // Replies (notes with a reply_to) are exempt from every cap, so they never
   // consume headroom here either: a delivered reply does not fill the
   // original sender's postbox or spend the replier's sending allowance.
   const sql =
     who === 'sender'
-      ? `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND reply_to IS NULL AND status IN ${CAP_STATUSES}`
-      : `SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND reply_to IS NULL AND status IN ${CAP_STATUSES}`
+      ? `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND reply_to IS NULL AND status IN ${CAP_STATUSES} AND ${capSeason(newYear)}`
+      : `SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND reply_to IS NULL AND status IN ${CAP_STATUSES} AND ${capSeason(newYear)}`
   const row = await db.prepare(sql).bind(id).first<{ n: number }>()
   return row?.n ?? 0
 }
@@ -440,11 +451,12 @@ export async function countCaps(
 export async function countPair(
   db: D1Database,
   senderId: string,
-  recipientId: string
+  recipientId: string,
+  newYear = false
 ): Promise<number> {
   const row = await db
     .prepare(
-      `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND recipient_id = ?2 AND reply_to IS NULL AND status IN ${CAP_STATUSES}`
+      `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND recipient_id = ?2 AND reply_to IS NULL AND status IN ${CAP_STATUSES} AND ${capSeason(newYear)}`
     )
     .bind(senderId, recipientId)
     .first<{ n: number }>()
@@ -453,10 +465,13 @@ export async function countPair(
 
 export async function countRecipientTotal(
   db: D1Database,
-  recipientId: string
+  recipientId: string,
+  newYear = false
 ): Promise<number> {
   const row = await db
-    .prepare(`SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND status IN ${CAP_STATUSES}`)
+    .prepare(
+      `SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND status IN ${CAP_STATUSES} AND ${capSeason(newYear)}`
+    )
     .bind(recipientId)
     .first<{ n: number }>()
   return row?.n ?? 0

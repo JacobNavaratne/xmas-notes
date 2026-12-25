@@ -109,6 +109,23 @@ delivery is still separate, no group DM. the app home bulk tab shows the groups 
 
 ## Christmas Day delivery
 
+## After Christmas: the season ends, then New Year notes
+
+Everything here hangs off one small file, `src/season.ts`, which says which of three seasons it is:
+
+| season | when | what people can do |
+| --- | --- | --- |
+| `christmas` | until 25 December is over everywhere (26 Dec 12:00 UTC) | everything above |
+| `over` | after that | nothing new: no notes, no bulk notes, no written replies, no "wish em back", for admins too. The quick **thanks** under a delivered note still works, and reviewers can finish what is already in the queue |
+| `newyear` | from the **New Year notes open** time an admin set, until midnight on 1 January on the sender's own clock | notes are open again for everyone, with the same review, feed, anonymous option, bulk access list and limits |
+
+- **Opening it:** set **New Year notes open** to a date and time, in the Slack admin schedule window or on the web dashboard. Empty means New Year notes never open. A time before Christmas is over cannot cut Christmas short.
+- **Closing:** nothing to do. Each person can send until it is midnight on 1 January where they are, then nobody can, admins included. Reviewers get one more day (until 2 Jan 12:00 UTC) for what is still in the queue; anything left is held.
+- **Instant or midnight:** the composer gets one extra question, *when should it arrive?* A note goes out about a minute after it is approved, or waits for the recipient's own midnight on 1 January. The answer is stored in the note's `new_year` column (`now` or `midnight`; empty for a Christmas note).
+- **Limits start again:** New Year notes are counted apart from Christmas notes, so nobody starts with a full postbox.
+- **Quieter channels:** after Christmas the "N notes written" milestones stop, and the review channel no longer gets an @channel each time a note is delivered.
+- **Dates:** `DELIVERY_DAY` and `NEW_YEAR_DAY` in `src/time.ts`.
+
 ## The website
 
 ## The Christmas Card Maker TM

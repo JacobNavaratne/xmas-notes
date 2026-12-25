@@ -26,6 +26,7 @@ import { refreshDigest } from './digest'
 import { dropFeedNote } from './feed'
 import { escapeBody, escapeNames, snippet } from './escape'
 import { M, fmt } from './messages'
+import { newYearFor, seasonFor } from './season'
 import {
   approveNote,
   getNote,
@@ -733,8 +734,11 @@ export async function runBulkSubmit(env: Env, groupId: number): Promise<void> {
   }
 
   const demo = await inDemo(env, person)
-  const allowAnon = isOn((await allSettings(env.DB)).allow_anonymous)
+  const settings = await allSettings(env.DB)
+  const allowAnon = isOn(settings.allow_anonymous)
   const anon = group.anonymous === 1 && allowAnon
+  // In the New Year season a bulk note goes out as soon as it is approved.
+  const season = await seasonFor(env, person.user_id)
   // Every body is rendered first and every row written in one transaction: a
   // restart part way through leaves the whole group or none of it.
   const rows: D1PreparedStatement[] = []
@@ -748,6 +752,7 @@ export async function runBulkSubmit(env: Env, groupId: number): Promise<void> {
         demo,
         bulk: true,
         bulkGroup: group.id,
+        newYear: newYearFor(season, demo),
       })
     )
   }

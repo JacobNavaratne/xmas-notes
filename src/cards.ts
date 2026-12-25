@@ -6,6 +6,7 @@ import { actions, button, context, section, type Block } from './blocks'
 import { escapeNames } from './escape'
 import { kindEmoji } from './kinds'
 import { M, fmt } from './messages'
+import { approvedStatus, cardApprovedText, sentStatus } from './season'
 import { quotedSections } from './render'
 import type { Note } from './notes'
 
@@ -21,9 +22,9 @@ export interface CardInfo {
 export function reviewStatus(note: Note): string {
   switch (note.status) {
     case 'approved':
-      return M.statusApproved
+      return approvedStatus(note)
     case 'sent':
-      return M.statusSent
+      return sentStatus(note)
     case 'held':
       return M.statusHeld
     case 'withdrawn':
@@ -180,12 +181,7 @@ export function approvedCard(note: Note, info: CardInfo): Block[] {
     ...quotedSections(note.body),
     ...aiBlocks(note),
     capLine(note, info),
-    section(
-      fmt(M.cardApproved, {
-        reviewer,
-        recipient: info.recipientName,
-      })
-    ),
+    section(cardApprovedText(note, reviewer, info.recipientName)),
     actions(
       button({ action_id: 'review_retract', text: M.btnRetract, style: 'danger', value: String(note.id) }),
       ...(images ? [images] : [])

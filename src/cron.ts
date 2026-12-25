@@ -13,7 +13,17 @@ import { syncStatsCanvas } from './admin'
 import { editCard, repairCardBlocks } from './flow-review'
 import { cardInfoFor, postCardToReview, reviewsNotes } from './flow-send'
 import { repairBulkGroupCards } from './bulk'
-import { DELIVERY_DAY, FIRST_MIDNIGHT_MS, LAST_MIDNIGHT_MS, localMidnightUTC } from './time'
+import {
+  DELIVERY_DAY,
+  FIRST_MIDNIGHT_MS,
+  LAST_MIDNIGHT_MS,
+  NEW_YEAR_DAY,
+  NEW_YEAR_END_MS,
+  NEW_YEAR_LAST_MIDNIGHT_MS,
+  SEASON_END_MS,
+  localMidnightUTC,
+  waitsForDay,
+} from './time'
 import { M, fmt } from './messages'
 import {
   backOffDue,
@@ -41,6 +51,7 @@ import { allSettings, clearSettingsCache, getIsoSetting, isOn, setSettings } fro
 import { deleteMessage, openDm, postMessage } from './slack'
 import { drainDmQueue } from './senddm'
 import { nudgeDecision, nudgeText } from './reviewers'
+import { newYearOpensAt } from './season'
 import { actions, button, section } from './blocks'
 import { permalink } from './digest'
 import { userTzOrNull } from './users'
@@ -316,20 +327,24 @@ export async function releaseStuckRequests(env: Env, now: Date, budget: CronBudg
 
 // Admins' notes are never held: they stay reviewable after review_close.
 // Nor are anonymous replies: they can only be written once a note has been
-// delivered, which is always after review_close.
-async function listHoldable(env: Env): Promise<Note[]> {
+// delivered, which is always after review_close. New Year notes have their
+// own close: they stay reviewable for a day after the last sender's midnight.
+async function listHoldable(env: Env, now: Date): Promise<Note[]> {
   const rows = await env.DB.prepare('SELECT user_id FROM people WHERE is_admin = 1').all<{
     user_id: string
   }>()
   const admins = new Set((rows.results ?? []).map((r) => r.user_id)).add(env.OWNER_ID)
-  return (await listPendingHeldNotes(env.DB)).filter((n) => !admins.has(n.sender_id) && !n.reply_to)
+  const newYearOpen = now.getTime() < NEW_YEAR_END_MS
+  return (await listPendingHeldNotes(env.DB)).filter(
+    (n) => !admins.has(n.sender_id) && !n.reply_to && !(n.new_year && newYearOpen)
+  )
 }
 
 // With late notes on, review_close no longer ends review: a pending note is
 // held only once 25 December has started for its recipient.
 async function listPendingPastMidnight(env: Env, now: Date, max: number): Promise<Note[]> {
   if (now.getTime() < FIRST_MIDNIGHT_MS) return []
-  const pending = await listHoldable(env)
+  const pending = await listHoldable(env, now)
   if (now.getTime() >= LAST_MIDNIGHT_MS) return pending.slice(0, max)
 
   // Cached zones in one read; only the misses cost a users.info call.
@@ -371,7 +386,7 @@ async function holdClosedReviews(env: Env, now: Date): Promise<void> {
   const late = isOn((await allSettings(env.DB)).allow_late)
   const pending = late
     ? await listPendingPastMidnight(env, now, 10)
-    : (await listHoldable(env)).slice(0, 10)
+    : (await listHoldable(env, now)).slice(0, 10)
   if (pending.length === 0) return
 
   for (const note of pending) await holdNote(env.DB, note.id)
@@ -481,30 +496,41 @@ export async function scheduleChristmas(
     return
   }
 
-  // One read for everyone still waiting, with their cached timezone, instead
-  // of a read per recipient every minute of a 26-hour night.
-  const sql = `SELECT DISTINCT n.recipient_id AS recipient_id, t.tz AS tz
+  // New Year notes that wait for nothing are due the moment they are approved.
+  await env.DB
+    .prepare(
+      "UPDATE notes SET send_at = ?1 WHERE status = 'approved' AND send_at IS NULL AND demo = 0 AND new_year = 'now'"
+    )
+    .bind(now.toISOString())
+    .run()
+
+  // One read for everyone still waiting for a midnight (25 December, or
+  // 1 January for a New Year note that asked to wait), with their cached
+  // timezone, instead of a read per recipient every minute of a 26-hour night.
+  type Waiting = { recipient_id: string; new_year: string | null; tz: string | null }
+  const sql = `SELECT DISTINCT n.recipient_id AS recipient_id, n.new_year AS new_year, t.tz AS tz
      FROM notes n LEFT JOIN user_tz t ON t.user_id = n.recipient_id
      WHERE n.status = 'approved' AND n.send_at IS NULL AND n.demo = 0`
-  let rows: { recipient_id: string; tz: string | null }[]
+  let rows: Waiting[]
   try {
-    rows = (await env.DB.prepare(sql).all<{ recipient_id: string; tz: string | null }>()).results ?? []
+    rows = (await env.DB.prepare(sql).all<Waiting>()).results ?? []
   } catch {
     // The cache table is made on demand: make it and read again.
     await env.DB.prepare(
       'CREATE TABLE IF NOT EXISTS user_tz (user_id TEXT PRIMARY KEY, tz TEXT NOT NULL, at TEXT NOT NULL)'
     ).run()
-    rows = (await env.DB.prepare(sql).all<{ recipient_id: string; tz: string | null }>()).results ?? []
+    rows = (await env.DB.prepare(sql).all<Waiting>()).results ?? []
   }
 
   // Most people share a handful of timezones, and Intl is not free on a
-  // 10 ms CPU budget: one midnight per timezone per run.
+  // 10 ms CPU budget: one midnight per day and timezone per run.
   const midnights = new Map<string, Date>()
-  const midnightIn = (tz: string): Date => {
-    let at = midnights.get(tz)
+  const midnightIn = (day: string, tz: string): Date => {
+    const key = `${day} ${tz}`
+    let at = midnights.get(key)
     if (!at) {
-      at = localMidnightUTC(DELIVERY_DAY, tz)
-      midnights.set(tz, at)
+      at = localMidnightUTC(day, tz)
+      midnights.set(key, at)
     }
     return at
   }
@@ -515,6 +541,10 @@ export async function scheduleChristmas(
   const updates: D1PreparedStatement[] = []
   for (const row of rows) {
     const recipientId = row.recipient_id
+    const day = waitsForDay(row)
+    // Approved in the instant since the write above: the next run takes it.
+    if (!day) continue
+    const lastMidnight = day === NEW_YEAR_DAY ? NEW_YEAR_LAST_MIDNIGHT_MS : LAST_MIDNIGHT_MS
     let tz = row.tz
     if (tz === null && lookups > 0) {
       lookups -= 1
@@ -522,18 +552,18 @@ export async function scheduleChristmas(
       tz = await userTzOrNull(env, recipientId)
     }
     // The lookup failed: guessing UTC could deliver hours before their
-    // midnight, so wait for the next run. Once it is 25 December everywhere
+    // midnight, so wait for the next run. Once the day has started everywhere
     // the timezone no longer matters and nothing is left waiting on it.
-    if (tz === null && now.getTime() < LAST_MIDNIGHT_MS) continue
-    const midnight = midnightIn(tz ?? 'UTC')
+    if (tz === null && now.getTime() < lastMidnight) continue
+    const midnight = midnightIn(day, tz ?? 'UTC')
 
-    // Not their christmas yet: leave the notes waiting.
+    // Not their midnight yet: leave the notes waiting.
     if (now < midnight) continue
 
     updates.push(
       env.DB.prepare(
-        "UPDATE notes SET send_at = ?2 WHERE recipient_id = ?1 AND status = 'approved' AND send_at IS NULL"
-      ).bind(recipientId, midnight.toISOString())
+        "UPDATE notes SET send_at = ?2 WHERE recipient_id = ?1 AND status = 'approved' AND send_at IS NULL AND COALESCE(new_year, '') = ?3"
+      ).bind(recipientId, midnight.toISOString(), row.new_year ?? '')
     )
   }
   // One round trip when a whole timezone turns over at once.
@@ -661,6 +691,9 @@ export async function deliverAll(
 // top-level message text gets stored as literal "@channel" in this workspace.
 async function announceDeliveries(env: Env, tick: DeliveryStats): Promise<void> {
   if (!env.REVIEW_CHANNEL_ID || tick.notes <= 0) return
+  // This is the Christmas Day roll call. Afterwards notes go out one at a
+  // time as they are approved, and an @channel for each would be noise.
+  if (Date.now() >= SEASON_END_MS) return
   const sent = await env.DB
     .prepare(
       "SELECT COUNT(*) AS notes, COUNT(DISTINCT recipient_id) AS recipients FROM notes WHERE status = 'sent' AND demo = 0"
@@ -744,6 +777,8 @@ async function blankOldBodies(env: Env, now: Date): Promise<void> {
 const MILESTONE_STEP = 50
 
 async function announceMilestones(env: Env): Promise<void> {
+  // "N notes written for christmas" belongs to Christmas.
+  if (Date.now() >= SEASON_END_MS) return
   const row = await env.DB
     .prepare("SELECT COUNT(*) AS n FROM notes WHERE status IN ('pending', 'approved', 'sent')")
     .first<{ n: number }>()
@@ -810,9 +845,11 @@ async function nudgeReviewQueue(env: Env, now: Date, budget: CronBudget): Promis
   if (!isOn(settings.queue_nudge)) return
   if (budget.left < 1) return
   const queue = await pendingSummary(env.DB)
-  // Late notes stay reviewable past review_close, so keep nudging for them.
+  // Late notes stay reviewable past review_close, so keep nudging for them,
+  // and for New Year notes, which review_close was never about.
+  const reviewingNewYear = now.getTime() >= newYearOpensAt(settings) && now.getTime() < NEW_YEAR_END_MS
   const reviewClose =
-    isOn(settings.allow_late) && now.getTime() < LAST_MIDNIGHT_MS
+    (isOn(settings.allow_late) && now.getTime() < LAST_MIDNIGHT_MS) || reviewingNewYear
       ? ''
       : settings.review_close ?? ''
   const kind = nudgeDecision({

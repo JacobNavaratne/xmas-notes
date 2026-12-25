@@ -732,4 +732,37 @@ export default {
   auditDmSend: "sent a DM to",
   auditDmRetract: "retracted a DM to",
   auditDmEdit: "edited a DM to",
+  // --- after christmas: the season is over, then new year notes ---
+  // errSeasonOver shows wherever someone tries to write a note or reply once
+  // 25 December is over everywhere. The newYear* lines are used from the time
+  // an admin set for New Year notes; errNewYearOver and homeNewYearOver once
+  // it is 1 January for the person. {recipient}, {reviewer}, {n}, {when}.
+  errSeasonOver: "christmas notes are finished for this year, so no new notes or replies can be sent. you can still say thanks on a note you got :heart:",
+  homeSeasonOver: ":xmas-notes: christmas notes are finished for this year - thank you for every single note! you can still say thanks on a note you got :heart:",
+  errNewYearOver: "new year notes are finished - it is already 1 January where you are, so no new notes or replies can be sent. you can still say thanks on a note you got :heart:",
+  homeNewYearOver: ":tada: happy new year! notes are finished now - thank you for every single one! you can still say thanks on a note you got :heart:",
+  responseIntroOver: "notes are finished, so written responses are closed. you can still send a quick thanks :)",
+  adminEventSeasonOver: "finished - nobody can send notes",
+  adminEventNewYearSoon: "finished - new year notes open {when}",
+  adminEventNewYear: "new year notes are open - each person can send until midnight on 1 January their time",
+  setNewYear: "New Year notes open",
+  setNewYearHint: "Optional. From this time anyone can send notes again, reviewed as usual. Each person can send until midnight on 1 January on their own clock, then nobody can. Leave empty and New Year notes never open.",
+  newYearHomeIntro: ":tada: new year notes are open! write a note for anyone in hack club - a reviewer checks it is ok, then it gets delivered!",
+  newYearHomeArrival: "a note goes out as soon as it is approved, or at midnight on 1 January in their timezone if you pick that.",
+  newYearWhenLabel: "when should it arrive?",
+  newYearWhenNow: "as soon as it is approved",
+  newYearWhenMidnight: "at their local midnight on 1 January",
+  senderApprovedNow: ":yay: your note to {recipient} was approved and is on its way to them right now!",
+  senderApprovedNewYear: ":yay: your note to {recipient} was approved so it will arrive at their local midnight on new year's day. you can withdraw it in settings :)",
+  cardApprovedNow: "Approved by {reviewer}. Going out now.",
+  cardApprovedNewYear: "Approved by {reviewer}. Queued for their local midnight on 1 January.",
+  statusApprovedNow: "approved, going out now",
+  statusApprovedNewYear: "approved, queued for midnight on new year's day",
+  statusSentNewYear: "delivered - happy new year!",
+  newYearDeliveryOne: ":tada: a new year note for you",
+  newYearDeliveryMany: ":tada: {n} new year notes for you",
+  newYearDeliveryClosing: "that's all of them. happy new year :sparkles:",
+  newYearDeliveryFallback: "your new year notes have arrived!",
+  newYearDeliveryFallbackOne: "a new year note has arrived!",
+  newYearFromAnon: "from someone anonymous",
 }

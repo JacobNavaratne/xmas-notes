@@ -11,6 +11,7 @@ import { countOptedOut, ensurePerson, type Person } from './people'
 import { previewText } from './render'
 import { recipientLabelForSender } from './reply-visibility'
 import { canReview, isAdmin } from './roles'
+import { approvedStatus, newYearOpensAt, overHomeText, overReason, seasonAt, seasonFor, sentStatus } from './season'
 import { reviewerHomeBlocks } from './reviewers'
 import { allSettings, isOn, parseAllowList } from './settings'
 import { publishHome } from './slack'
@@ -62,6 +63,9 @@ export async function editClosedReason(env: Env, person: Person): Promise<string
   const s = await allSettings(env.DB)
   if (!isOn(s.allow_edit)) return M.errEditDisabled
   if (!(await submissionsGate(env, person)).open) return M.errEditClosed
+  // review_close belongs to Christmas: New Year notes are reviewed for as
+  // long as New Year notes are open.
+  if (seasonAt(Date.now(), s) === 'newyear') return null
   const reviewClose = Date.parse(s.review_close ?? '')
   if (!Number.isNaN(reviewClose) && Date.now() >= reviewClose) return M.errEditClosed
   return null
@@ -73,9 +77,9 @@ export function statusLineFor(note: Note, recipientName: string, late: boolean):
       case 'pending':
         return M.statusPending
       case 'approved':
-        return M.statusApproved
+        return approvedStatus(note)
       case 'sent':
-        return M.statusSent
+        return sentStatus(note)
       case 'held':
         return M.statusHeld
       case 'withdrawn':
@@ -101,7 +105,9 @@ export function statusLineFor(note: Note, recipientName: string, late: boolean):
 }
 
 // Whether the Write button is available, and if not, the one line explaining
-// why. Start time, pause, close time and the sender allow-list all live here.
+// why. Start time, pause, close time and the sender allow-list all live here,
+// and so does the season: once Christmas is over nobody can write (admins
+// included) unless New Year notes are on, which ignore the Christmas times.
 //
 // `late` marks a caller that can take a late note (admin switch allow_late):
 // past the close it stays open until 25 December starts for the recipient,
@@ -121,8 +127,12 @@ export async function submissionsGate(
 
   if (isOn(s.submissions_paused)) return { open: false, reason: M.homePaused }
 
+  // Nobody is exempt from the season, admins included.
+  const season = await seasonFor(env, person.user_id)
+  if (season === 'over') return { open: false, reason: overReason(now, s) }
+
   const openAt = Date.parse(s.submissions_open ?? '')
-  if (!Number.isNaN(openAt) && now < openAt) {
+  if (season === 'christmas' && !Number.isNaN(openAt) && now < openAt) {
     // A regular person reads their own clock, not the cron's.
     const tz = await userTzOrNull(env, person.user_id)
     return { open: false, reason: fmt(M.homeNotOpen, { when: tz ? fmtLocal(openAt, tz) : fmtUtc(openAt) }) }
@@ -131,7 +141,7 @@ export async function submissionsGate(
   // Admins have no close time. A pause still stops them: it is the emergency
   // switch for the whole event.
   const closeAt = Date.parse(s.submissions_close ?? '')
-  if (!isAdmin(env, person) && !Number.isNaN(closeAt) && now >= closeAt) {
+  if (season === 'christmas' && !isAdmin(env, person) && !Number.isNaN(closeAt) && now >= closeAt) {
     if (!late || !isOn(s.allow_late) || now >= LAST_MIDNIGHT_MS) {
       // Regular people get the sentence that explains it. Admins never reach
       // this branch (they have no close time), so the short status label
@@ -273,6 +283,13 @@ async function adminPage(env: Env, person: Person): Promise<Block[]> {
   if (!isOn(s.submissions_paused) && !Number.isNaN(closeAt) && now >= closeAt) {
     event = M.adminEventAdminOpen
   }
+  // After Christmas the season decides, for admins too.
+  const season = seasonAt(Date.now(), s)
+  const newYearOpens = newYearOpensAt(s)
+  if (season === 'newyear' && !isOn(s.submissions_paused)) event = M.adminEventNewYear
+  else if (season === 'over' && Date.now() < newYearOpens) {
+    event = fmt(M.adminEventNewYearSoon, { when: fmtUtc(newYearOpens) })
+  } else if (season === 'over') event = M.adminEventSeasonOver
 
   const demoLine =
     demo.on && demo.clock !== null
@@ -371,8 +388,13 @@ export async function homeBlocks(
 
   // Notes page: intro, the arrival promise, the write button (or why it is
   // not there), then the list, then the opt-out switch.
-  blocks.push(section(M.homeIntro))
-  blocks.push(context(M.homeArrival))
+  const season = await seasonFor(env, userId)
+  if (season === 'over') {
+    blocks.push(section(overHomeText(Date.now(), await allSettings(env.DB))))
+  } else {
+    blocks.push(section(season === 'newyear' ? M.newYearHomeIntro : M.homeIntro))
+    blocks.push(context(season === 'newyear' ? M.newYearHomeArrival : M.homeArrival))
+  }
 
   const demo = await demoState(env)
   if (demo.on && (await inDemo(env, person))) {
@@ -385,7 +407,8 @@ export async function homeBlocks(
     const gate = await submissionsGate(env, person, {})
     if (gate.open) {
       blocks.push(actions(button({ action_id: 'write_note', text: M.writeButton, style: 'primary' })))
-    } else {
+    } else if (season !== 'over') {
+      // When the season is over, that is already the page's intro.
       blocks.push(context(gate.reason))
     }
   }
@@ -438,7 +461,7 @@ export async function homeBlocks(
         ])
         const recipientName = recipientLabelForSender(note, rawRecipientName)
         const canWithdraw = withdrawable(note)
-        const late = canWithdraw && now >= withdrawDeadline(tz).getTime()
+        const late = canWithdraw && now >= withdrawDeadline(tz, note).getTime()
         return {
           note,
           name: recipientName,

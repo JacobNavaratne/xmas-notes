@@ -786,6 +786,45 @@ const DRAFTS = {
   numOptedOut: 'Opted out',
   numBanned: 'Banned',
   numAdmins: 'Admins',
+
+  // --- after christmas: the season is over, then new year notes (season.ts) ---
+  errSeasonOver:
+    'Christmas notes are finished for this year, so no new notes or replies can be sent. You can still say thanks on a note you received.',
+  homeSeasonOver:
+    'Christmas notes are finished for this year. Thank you for every note! You can still say thanks on a note you received.',
+  errNewYearOver:
+    'New Year notes are finished: it is already 1 January where you are, so no new notes or replies can be sent. You can still say thanks on a note you received.',
+  homeNewYearOver:
+    'Happy New Year! Notes are finished now. Thank you for every note! You can still say thanks on a note you received.',
+  responseIntroOver:
+    'Notes are finished, so written responses are closed. You can still send a quick thanks.',
+  adminEventSeasonOver: 'finished - nobody can send notes',
+  adminEventNewYearSoon: 'finished - New Year notes open {when}',
+  adminEventNewYear: 'New Year notes are open - each person can send until midnight on 1 January their time',
+  setNewYear: 'New Year notes open',
+  setNewYearHint:
+    'Optional. From this time anyone can send notes again, reviewed as usual. Each person can send until midnight on 1 January on their own clock, then nobody can. Leave empty and New Year notes never open.',
+  newYearHomeIntro:
+    'New Year notes are open! Write a note for anyone in this workspace. A reviewer checks it, then it is delivered.',
+  newYearHomeArrival:
+    'A note goes out as soon as it is approved, or at midnight on 1 January in their timezone if you choose that.',
+  newYearWhenLabel: 'When should it arrive?',
+  newYearWhenNow: 'As soon as it is approved',
+  newYearWhenMidnight: 'At their local midnight on 1 January',
+  senderApprovedNow: 'Your note to {recipient} was approved and is on its way to them now.',
+  senderApprovedNewYear:
+    'Your note to {recipient} was approved. It will arrive at their local midnight on 1 January.',
+  cardApprovedNow: 'Approved by {reviewer}. Going out now.',
+  cardApprovedNewYear: 'Approved by {reviewer}. Queued for their local midnight on 1 January.',
+  statusApprovedNow: 'Approved, going out now',
+  statusApprovedNewYear: 'Approved, queued for midnight on 1 January',
+  statusSentNewYear: 'Delivered',
+  newYearDeliveryOne: ':tada: a new year note for you',
+  newYearDeliveryMany: ':tada: {n} new year notes for you',
+  newYearDeliveryClosing: "that's all of them. happy new year :sparkles:",
+  newYearDeliveryFallback: 'your new year notes have arrived!',
+  newYearDeliveryFallbackOne: 'a new year note has arrived!',
+  newYearFromAnon: 'from someone anonymous',
 } as const
 
 export type MessageKey = keyof typeof DRAFTS
