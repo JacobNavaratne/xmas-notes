@@ -398,12 +398,14 @@ function sentDateLabel(sentAt: string | undefined): string {
 export async function renderSentNotesPdf(input: SentNotesPdfInput): Promise<Uint8Array> {
   const notes = input.notes
   let emojiAssets = input.emojiAssets
+  const tEmoji = Date.now()
   if (!emojiAssets) {
     const wanted = new Set<string>()
     for (const note of notes) {
       for (const name of emojiShortcodesIn(note.body)) wanted.add(name)
     }
     emojiAssets = wanted.size > 0 ? await resolveCardEmojis(wanted) : new Map()
+    console.log('sent pdf emoji', Date.now() - tEmoji, wanted.size)
   }
 
   const pdf = await PDFDocument.create()
