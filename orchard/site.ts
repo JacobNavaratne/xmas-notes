@@ -2386,6 +2386,11 @@ function renderHomePage(loggedIn: boolean): string {
     { id: 'home', label: 'Home', href: '#home', tab: true },
     { id: 'card', label: 'Card', href: '#card', tab: true },
     { id: 'wrapped', label: 'Wrapped', href: '/wrapped', tab: false },
+    { id: 'people', label: 'People', href: '#people', tab: true },
+    { id: 'leaderboard', label: 'Leaderboard', href: '#leaderboard', tab: true },
+    { id: 'daily', label: 'Daily', href: '#daily', tab: true },
+    { id: 'schedule', label: 'Schedule', href: '#schedule', tab: true },
+    { id: 'orchard', label: 'Orchard', href: '#orchard', tab: true },
   ]
   const links = (_cls: string) =>
     tabs
@@ -2446,6 +2451,7 @@ function renderHomePage(loggedIn: boolean): string {
       <div class="foot foot-mobile">${footer}</div>
     </section>
     <section id="view-card" class="view hidden">${cardTabContent()}</section>
+    <section id="view-stat" class="view hidden"></section>
   </main>
   <aside class="side">
     <nav class="tabs tabs-side" aria-label="Stats">${links('side')}</nav>

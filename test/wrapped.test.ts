@@ -180,9 +180,13 @@ describe('Christmas Notes Wrapped stats', () => {
     const home = await handleSiteRequest(new Request('http://localhost/'), { env } as any)
     const homeHtml = await home!.text()
     expect(homeHtml).toContain('href="/wrapped"')
+    for (const tab of ['people', 'leaderboard', 'daily', 'schedule', 'orchard']) {
+      expect(homeHtml).toContain(`data-tab="${tab}"`)
+    }
+    expect(homeHtml).not.toContain('data-tab="notes"')
+    expect(homeHtml).not.toContain('data-tab="approved"')
     expect(homeHtml).not.toContain('data-tab="delivered"')
-    expect(homeHtml).not.toContain('data-tab="leaderboard"')
-    expect(homeHtml).not.toContain('view-stat')
+    expect(homeHtml).toContain('view-stat')
   })
 
   test('/api/wrapped returns public stats and personal stats only when signed in', async () => {
