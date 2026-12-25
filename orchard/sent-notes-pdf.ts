@@ -119,9 +119,20 @@ function splitRuns(text: string, fonts: FontSet): TextRun[] {
   return runs
 }
 
+const widthCaches = new WeakMap<FontSet, Map<string, number>>()
+
 function measureRuns(text: string, fonts: FontSet, size: number): number {
+  let cache = widthCaches.get(fonts)
+  if (!cache) {
+    cache = new Map()
+    widthCaches.set(fonts, cache)
+  }
+  const key = `${size}|${text}`
+  const hit = cache.get(key)
+  if (hit !== undefined) return hit
   let width = 0
   for (const run of splitRuns(text, fonts)) width += run.font.widthOfTextAtSize(run.text, size)
+  cache.set(key, width)
   return width
 }
 
@@ -134,10 +145,13 @@ function drawRuns(
     size: number
     fonts: FontSet
     color: [number, number, number]
+    advance?: boolean
   }
 ): number {
   let x = opts.x
-  for (const run of splitRuns(text, opts.fonts)) {
+  const runs = splitRuns(text, opts.fonts)
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i]!
     page.drawText(run.text, {
       x,
       y: opts.y,
@@ -145,7 +159,9 @@ function drawRuns(
       font: run.font,
       color: rgb(opts.color[0], opts.color[1], opts.color[2]),
     })
-    x += run.font.widthOfTextAtSize(run.text, opts.size)
+    if (opts.advance !== false || i < runs.length - 1) {
+      x += run.font.widthOfTextAtSize(run.text, opts.size)
+    }
   }
   return x
 }
@@ -180,6 +196,7 @@ function drawTextTop(
     size: opts.size,
     fonts: opts.fonts,
     color: opts.color,
+    advance: false,
   })
 }
 
@@ -262,25 +279,23 @@ function wrapInline(
         lineWidth = 0
       }
     }
-    const addText = (value: string) => {
+    const appendTextWidth = (value: string, width: number) => {
       if (!value) return
       pushText(line, value)
-      lineWidth += measureRuns(value, fonts, size)
+      lineWidth += width
     }
-    const addWord = (word: InlineSegment[]) => {
+    const addWord = (word: InlineSegment[], width: number) => {
       for (const segment of word) {
-        if (segment.type === 'text') addText(segment.text ?? '')
-        else if (segment.handle) {
-          appendSegment(line, segment)
-          lineWidth += emojiBox(segment.handle, size).width
-        }
+        if (segment.type === 'text') pushText(line, segment.text ?? '')
+        else appendSegment(line, segment)
       }
+      lineWidth += width
     }
     const tokens = para.match(/ +|[^ ]+/g) ?? []
     for (const token of tokens) {
       if (token[0] === ' ') {
         const width = spaceWidth * token.length
-        if (line.length === 0 || lineWidth + width <= maxWidth + 0.01) addText(token)
+        if (line.length === 0 || lineWidth + width <= maxWidth + 0.01) appendTextWidth(token, width)
         else commit()
         continue
       }
@@ -288,12 +303,12 @@ function wrapInline(
       if (word.length === 0) continue
       const wordWidth = measureSegments(word, fonts, size)
       if (lineWidth + wordWidth <= maxWidth + 0.01) {
-        addWord(word)
+        addWord(word, wordWidth)
         continue
       }
       if (line.length > 0) commit()
       if (wordWidth <= maxWidth + 0.01) {
-        addWord(word)
+        addWord(word, wordWidth)
         continue
       }
       for (const segment of word) {
@@ -331,7 +346,8 @@ function drawSegments(
 ): void {
   let x = opts.x
   const baseline = PAGE_H - (opts.top + opts.size * 0.78)
-  for (const segment of segments) {
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i]!
     if (segment.type === 'text' && segment.text) {
       x = drawRuns(page, segment.text, {
         x,
@@ -339,6 +355,7 @@ function drawSegments(
         size: opts.size,
         fonts: opts.fonts,
         color: opts.color,
+        advance: i < segments.length - 1,
       })
     } else if (segment.handle) {
       const { width, height } = emojiBox(segment.handle, opts.size)
@@ -398,17 +415,14 @@ function sentDateLabel(sentAt: string | undefined): string {
 export async function renderSentNotesPdf(input: SentNotesPdfInput): Promise<Uint8Array> {
   const notes = input.notes
   let emojiAssets = input.emojiAssets
-  const tEmoji = Date.now()
   if (!emojiAssets) {
     const wanted = new Set<string>()
     for (const note of notes) {
       for (const name of emojiShortcodesIn(note.body)) wanted.add(name)
     }
     emojiAssets = wanted.size > 0 ? await resolveCardEmojis(wanted) : new Map()
-    console.log('sent pdf emoji', Date.now() - tEmoji, wanted.size)
   }
 
-  const tStart = Date.now()
   const pdf = await PDFDocument.create()
   pdf.setTitle('notes you sent · christmas notes')
   pdf.setAuthor('christmas notes')
@@ -419,9 +433,7 @@ export async function renderSentNotesPdf(input: SentNotesPdfInput): Promise<Uint
     ...notes.map((n) => `${n.recipient}\n${n.body}`),
   ].join('\n')
   const fonts = await buildFonts(pdf, allText)
-  const tFonts = Date.now()
   const emoji = await embedEmoji(pdf, emojiAssets)
-  const tEmojiEmbed = Date.now()
   const pages: PDFPage[] = []
   let page: PDFPage
   let top = MARGIN_TOP
@@ -482,6 +494,7 @@ export async function renderSentNotesPdf(input: SentNotesPdfInput): Promise<Uint
     })
   }
 
+  const wrapCache = new Map<string, InlineSegment[][]>()
   let processed = 0
   for (const note of notes) {
     ensure(12 + BODY_LINE)
@@ -496,10 +509,12 @@ export async function renderSentNotesPdf(input: SentNotesPdfInput): Promise<Uint
     })
     top += 12
 
-    const tNote = Date.now()
     const cleanBody = String(note.body ?? '').replace(/^\n+|\n+$/g, '')
-    const lines = cleanBody.trim().length > 0 ? wrapInline(cleanBody, fonts, BODY_SIZE, CONTENT_W, emoji) : []
-    const wrapMs = Date.now() - tNote
+    let lines = wrapCache.get(cleanBody)
+    if (!lines) {
+      lines = cleanBody.trim().length > 0 ? wrapInline(cleanBody, fonts, BODY_SIZE, CONTENT_W, emoji) : []
+      if (cleanBody.trim().length > 0) wrapCache.set(cleanBody, lines)
+    }
     if (lines.length === 0) {
       ensure(BODY_LINE)
       drawTextTop(page!, '(no note text)', {
@@ -529,8 +544,6 @@ export async function renderSentNotesPdf(input: SentNotesPdfInput): Promise<Uint
         top += lineHeight
       }
     }
-    const noteMs = Date.now() - tNote
-    if (noteMs > 200) console.log('sent pdf slow note', JSON.stringify({ i: processed, len: cleanBody.length, wrapMs, noteMs }))
     top += NOTE_GAP
     processed += 1
     // Let other requests run between batches of notes: a full sent-notes PDF
@@ -551,8 +564,5 @@ export async function renderSentNotesPdf(input: SentNotesPdfInput): Promise<Uint
     })
   }
 
-  const tLayout = Date.now()
-  const out = await pdf.save()
-  console.log('sent pdf stages', JSON.stringify({ total: tLayout - tStart, fonts: tFonts - tStart, emojiEmbed: tEmojiEmbed - tFonts, layout: tLayout - tEmojiEmbed, save: Date.now() - tLayout }))
-  return out
+  return await pdf.save()
 }

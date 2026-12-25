@@ -1200,11 +1200,8 @@ async function sentNotesPdfFor(env: Env, userId: string): Promise<Uint8Array> {
   const running = sentPdfInFlight.get(userId)
   if (running && running.sig === sig) return running.promise
   const promise = (async () => {
-    const t0 = Date.now()
     const input = await loadSentNotesForPdf(env, userId)
-    const t1 = Date.now()
     const bytes = await renderSentNotesPdf(input)
-    console.log('sent pdf timing', JSON.stringify({ user: userId, loadMs: t1 - t0, renderMs: Date.now() - t1, notes: input.notes.length }))
     sentPdfCache.set(userId, { sig, at: Date.now(), bytes })
     if (sentPdfCache.size > 200) {
       const oldest = sentPdfCache.keys().next().value
