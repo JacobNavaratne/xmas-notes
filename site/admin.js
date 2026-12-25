@@ -1,4 +1,4 @@
-// Admin dashboard SPA (served only after Slack DM code sign-in).
+// Admin dashboard SPA (served only after Hack Club Auth or Slack code sign-in).
 (function () {
   const root = document.documentElement
   const saved = localStorage.getItem('xmas-theme')

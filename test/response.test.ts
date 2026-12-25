@@ -54,6 +54,7 @@ function d1Shim(sqlite: Database): any {
 
 let posted: { method: string; channel: string; text: string; blocks?: any[] }[] = []
 let views: Record<string, any>[] = []
+let viewUpdates: { view_id: string; view: any }[] = []
 let aiCalls = 0
 let waits: Promise<unknown>[] = []
 
@@ -79,6 +80,9 @@ function stubFetch(): typeof fetch {
       data = { ok: true, ts: String(ts) }
     } else if (method === 'views.open') {
       views.push(body.view)
+      data = { ok: true }
+    } else if (method === 'views.update') {
+      viewUpdates.push({ view_id: body.view_id, view: body.view })
       data = { ok: true }
     } else if (method === 'users.info') {
       data = {
@@ -144,6 +148,7 @@ function presetAction(
 beforeEach(() => {
   posted = []
   views = []
+  viewUpdates = []
   aiCalls = 0
   waits = []
   globalThis.fetch = stubFetch()
@@ -438,6 +443,24 @@ describe('preset responses', () => {
     await Promise.all(waits)
     const sent = sqlite.query('SELECT COUNT(*) AS n FROM notes WHERE thanked_at IS NOT NULL').get() as any
     expect(sent.n).toBe(RESPONSE_PRESETS_PER_USER_PER_DAY)
+  })
+
+  test('a real modal click updates the view via views.update (block_actions cannot use response_action)', async () => {
+    const { env } = setup()
+    const id = await sentNote(env, { anonymous: true })
+    const res = await handleResponsePreset(
+      env,
+      RECIP,
+      { action_id: 'response_thanks', value: String(id) } as any,
+      ctx(),
+      'anon',
+      'V_RESPONSE'
+    )
+    expect(res).toEqual({})
+    await Promise.all(waits)
+    const updated = viewUpdates.find((v) => v.view_id === 'V_RESPONSE')
+    expect(updated).toBeDefined()
+    expect(JSON.stringify(updated!.view)).toContain(M.responseSentNotice)
   })
 
   test('works on a named note too: the response still names nobody', async () => {

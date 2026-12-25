@@ -7,7 +7,7 @@ import { Database } from 'bun:sqlite'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { handleSiteRequest } from '../orchard/site'
+import { handleSiteRequest, safeNextPath } from '../orchard/site'
 import { clearNameCache } from '../orchard/names'
 import { clearSettingsCache } from '../src/settings'
 import { clearReviewerCache } from '../src/roles'
@@ -139,6 +139,21 @@ describe('the /notes page', () => {
     expect(raw).not.toContain('USENDER99')
   })
 
+  test('counts approved notes waiting even before their send time is stamped', async () => {
+    setSystemTime(new Date('2026-12-24T23:00:00Z'))
+    const { sqlite, env } = setup()
+    loginSession(sqlite)
+    sqlite
+      .prepare(
+        "INSERT INTO notes (sender_id, recipient_id, body, status, anonymous, created_at) VALUES ('USENDER99', ?, 'not yet', 'approved', 0, ?)"
+      )
+      .run(RECIP, '2026-12-24T00:00:00.000Z')
+    const data = (await (await get(env))!.json()) as any
+    expect(data.unlocked).toBe(false)
+    expect(data.waiting).toBe(1)
+    expect(data.notes).toEqual([])
+  })
+
   test('after local midnight the feed shows sent notes, senders and mention names', async () => {
     setSystemTime(new Date('2026-12-25T00:30:00Z'))
     const { sqlite, env } = setup()
@@ -163,5 +178,22 @@ describe('the /notes page', () => {
     expect(data.notes[1].body).toContain('<@USENDER99>')
     expect(data.notes[1].sender).toBe('person-USENDER99')
     expect(data.names.USENDER99).toBe('person-USENDER99')
+  })
+
+  test('resolves a named sender even when the note body has no mention', async () => {
+    setSystemTime(new Date('2026-12-25T00:30:00Z'))
+    const { sqlite, env } = setup()
+    loginSession(sqlite)
+    addSentNote(sqlite, 'hello with no mention', false)
+    const data = (await (await get(env))!.json()) as any
+    expect(data.notes).toHaveLength(1)
+    expect(data.notes[0].sender).toBe('person-USENDER99')
+  })
+
+  test('OAuth next paths reject protocol-relative and backslash redirects', () => {
+    expect(safeNextPath('/notes')).toBe('/notes')
+    expect(safeNextPath('//evil.example')).toBe('')
+    expect(safeNextPath('/\\evil.example')).toBe('')
+    expect(safeNextPath('https://evil.example')).toBe('')
   })
 })

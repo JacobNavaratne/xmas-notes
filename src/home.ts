@@ -91,9 +91,10 @@ export function statusLineFor(note: Note, recipientName: string, late: boolean):
   // Once the withdraw deadline has passed, say it beside the status, not in
   // place of it: the sender still needs to see whether their note is queued.
   if (withdrawable(note) && late) {
-    const deadline = note.reply_to
-      ? M.withdrawTooLateReply
-      : fmt(M.withdrawTooLate, { recipient: recipientName })
+    const deadline =
+      note.reply_to && note.anonymous === 1
+        ? M.withdrawTooLateReply
+        : fmt(M.withdrawTooLate, { recipient: recipientName })
     return status ? `${status}. ${deadline}` : deadline
   }
   return status

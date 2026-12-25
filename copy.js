@@ -272,6 +272,7 @@ export default {
   responseThanksButton: "thanks",
   responseWishButton: "wish em back",
   responseCapNotice: "you've used your quick responses for today. write the message below instead.",
+  responseSentNotice: "quick response sent. close this window when you're done.",
   responseClosedNotice: "this note is no longer open for responses.",
   responseAlreadyNotice: "that quick response already went out - one per note.",
   responseWriteLabel: "Or write your own",

@@ -822,7 +822,7 @@ function cachePdf(key: string, bytes: Uint8Array): void {
 }
 
 // Render one PDF at a time: decoding/encoding image + font data in parallel
-// multiplies peak memory and this pod has 384 MB.
+// multiplies peak memory and this pod has 512 MB.
 export function renderCardPdf(input: {
   toName: string
   notes: CardNote[]

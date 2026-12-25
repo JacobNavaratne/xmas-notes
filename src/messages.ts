@@ -406,6 +406,7 @@ const DRAFTS = {
   responseThanksButton: 'thanks',
   responseWishButton: 'wish em back',
   responseCapNotice: 'You have used your quick responses for today. Write the message below instead.',
+  responseSentNotice: 'Quick response sent. Close this window when you are done.',
   responseClosedNotice: 'This note is no longer open for responses.',
   responseAlreadyNotice: 'That quick response already went out — one per note.',
   responseWriteLabel: 'Or write your own',

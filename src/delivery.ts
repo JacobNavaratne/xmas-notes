@@ -48,9 +48,10 @@ function fromLine(note: Note): Block {
 function noteBlocks(note: Note): Block[] {
   const blocks = [divider(), ...quotedSections(note.body, note.bulk === 1 ? note.recipient_id : undefined, true), fromLine(note)]
   // One "send a response" button per note, right under it, so a delivery
-  // carrying several notes never leaves the target ambiguous. The response is
-  // anonymous either way: a canned preset goes out at once, written responses
-  // ride the ordinary review pipeline.
+  // carrying several notes never leaves the target ambiguous. A canned preset
+  // goes out at once; written responses ride the ordinary review pipeline.
+  // Anonymous originals can only be answered anonymously; named originals
+  // let the replier choose anonymous or openly signed.
   blocks.push(
     actions(
       button({

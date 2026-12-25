@@ -11,7 +11,7 @@
     "check": "npm run typecheck && npm test",
     "db:schema:local": "wrangler d1 execute xmas-notes --local --file migrations/0001_init.sql",
     "deploy": "wrangler deploy",
-    "orchard:build": "esbuild orchard/server.ts orchard/cron.ts orchard/migrate.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outdir=dist-orchard",
+    "orchard:build": "esbuild orchard/server.ts orchard/cron.ts orchard/migrate.ts orchard/backfill-thanks.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outdir=dist-orchard",
     "orchard:start": "node dist-orchard/server.js",
     "orchard:cron": "node dist-orchard/cron.js",
     "orchard:migrate": "node dist-orchard/migrate.js",

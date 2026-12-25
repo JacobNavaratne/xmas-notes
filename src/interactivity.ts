@@ -96,9 +96,9 @@ export async function handleInteractivity(
     if (payload.type === 'block_actions') {
       const action = payload.actions?.[0]
       const trigger = payload.trigger_id ?? payload.interactivity_pointer ?? ''
-      // A response preset tap must answer Slack synchronously with
-      // response_action: clear (it closes the modal), so it bypasses the
-      // deferred path. The claim is a single DB write; the send waits.
+      // A response preset tap answers Slack synchronously and updates the
+      // open modal via views.update (block_actions cannot use response_action).
+      // The claim is a single DB write; the send and modal update wait.
       if (action?.action_id === 'response_thanks' || action?.action_id === 'response_wish') {
         try {
           // The modal's radio travels with the button payload, so a preset can
@@ -108,7 +108,8 @@ export async function handleInteractivity(
             payload.user.id,
             action,
             ctx,
-            responseModeFromView(payload.view)
+            responseModeFromView(payload.view),
+            payload.view?.id
           )
         } catch (err) {
           log('action failed', err)

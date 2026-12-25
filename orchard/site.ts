@@ -158,6 +158,16 @@ function redirectWithCookies(location: string, cookies: string[], extra: Record<
   return new Response(null, { status: 302, headers })
 }
 
+// Only local paths are allowed as OAuth destinations. Reject protocol-relative
+// URLs (`//evil`), backslashes that some browsers treat as slashes, and
+// control characters that could confuse header/URL parsing.
+export function safeNextPath(raw: string | null | undefined): string {
+  const value = String(raw ?? '')
+  if (!value.startsWith('/') || value.startsWith('//')) return ''
+  if (/[\\\u0000-\u001f\u007f]/.test(value)) return ''
+  return value
+}
+
 function oauthErrorText(code: string | null): string {
   switch (code) {
     case 'config':
@@ -849,9 +859,8 @@ async function handleOAuthStart(env: Env, request: Request, url: URL): Promise<R
   const state = crypto.randomBytes(24).toString('hex')
   const secure = isHttps(request, url)
   // A signed-out page can ask to land somewhere specific after login. Only
-  // local paths, and never a protocol-relative one.
-  const rawNext = url.searchParams.get('next') ?? ''
-  const next = /^\/[^/]/.test(rawNext) ? rawNext : ''
+  // local paths, and never a protocol-relative or backslash one.
+  const next = safeNextPath(url.searchParams.get('next'))
   const authUrl = new URL(HCA_AUTHORIZE_URL)
   authUrl.searchParams.set('client_id', clientId)
   authUrl.searchParams.set('redirect_uri', `${url.origin}/oauth/callback`)
@@ -977,8 +986,7 @@ async function handleOAuthCallback(env: Env, request: Request, url: URL): Promis
     if (!userId) return fail('unknown_user')
     const cookie = await issueCardSession(env, userId, secure)
     notifyCardLogin(env, userId, request)
-    const nextCookie = cookies[OAUTH_NEXT_COOKIE] ?? ''
-    const next = /^\/[^/]/.test(nextCookie) ? nextCookie : `/card/${encodeURIComponent(userId)}`
+    const next = safeNextPath(cookies[OAUTH_NEXT_COOKIE]) || `/card/${encodeURIComponent(userId)}`
     return redirectWithCookies(next, [cookie, ...clearCookies])
   } catch (err) {
     console.error('oauth callback failed', String(err))
@@ -1130,7 +1138,9 @@ async function loadCardGenerations(env: Env, userId: string): Promise<CardGenera
       paper,
       style,
       createdAt: r.created_at,
-      url: r.token ? `/card/${r.token}` : `/card/${encodeURIComponent(userId)}/${r.generation}`,
+      // Only tokenized links exist now; a legacy row with no token has no
+      // working public URL (the guessable generation route is gone).
+      url: r.token ? `/card/${r.token}` : '',
     }
   })
 }
@@ -1157,7 +1167,7 @@ async function loadNotesMine(env: Env, userId: string): Promise<Record<string, u
   const waitingRow = await env.DB
     .prepare(
       `SELECT COUNT(*) AS n FROM notes
-       WHERE recipient_id = ?1 AND demo = 0 AND status = 'approved' AND send_at IS NOT NULL`
+       WHERE recipient_id = ?1 AND demo = 0 AND status = 'approved'`
     )
     .bind(userId)
     .first<{ n: number }>()
@@ -1194,11 +1204,34 @@ async function loadNotesMine(env: Env, userId: string): Promise<Record<string, u
       )
     ),
   ].filter((id) => id !== userId)
-  const names = mentionIds.length
-    ? await lookupNames(env, mentionIds, { urgent: true, budgetMs: 2000 }).catch(() => new Map())
+  // Named senders whose row has not made it into user_names yet need a
+  // users.info lookup too, or a perfectly ordinary note would show a raw
+  // Slack id. Anonymous senders are never looked up or returned here.
+  const missingSenderIds = [
+    ...new Set(
+      list
+        .filter(
+          (n) =>
+            n.anonymous !== 1 &&
+            !(
+              String(n.sender_display ?? '').trim() ||
+              String(n.sender_real ?? '').trim() ||
+              String(n.sender_name ?? '').trim()
+            )
+        )
+        .map((n) => String(n.sender_id ?? ''))
+        .filter(Boolean)
+    ),
+  ]
+  const lookupIds = [...new Set([...mentionIds, ...missingSenderIds])]
+  const names = lookupIds.length
+    ? await lookupNames(env, lookupIds, { urgent: true, budgetMs: 2000 }).catch(() => new Map())
     : new Map()
   const namesRecord: Record<string, string> = {}
-  for (const [id, found] of names) namesRecord[id] = bestName(found) || 'someone'
+  for (const id of mentionIds) {
+    const found = names.get(id)
+    if (found) namesRecord[id] = bestName(found) || 'someone'
+  }
   payload.notes = list.map((n) => {
     const anonymous = n.anonymous === 1
     const sender = anonymous
@@ -1499,7 +1532,7 @@ export interface DeliverySummary {
   }[]
 }
 
-export async function computeDeliveries(env: Env): Promise<DeliverySummary> {
+export async function computeDeliveries(env: Env, excludeRecipientId = ''): Promise<DeliverySummary> {
   const db = env.DB
   const empty: DeliverySummary = {
     sent: 0,
@@ -1550,7 +1583,7 @@ export async function computeDeliveries(env: Env): Promise<DeliverySummary> {
            WHERE n.demo = 0 AND n.status = 'sent' AND n.recipient_id <> ?1
            ORDER BY n.sent_at DESC NULLS LAST, n.id DESC LIMIT 15`
         )
-        .bind('')
+        .bind(excludeRecipientId)
         .all<Record<string, unknown>>(),
     ])
     const count = (row: { n?: number } | null) => Number(row?.n ?? 0)
@@ -1674,9 +1707,7 @@ export async function computeCards(env: Env): Promise<CardsSummary> {
           options: options as Record<string, unknown>,
           notes,
           note_count: notes.length,
-          url: token
-            ? `/card/${token}`
-            : `/card/${encodeURIComponent(userId)}/${encodeURIComponent(generation)}`,
+          url: token ? `/card/${token}` : '',
           created_at: String(row.created_at ?? ''),
         }
       }),
@@ -1827,7 +1858,7 @@ async function adminData(env: Env, session: SessionInfo): Promise<Record<string,
       .prepare('SELECT name, display, real FROM user_names WHERE user_id = ?1')
       .bind(session.userId)
       .first<Record<string, unknown>>(),
-    computeDeliveries(env),
+    computeDeliveries(env, session.userId),
     computeCards(env),
     listPendingBulkApplications(env.DB),
   ])
@@ -2326,7 +2357,13 @@ function serveStatic(pathname: string): Response | null {
                   ? 'image/webp'
                   : ext === '.woff2'
                     ? 'font/woff2'
-                    : 'application/octet-stream'
+                    : ext === '.woff'
+                      ? 'font/woff'
+                      : ext === '.ttf'
+                        ? 'font/ttf'
+                        : ext === '.otf'
+                          ? 'font/otf'
+                          : 'application/octet-stream'
     const cacheControl =
       ext === '.css' || ext === '.js' ? 'public, max-age=0, must-revalidate' : 'public, max-age=86400'
     return new Response(data, {
@@ -2366,6 +2403,7 @@ function renderHomePage(loggedIn: boolean): string {
   const footer = `
       ${loggedIn ? `<a href="/admin">open dashboard</a>` : `<a href="/login">admin login</a>`}
       <a href="/intro">what is this?</a>
+      <a href="/notes">your notes</a>
       <a href="/status.json">status</a>
       <a href="https://github.com/JacobNavaratne/xmas-notes">source</a>
       <span>made by <a href="https://jacob.navaratne.uk/">Jacob Navaratne</a> &amp; <a href="https://yershon.dev/">Freddie Yershon</a></span>
@@ -2464,6 +2502,7 @@ function renderLoginPage(errorMessage = ''): string {
   <p class="error${errorMessage ? '' : ' hidden'}" id="login-error" role="alert">${errorMessage}</p>
   <div class="foot login-foot">
     <a href="/intro">what is this?</a>
+    <a href="/notes">your notes</a>
     <a href="/status.json">status</a>
     <a href="https://github.com/JacobNavaratne/xmas-notes">source</a>
     <span>made by <a href="https://jacob.navaratne.uk/">Jacob Navaratne</a> &amp; <a href="https://yershon.dev/">Freddie Yershon</a></span>
@@ -2531,6 +2570,7 @@ function renderIntroPage(): string {
   </section>
   <div class="foot">
     <a href="/login">admin login</a>
+    <a href="/notes">your notes</a>
     <a href="/status.json">status</a>
     <a href="https://github.com/JacobNavaratne/xmas-notes">source</a>
     <span>made by <a href="https://jacob.navaratne.uk/">Jacob Navaratne</a> &amp; <a href="https://yershon.dev/">Freddie Yershon</a></span>
@@ -2728,6 +2768,7 @@ function renderCardMakerPage(slackId: string): string {
       <p class="card-lede">pick the notes you received, adjust the card and choose your print settings.</p>
     </div>
     <div class="card-account">
+      <a class="link-btn" href="/notes">your notes</a>
       <span class="card-account-name" id="card-user-name">signed in</span>
       <button type="button" class="link-btn" id="card-logout-btn">log out</button>
     </div>
@@ -2909,7 +2950,10 @@ export async function handleSiteRequest(
     return serveStatic('/site/emoji/xmas-notes.png')
   }
   if (method === 'GET' && pathname.startsWith('/site/')) {
-    return serveStatic(pathname)
+    return (
+      serveStatic(pathname) ??
+      errorPage('page not found', 'that link does not exist. head back to the start.', 404)
+    )
   }
   if (method === 'POST' && pathname === '/api/auth/start') {
     const body = (await readJsonBody(request)) ?? {}

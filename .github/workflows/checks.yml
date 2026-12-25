@@ -80,6 +80,7 @@ jobs:
         run: |
           node --check site/admin.js
           node --check site/card.js
+          node --check site/notes.js
           node --check site/public.js
           node --check copy.js
       - name: Assets read at request time must exist
@@ -135,6 +136,7 @@ jobs:
           test -s dist-orchard/server.js
           test -s dist-orchard/cron.js
           test -s dist-orchard/migrate.js
+          test -s dist-orchard/backfill-thanks.js
 
   copy:
     name: copy / wording and titles

@@ -1,19 +1,20 @@
 // Flow: "send a response" — the one button under every delivered note. The
-// modal offers two canned, anonymous, instant presets (wish em back, thanks)
-// and an optional free-text composer that rides the ordinary anonymous-reply
-// review pipeline. Presets need no review: they are fixed safe strings. Every
-// response hides the replier's identity in both directions, and each note
-// accepts each preset exactly once, rate-capped per person per day.
+// modal offers two canned, instant presets (wish em back, thanks) and an
+// optional free-text composer that rides the ordinary reply review pipeline.
+// Presets need no review: they are fixed safe strings. Responses are anonymous
+// unless the original note was named and the replier explicitly chose to sign
+// openly; each note accepts each preset exactly once, rate-capped per person
+// per day.
 
 import type { Env } from './config'
 import { logDebug } from './debug'
-import { actions, button, context, divider, input, modal, radio, richTextInput, type Block } from './blocks'
+import { actions, button, context, divider, input, modal, radio, richTextInput, section, type Block } from './blocks'
 import { M, fmt } from './messages'
 import { getNote, claimThanks, claimWishBack, type Note } from './notes'
 import { getPerson } from './people'
 import { writeAudit } from './audit'
 import { countRateEvent, DAY_MS, rateCount, RESPONSE_PRESET_EVENT } from './rate'
-import { openDm, openView, postMessage } from './slack'
+import { openDm, openView, postMessage, updateView } from './slack'
 
 // A preset is one tap, so a pile of notes could mean a pile of taps. A daily
 // ceiling per person keeps one busy DM from becoming a broadcast cannon; the
@@ -49,6 +50,36 @@ export function responseModeFromView(view: any): ResponseMode {
     view?.state?.values?.block_response_mode?.mode?.selected_option?.value ?? ''
   )
   return picked === 'open' ? 'open' : 'anon'
+}
+
+// A block_actions response cannot carry response_action for modals; Slack only
+// honours views.update there. Update the open modal through the API when the
+// caller has a view id (always true for a real click), and keep returning the
+// synchronous response_action shape for direct/test callers without one.
+function updateModal(
+  env: Env,
+  ctx: ExecutionContext,
+  viewId: string | undefined,
+  view: Record<string, unknown>,
+  syncFallback: Record<string, unknown>
+): Record<string, unknown> {
+  if (!viewId) return syncFallback
+  ctx.waitUntil(
+    updateView(env, viewId, view).catch((err) => {
+      console.error('response modal update failed', String(err))
+      return logDebug(env.DB, 'response modal update failed', String(err)).catch(() => {})
+    })
+  )
+  return {}
+}
+
+function responseSentView(): Record<string, unknown> {
+  return modal({
+    callback_id: 'response_sent',
+    title: M.responseModalTitle,
+    close: M.close,
+    blocks: [section(M.responseSentNotice)],
+  })
 }
 
 export function responseModal(
@@ -132,7 +163,8 @@ export async function handleResponsePreset(
   actorId: string,
   action: { action_id: string; value?: string },
   ctx: ExecutionContext,
-  mode: ResponseMode = 'anon'
+  mode: ResponseMode = 'anon',
+  viewId?: string
 ): Promise<Record<string, unknown>> {
   const noteId = Number(action.value)
   const preset = action.action_id === 'response_thanks' ? 'thanks' : action.action_id === 'response_wish' ? 'wish' : null
@@ -141,10 +173,8 @@ export async function handleResponsePreset(
   if (!note || note.recipient_id !== actorId) return {}
   if (note.status !== 'sent') {
     // The modal's buttons otherwise sit there doing nothing forever.
-    return {
-      response_action: 'update',
-      view: responseModal(note, { presets: false, notice: M.responseClosedNotice }),
-    }
+    const view = responseModal(note, { presets: false, notice: M.responseClosedNotice })
+    return updateModal(env, ctx, viewId, view, { response_action: 'update', view })
   }
   // Open signing is only ever offered on named notes; a hand-crafted payload
   // cannot switch it on for an anonymous one.
@@ -156,22 +186,17 @@ export async function handleResponsePreset(
   const spent = await countRateEvent(env, RESPONSE_PRESET_EVENT, actorId, DAY_MS)
   if (spent > RESPONSE_PRESETS_PER_USER_PER_DAY) {
     ctx.waitUntil(logDebug(env.DB, 'response capped', `user=${actorId} note=${noteId}`).catch(() => {}))
-    // Saying nothing would look exactly like success: the modal would close
-    // and no message would arrive. Rebuild it with the presets gone and the
-    // reason on top instead.
-    return {
-      response_action: 'update',
-      view: responseModal(note, { presets: false, notice: M.responseCapNotice }),
-    }
+    // Saying nothing would look exactly like success: rebuild the modal with
+    // the presets gone and the reason on top instead.
+    const view = responseModal(note, { presets: false, notice: M.responseCapNotice })
+    return updateModal(env, ctx, viewId, view, { response_action: 'update', view })
   }
 
   const claimed =
     preset === 'thanks' ? await claimThanks(env.DB, noteId) : await claimWishBack(env.DB, noteId)
   if (!claimed) {
-    return {
-      response_action: 'update',
-      view: responseModal(note, { presets: true, notice: M.responseAlreadyNotice }),
-    }
+    const view = responseModal(note, { presets: true, notice: M.responseAlreadyNotice })
+    return updateModal(env, ctx, viewId, view, { response_action: 'update', view })
   }
 
   ctx.waitUntil(
@@ -185,7 +210,7 @@ export async function handleResponsePreset(
   ctx.waitUntil(
     writeAudit(env.DB, actorId, `response.${preset}`, String(noteId), null).catch(() => {})
   )
-  return { response_action: 'clear' }
+  return updateModal(env, ctx, viewId, responseSentView(), { response_action: 'clear' })
 }
 
 async function sendPreset(

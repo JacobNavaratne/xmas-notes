@@ -390,10 +390,12 @@
       return
     }
     list.innerHTML = cards
-      .map(
-        (c) =>
-          `<a class="card-history-item" href="${esc(c.url)}" target="_blank" rel="noopener"><span class="card-history-gen">#${esc(c.generation)}</span><span class="card-history-meta">${esc(String(c.paper || 'a4').toUpperCase())} · ${esc(styleLabel(c.style))} · ${esc(fmtDate(c.createdAt))}</span><span class="card-history-open">open PDF ↗</span></a>`
-      )
+      .map((c) => {
+        const meta = `<span class="card-history-gen">#${esc(c.generation)}</span><span class="card-history-meta">${esc(String(c.paper || 'a4').toUpperCase())} · ${esc(styleLabel(c.style))} · ${esc(fmtDate(c.createdAt))}</span>`
+        return c.url
+          ? `<a class="card-history-item" href="${esc(c.url)}" target="_blank" rel="noopener">${meta}<span class="card-history-open">open PDF ↗</span></a>`
+          : `<div class="card-history-item">${meta}<span class="card-history-open">no link</span></div>`
+      })
       .join('')
     panel.classList.remove('hidden')
   }

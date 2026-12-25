@@ -69,26 +69,29 @@ secrets). With secrets unset the server still starts and answers health checks.
 - Project: **xmas-notes** (slug `xmas-notes-orchard`)
 - Deployment: **xmas-notes** — `https://xmas.dino.icu/`
   (root is behind Orchard ingress protection; `/status.json`, `/slack/events`,
-  `/slack/interactivity`, `/slack/commands`, `/img` and `/bulk-template.csv`
-  bypass it. Slack's Event Subscriptions URL is verified.)
+  `/slack/interactivity`, `/slack/commands` and `/img` bypass it. Slack's
+  Event Subscriptions URL is verified.)
 - Database: Orchard Postgres **xmas-notes-db** (1 GiB, daily backups ~03:20 UTC)
 - Cron job: **xmas-notes-cron** — `* * * * *`, type `app`, command
   `node dist-orchard/cron.js`, concurrency `forbid`. Disable the job to stop
   scheduled activity in an emergency.
 - Build: root `Dockerfile`; `npm run orchard:build` bundles
-  `orchard/server.ts`, `orchard/cron.ts`, `orchard/migrate.ts` with esbuild
+  `orchard/server.ts`, `orchard/cron.ts`, `orchard/migrate.ts` and the
+  one-shot `orchard/backfill-thanks.ts` with esbuild
   (only `pg` stays external and is installed with `npm ci --omit=dev`).
 - Server start: `node dist-orchard/server.js` on port 3000.
 - Updating: merge to `main`, then rebuild/redeploy the Orchard deployment.
   The server applies `orchard/schema.ts` (`CREATE ... IF NOT EXISTS`) on boot.
 - Health: `GET /status.json` (shields.io endpoint), and `GET /` inside the
   deployment returns the bot health text (503 if Postgres is down).
- - Website: public stats at `/`, admin sign-in at `/login` (Slack DM one-time
-  code, admin-only cookie session), dashboard at `/admin` (notes, bulk groups,
-  people, settings, activity, backups, Orchard stats). Static assets live in
-  `site/` (Allo font + cachet.hackclub.com emojis downloaded locally).
-  API: `/api/public/stats`, `/api/auth/start|verify|logout`, `/admin/api/*`.
-  Custom domain target: CNAME `xmas.dino.icu` -> `orchard.willkitch.me`.
+ - Website: public stats at `/`, `/notes` (received notes), card maker at
+  `/card/find-slack`, admin sign-in at `/login` (Hack Club Auth primary, Slack
+  DM one-time code fallback; admin-only cookie session), dashboard at `/admin`
+  (notes, deliveries, cards, bulk groups, people, settings, activity, backups,
+  Orchard stats). Static assets live in `site/`. API: `/api/public/stats`,
+  `/api/card/*`, `/api/notes/mine`, `/api/auth/start|verify|logout`,
+  `/admin/api/*`. Custom domain target: CNAME `xmas.dino.icu` ->
+  `orchard.willkitch.me`.
 - Data migration (21 Dec 2026): D1 SQL dump → SQLite → gzipped NDJSON payload →
   imported inside the deployment pod with `orchard-import.cjs` (truncates the
   17 tables, inserts in batches, restores identity sequences, verifies counts).

@@ -148,7 +148,7 @@ describe('admin card tracking', () => {
     expect(c.recent[0]?.notes[0]).toEqual({ sender: 'anon', body: 'a secret note', anonymous: true })
     expect(c.recent[1]?.options).toEqual({})
     expect(c.recent[1]?.notes).toEqual([])
-    expect(c.recent[1]?.url).toBe('/card/U_MAKER002/5678')
+    expect(c.recent[1]?.url).toBe('')
     expect(c.recent[1]?.user_label).toBe('U_MAKER002')
   })
 })

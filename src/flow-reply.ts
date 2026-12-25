@@ -1,8 +1,9 @@
 // Flow: respond to a note you received, from the "send a response" button in
-// the delivery DM. Every delivered note carries exactly one such button; the
-// response is a new note addressed to the original sender, forced anonymous,
-// routed through the same review pipeline as any note. Nobody learns who
-// replied, and the replier still does not know who sent the original.
+// the delivery DM. Every delivered note carries exactly one such button; a
+// written response becomes a new note addressed to the original sender,
+// routed through the same review pipeline as any note. It is anonymous by
+// default; open signing is allowed only when the original note was itself
+// named (so the replier already knew the sender).
 
 import type { Env } from './config'
 import { logDebug } from './debug'
@@ -99,16 +100,21 @@ export async function submitReply(
   }
 
   const recipientId = note?.sender_id
+  // Named original notes already tell the replier who the sender is; only an
+  // anonymous original needs the neutral label. Keep the same label in every
+  // validation error so an anonymous sender can never be named back to them.
+  let recipientLabel = M.replyRecipientLabel
+  if (recipientId && open) {
+    recipientLabel = recipientLabelForSender(
+      { reply_to: noteId, anonymous: 0 },
+      await userDisplayMrkdwn(env, recipientId)
+    )
+  }
   if (recipientId && !errors.block_reply_body) {
     const recipient = await getPerson(env.DB, recipientId)
     if (recipient?.opted_out) {
-      // An anonymous reply must not name the original sender; an open reply
-      // is only possible where the replier already knows who that is.
       errors.block_reply_body = fmt(M.errRecipientOptedOut, {
-        recipient: recipientLabelForSender(
-          { reply_to: noteId, anonymous: open ? 0 : 1 },
-          await userDisplayMrkdwn(env, recipientId)
-        ),
+        recipient: recipientLabel,
       })
     }
   }
@@ -127,13 +133,15 @@ export async function submitReply(
     if (pair >= capPair) {
       errors.block_reply_body = fmt(M.errPairCap, {
         n: pair,
-        recipient: M.replyRecipientLabel,
+        recipient: recipientLabel,
         cap: capPair,
       })
     } else if (sent >= capSender) {
       errors.block_reply_body = fmt(M.errSenderCap, { cap: capSender })
     } else if (held >= capRecipient) {
-      errors.block_reply_body = fmt(M.errRecipientCapReply, { cap: capRecipient })
+      errors.block_reply_body = open
+        ? fmt(M.errRecipientCap, { recipient: recipientLabel, cap: capRecipient })
+        : fmt(M.errRecipientCapReply, { cap: capRecipient })
     }
   }
 
@@ -180,7 +188,7 @@ export async function submitReply(
     replyId,
     recipientId as string,
     body,
-    true
+    !open
   )
   if (askAi) return { response_action: 'update', view: aiOptInModal() }
   return {}
