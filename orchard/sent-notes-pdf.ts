@@ -477,6 +477,7 @@ export async function renderSentNotesPdf(input: SentNotesPdfInput): Promise<Uint
     })
   }
 
+  let processed = 0
   for (const note of notes) {
     ensure(12 + BODY_LINE)
     const tags = [note.anonymous ? 'anonymous' : '', sentDateLabel(note.sentAt)].filter(Boolean)
@@ -522,6 +523,11 @@ export async function renderSentNotesPdf(input: SentNotesPdfInput): Promise<Uint
       }
     }
     top += NOTE_GAP
+    processed += 1
+    // Let other requests run between batches of notes: a full sent-notes PDF
+    // can be dozens of pages, and holding the event loop for all of it would
+    // stall every other request on the box.
+    if (processed % 20 === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0))
   }
 
   for (let i = 0; i < pages.length; i++) {

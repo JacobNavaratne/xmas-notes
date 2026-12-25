@@ -1162,7 +1162,7 @@ async function loadSentNotesForPdf(
   const ids = new Set<string>()
   for (const row of list) ids.add(String(row.recipient_id ?? ''))
   for (const id of mentionIds) ids.add(id)
-  const lookedUp = await lookupNames(env, ids, { urgent: true, budgetMs: 3000 })
+  const lookedUp = await lookupNames(env, ids, { urgent: true, budgetMs: 300 })
   const names = new Map<string, string>()
   for (const [id, found] of lookedUp) names.set(id, bestName(found))
   for (const row of list) {
@@ -1179,6 +1179,40 @@ async function loadSentNotesForPdf(
       sentAt: String(row.sent_at ?? row.created_at ?? ''),
     })),
   }
+}
+
+const SENT_PDF_TTL_MS = 10 * 60_000
+const sentPdfCache = new Map<string, { sig: string; at: number; bytes: Uint8Array }>()
+const sentPdfInFlight = new Map<string, { sig: string; promise: Promise<Uint8Array> }>()
+
+async function sentNotesPdfFor(env: Env, userId: string): Promise<Uint8Array> {
+  const row = await env.DB
+    .prepare(
+      `SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS max_id, COALESCE(MAX(sent_at), '') AS max_sent
+       FROM notes WHERE sender_id = ?1 AND demo = 0 AND status = 'sent'`
+    )
+    .bind(userId)
+    .first<{ n?: number; max_id?: number; max_sent?: string }>()
+    .catch(() => null)
+  const sig = `${row?.n ?? 0}:${row?.max_id ?? 0}:${row?.max_sent ?? ''}`
+  const cached = sentPdfCache.get(userId)
+  if (cached && cached.sig === sig && Date.now() - cached.at < SENT_PDF_TTL_MS) return cached.bytes
+  const running = sentPdfInFlight.get(userId)
+  if (running && running.sig === sig) return running.promise
+  const promise = (async () => {
+    const input = await loadSentNotesForPdf(env, userId)
+    const bytes = await renderSentNotesPdf(input)
+    sentPdfCache.set(userId, { sig, at: Date.now(), bytes })
+    if (sentPdfCache.size > 200) {
+      const oldest = sentPdfCache.keys().next().value
+      if (oldest) sentPdfCache.delete(oldest)
+    }
+    return bytes
+  })().finally(() => {
+    if (sentPdfInFlight.get(userId)?.promise === promise) sentPdfInFlight.delete(userId)
+  })
+  sentPdfInFlight.set(userId, { sig, promise })
+  return promise
 }
 
 interface CardGenerationSummary {
@@ -3279,8 +3313,7 @@ export async function handleSiteRequest(
       return errorPage('not your notes', 'sign in as the right person to export those notes.', 403)
     }
     try {
-      const input = await loadSentNotesForPdf(env, session.userId)
-      const bytes = await renderSentNotesPdf(input)
+      const bytes = await sentNotesPdfFor(env, session.userId)
       return new Response(Buffer.from(bytes), {
         status: 200,
         headers: {
