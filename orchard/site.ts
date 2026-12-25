@@ -54,7 +54,7 @@ import {
 } from '../src/rate'
 import { impersonationClaim } from '../src/impersonation'
 import { republishHome, republishListChangeHomes } from '../src/home'
-import { averageReviewSeconds, reviewerTallies } from '../src/notes'
+import { averageReviewSeconds, recipientTallies, reviewerTallies } from '../src/notes'
 import { slackUser, displayName } from '../src/users'
 import { escapeNames } from '../src/escape'
 import { fmt, M } from '../src/messages'
@@ -1298,6 +1298,7 @@ async function computePublicStats(env: Env): Promise<Record<string, unknown>> {
   }
   const tallies = await reviewerTallies(db)
   const sendersBoard = await senderTallies(db)
+  const recipientsBoard = await recipientTallies(db)
   const names = new Map<string, string>()
   try {
     const rows = await db
@@ -1310,7 +1311,9 @@ async function computePublicStats(env: Env): Promise<Record<string, unknown>> {
   } catch {
     // fall back to ids; Cachet fills names in the browser
   }
-  const unnamed = [...tallies, ...sendersBoard].map((t) => t.user_id).filter((id) => !names.has(id))
+  const unnamed = [...tallies, ...sendersBoard, ...recipientsBoard]
+    .map((t) => t.user_id)
+    .filter((id) => !names.has(id))
   for (const [id, found] of await lookupNames(env, unnamed)) names.set(id, bestName(found))
   const leaderboard = tallies.map((t) => ({
     userId: t.user_id,
@@ -1327,6 +1330,11 @@ async function computePublicStats(env: Env): Promise<Record<string, unknown>> {
     pending: t.pending,
     sent: t.sent,
   }))
+  const recipientLeaderboard = recipientsBoard.map((t) => ({
+    userId: t.user_id,
+    name: names.get(t.user_id) || 'a recipient',
+    total: t.total,
+  }))
   return {
     counts: by,
     total,
@@ -1338,6 +1346,7 @@ async function computePublicStats(env: Env): Promise<Record<string, unknown>> {
     recipients: recipients?.n ?? 0,
     leaderboard,
     senderLeaderboard,
+    recipientLeaderboard,
     daily,
     // How long notes waited from submission to a review decision, on average.
     // Null while nothing has been decided yet; the site hides the line then.
