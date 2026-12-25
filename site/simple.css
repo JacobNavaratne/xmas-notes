@@ -156,6 +156,7 @@ h1 { margin: 0.5rem 0 0; font-size: clamp(2.5rem, 6vw, 3rem); line-height: 1.05;
 }
 .copy-btn:hover { background: var(--line); color: var(--text); }
 .copy-btn.copied { color: var(--accent); }
+.copy-btn.copy-failed { color: var(--muted); opacity: 0.6; }
 .copy-btn svg { width: 15px; height: 15px; }
 
 .link-line { margin: 1.5rem 0 0; font-size: 1.25rem; color: var(--muted); }

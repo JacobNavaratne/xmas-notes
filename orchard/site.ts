@@ -3,11 +3,11 @@
 // asks this module first, and anything it doesn't handle falls through to the
 // original fetch handler.
 //
-// Public part: / (stats + Orchard runtime), /api/public/stats, /login,
-// /wrapped (the goodbye slideshow, see wrapped.ts; hidden until an admin
-// releases it from the dashboard's Wrapped section).
-// Admin part: Slack DM one-time code login (cookie session), /admin dashboard,
-// admin APIs for moderation, bulk groups, people, settings and backups.
+// Public part: /, /card, /notes, /wrapped (+ /api/wrapped), /intro, /login.
+// /wrapped is the goodbye slideshow (wrapped-deck.ts, drawn from the stats in
+// wrapped.ts); it is hidden until an admin releases it from the dashboard's
+// Wrapped section.
+// Admin part: Hack Club Auth / Slack code login, /admin dashboard, admin APIs.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -56,11 +56,11 @@ import {
 } from '../src/rate'
 import { impersonationClaim } from '../src/impersonation'
 import { republishHome, republishListChangeHomes } from '../src/home'
-import { averageReviewSeconds, reviewerTallies } from '../src/notes'
-import { slackUser, displayName } from '../src/users'
+import { averageReviewSeconds, recipientTallies, reviewerTallies } from '../src/notes'
+import { slackUser, displayName, userTzOrNull } from '../src/users'
 import { escapeNames } from '../src/escape'
 import { fmt, M } from '../src/messages'
-import { LAST_MIDNIGHT_MS } from '../src/time'
+import { DELIVERY_DAY, LAST_MIDNIGHT_MS, localMidnightUTC } from '../src/time'
 import {
   CARD_STYLES,
   cleanCardBody,
@@ -71,15 +71,17 @@ import {
   type CardOptions,
 } from './card-pdf'
 import { bestName, isSlackId, lookupNames } from './names'
+import { clearWrappedCache, wrappedPersonalStats, wrappedPublicStats } from './wrapped'
 import type { OrchardRuntime } from './env'
 import {
-  clearWrappedCache,
+  clearWrappedDeckCache,
   renderWrappedDeck,
   renderWrappedPage,
   wrappedAvatar,
-  wrappedData,
+  wrappedDeckInput,
   wrappedDeckVersion,
-} from './wrapped'
+  wrappedEmoji,
+} from './wrapped-deck'
 import {
   loadWrappedCopy,
   resetWrappedCopy,
@@ -93,6 +95,7 @@ const SESSION_COOKIE = 'xmas_admin'
 const CARD_COOKIE = 'xmas_card'
 const OAUTH_STATE_COOKIE = 'xmas_oauth_state'
 const OAUTH_FLOW_COOKIE = 'xmas_oauth_flow'
+const OAUTH_NEXT_COOKIE = 'xmas_oauth_next'
 const SESSION_DAYS = 7
 const CARD_SESSION_DAYS = 30
 const CODE_MINUTES = 10
@@ -139,6 +142,29 @@ function html(body: string, status = 200, extra: Record<string, string> = {}): R
   })
 }
 
+// Dead ends — a mistyped link, a busy or broken card — still get the site's
+// shell and a way home. A bare plaintext error strands the reader with
+// nothing to click.
+function errorPage(title: string, hint: string, status: number, extra: Record<string, string> = {}): Response {
+  return html(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title} · christmas notes</title>
+<link rel="icon" type="image/png" href="/site/emoji/xmas-notes.png">
+<link rel="stylesheet" href="${assetUrl('simple.css')}">
+</head>
+<body>
+<main class="main">
+  <h1>${title}</h1>
+  <p>${hint}</p>
+  <p><a href="/">← christmas notes</a></p>
+</main>
+</body>
+</html>`, status, extra)
+}
+
 function redirect(location: string, extra: Record<string, string> = {}): Response {
   return new Response(null, {
     status: 302,
@@ -150,6 +176,16 @@ function redirectWithCookies(location: string, cookies: string[], extra: Record<
   const headers = new Headers({ location, 'cache-control': 'no-store', ...SECURITY_HEADERS, ...extra })
   for (const cookie of cookies) headers.append('set-cookie', cookie)
   return new Response(null, { status: 302, headers })
+}
+
+// Only local paths are allowed as OAuth destinations. Reject protocol-relative
+// URLs (`//evil`), backslashes that some browsers treat as slashes, and
+// control characters that could confuse header/URL parsing.
+export function safeNextPath(raw: string | null | undefined): string {
+  const value = String(raw ?? '')
+  if (!value.startsWith('/') || value.startsWith('//')) return ''
+  if (/[\\\u0000-\u001f\u007f]/.test(value)) return ''
+  return value
 }
 
 function oauthErrorText(code: string | null): string {
@@ -842,16 +878,21 @@ async function handleOAuthStart(env: Env, request: Request, url: URL): Promise<R
   }
   const state = crypto.randomBytes(24).toString('hex')
   const secure = isHttps(request, url)
+  // A signed-out page can ask to land somewhere specific after login. Only
+  // local paths, and never a protocol-relative or backslash one.
+  const next = safeNextPath(url.searchParams.get('next'))
   const authUrl = new URL(HCA_AUTHORIZE_URL)
   authUrl.searchParams.set('client_id', clientId)
   authUrl.searchParams.set('redirect_uri', `${url.origin}/oauth/callback`)
   authUrl.searchParams.set('response_type', 'code')
   authUrl.searchParams.set('scope', HCA_SCOPE)
   authUrl.searchParams.set('state', state)
-  return redirectWithCookies(authUrl.toString(), [
+  const cookies = [
     cookieHeader(OAUTH_STATE_COOKIE, state, 600, secure),
     cookieHeader(OAUTH_FLOW_COOKIE, flow, 600, secure),
-  ])
+  ]
+  if (next && flow === 'card') cookies.push(cookieHeader(OAUTH_NEXT_COOKIE, next, 600, secure))
+  return redirectWithCookies(authUrl.toString(), cookies)
 }
 
 async function handleOAuthCallback(env: Env, request: Request, url: URL): Promise<Response> {
@@ -862,6 +903,7 @@ async function handleOAuthCallback(env: Env, request: Request, url: URL): Promis
   const clearCookies = [
     cookieHeader(OAUTH_STATE_COOKIE, '', 0, secure),
     cookieHeader(OAUTH_FLOW_COOKIE, '', 0, secure),
+    cookieHeader(OAUTH_NEXT_COOKIE, '', 0, secure),
   ]
   const fail = (code: string): Response =>
     redirectWithCookies(
@@ -964,7 +1006,8 @@ async function handleOAuthCallback(env: Env, request: Request, url: URL): Promis
     if (!userId) return fail('unknown_user')
     const cookie = await issueCardSession(env, userId, secure)
     notifyCardLogin(env, userId, request)
-    return redirectWithCookies(`/card/${encodeURIComponent(userId)}`, [cookie, ...clearCookies])
+    const next = safeNextPath(cookies[OAUTH_NEXT_COOKIE]) || `/card/${encodeURIComponent(userId)}`
+    return redirectWithCookies(next, [cookie, ...clearCookies])
   } catch (err) {
     console.error('oauth callback failed', String(err))
     return fail('token')
@@ -1115,7 +1158,9 @@ async function loadCardGenerations(env: Env, userId: string): Promise<CardGenera
       paper,
       style,
       createdAt: r.created_at,
-      url: r.token ? `/card/${r.token}` : `/card/${encodeURIComponent(userId)}/${r.generation}`,
+      // Only tokenized links exist now; a legacy row with no token has no
+      // working public URL (the guessable generation route is gone).
+      url: r.token ? `/card/${r.token}` : '',
     }
   })
 }
@@ -1127,6 +1172,105 @@ async function cardNotesResponse(env: Env, session: CardSessionInfo): Promise<Re
     loadCardGenerations(env, session.userId),
   ])
   return json({ ok: true, user, notes, cards })
+}
+
+// The /notes page: everything this person has actually received, plus a
+// count of what is still waiting. Notes that have not been delivered yet
+// never leave the server — not even encrypted, not even preview-masked —
+// so the page cannot leak a gift ahead of its drip. The unlock clock is the
+// same one delivery uses: the person's own local midnight on delivery day.
+async function loadNotesMine(env: Env, userId: string): Promise<Record<string, unknown>> {
+  const tz = await userTzOrNull(env, userId).catch(() => null)
+  const unlockAt = localMidnightUTC(DELIVERY_DAY, tz ?? 'UTC')
+  const unlocked = Date.now() >= unlockAt.getTime()
+
+  const waitingRow = await env.DB
+    .prepare(
+      `SELECT COUNT(*) AS n FROM notes
+       WHERE recipient_id = ?1 AND demo = 0 AND status = 'approved'`
+    )
+    .bind(userId)
+    .first<{ n: number }>()
+    .catch(() => null)
+
+  const payload: Record<string, unknown> = {
+    ok: true,
+    user: await loadCardUser(env, userId),
+    unlocked,
+    unlockAt: unlockAt.toISOString(),
+    waiting: waitingRow?.n ?? 0,
+    notes: [] as unknown[],
+  }
+  if (!unlocked) return payload
+
+  const rows = await env.DB
+    .prepare(
+      `SELECT n.id, n.sender_id, n.body, n.anonymous, n.sent_at,
+              u.display AS sender_display, u.real AS sender_real, u.name AS sender_name
+       FROM notes n LEFT JOIN user_names u ON u.user_id = n.sender_id
+       WHERE n.recipient_id = ?1 AND n.demo = 0 AND n.status = 'sent'
+       ORDER BY n.sent_at DESC, n.id DESC`
+    )
+    .bind(userId)
+    .all<Record<string, unknown>>()
+    .catch(() => ({ results: [] as Record<string, unknown>[] }))
+  const list = rows.results ?? []
+  const mentionIds = [
+    ...new Set(
+      list.flatMap((n) =>
+        [...String(n.body ?? '').matchAll(/<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g)]
+          .map((m) => m[1])
+          .filter((id): id is string => Boolean(id))
+      )
+    ),
+  ].filter((id) => id !== userId)
+  // Named senders whose row has not made it into user_names yet need a
+  // users.info lookup too, or a perfectly ordinary note would show a raw
+  // Slack id. Anonymous senders are never looked up or returned here.
+  const missingSenderIds = [
+    ...new Set(
+      list
+        .filter(
+          (n) =>
+            n.anonymous !== 1 &&
+            !(
+              String(n.sender_display ?? '').trim() ||
+              String(n.sender_real ?? '').trim() ||
+              String(n.sender_name ?? '').trim()
+            )
+        )
+        .map((n) => String(n.sender_id ?? ''))
+        .filter(Boolean)
+    ),
+  ]
+  const lookupIds = [...new Set([...mentionIds, ...missingSenderIds])]
+  const names = lookupIds.length
+    ? await lookupNames(env, lookupIds, { urgent: true, budgetMs: 2000 }).catch(() => new Map())
+    : new Map()
+  const namesRecord: Record<string, string> = {}
+  for (const id of mentionIds) {
+    const found = names.get(id)
+    if (found) namesRecord[id] = bestName(found) || 'someone'
+  }
+  payload.notes = list.map((n) => {
+    const anonymous = n.anonymous === 1
+    const sender = anonymous
+      ? 'anon'
+      : String(n.sender_display ?? '').trim() ||
+        String(n.sender_real ?? '').trim() ||
+        String(n.sender_name ?? '').trim() ||
+        bestName(names.get(String(n.sender_id ?? ''))) ||
+        String(n.sender_id ?? '')
+    return {
+      id: Number(n.id),
+      sender,
+      anonymous,
+      body: String(n.body ?? ''),
+      sentAt: String(n.sent_at ?? ''),
+    }
+  })
+  payload.names = namesRecord
+  return payload
 }
 
 async function createCardGeneration(
@@ -1254,6 +1398,16 @@ export function clearStatsCache(): void {
   publicStatsCache = null
   publicStatsInFlight = null
   orchardStatsCache = null
+  clearWrappedCache()
+  clearWrappedDeckCache()
+}
+
+// Whose own numbers the slideshow shows: whoever is signed in for their notes
+// or card, else a signed-in admin.
+async function wrappedViewer(env: Env, request: Request): Promise<string | null> {
+  const card = await currentCardSession(env, request)
+  if (card) return card.userId
+  return (await currentSession(env, request))?.userId ?? null
 }
 
 export async function publicStats(env: Env): Promise<Record<string, unknown>> {
@@ -1316,6 +1470,7 @@ async function computePublicStats(env: Env): Promise<Record<string, unknown>> {
   }
   const tallies = await reviewerTallies(db)
   const sendersBoard = await senderTallies(db)
+  const recipientsBoard = await recipientTallies(db)
   const names = new Map<string, string>()
   try {
     const rows = await db
@@ -1328,7 +1483,9 @@ async function computePublicStats(env: Env): Promise<Record<string, unknown>> {
   } catch {
     // fall back to ids; Cachet fills names in the browser
   }
-  const unnamed = [...tallies, ...sendersBoard].map((t) => t.user_id).filter((id) => !names.has(id))
+  const unnamed = [...tallies, ...sendersBoard, ...recipientsBoard]
+    .map((t) => t.user_id)
+    .filter((id) => !names.has(id))
   for (const [id, found] of await lookupNames(env, unnamed)) names.set(id, bestName(found))
   const leaderboard = tallies.map((t) => ({
     userId: t.user_id,
@@ -1345,6 +1502,11 @@ async function computePublicStats(env: Env): Promise<Record<string, unknown>> {
     pending: t.pending,
     sent: t.sent,
   }))
+  const recipientLeaderboard = recipientsBoard.map((t) => ({
+    userId: t.user_id,
+    name: names.get(t.user_id) || 'a recipient',
+    total: t.total,
+  }))
   return {
     counts: by,
     total,
@@ -1356,6 +1518,7 @@ async function computePublicStats(env: Env): Promise<Record<string, unknown>> {
     recipients: recipients?.n ?? 0,
     leaderboard,
     senderLeaderboard,
+    recipientLeaderboard,
     daily,
     // How long notes waited from submission to a review decision, on average.
     // Null while nothing has been decided yet; the site hides the line then.
@@ -1399,7 +1562,7 @@ export interface DeliverySummary {
   }[]
 }
 
-export async function computeDeliveries(env: Env): Promise<DeliverySummary> {
+export async function computeDeliveries(env: Env, excludeRecipientId = ''): Promise<DeliverySummary> {
   const db = env.DB
   const empty: DeliverySummary = {
     sent: 0,
@@ -1450,7 +1613,7 @@ export async function computeDeliveries(env: Env): Promise<DeliverySummary> {
            WHERE n.demo = 0 AND n.status = 'sent' AND n.recipient_id <> ?1
            ORDER BY n.sent_at DESC NULLS LAST, n.id DESC LIMIT 15`
         )
-        .bind('')
+        .bind(excludeRecipientId)
         .all<Record<string, unknown>>(),
     ])
     const count = (row: { n?: number } | null) => Number(row?.n ?? 0)
@@ -1574,9 +1737,7 @@ export async function computeCards(env: Env): Promise<CardsSummary> {
           options: options as Record<string, unknown>,
           notes,
           note_count: notes.length,
-          url: token
-            ? `/card/${token}`
-            : `/card/${encodeURIComponent(userId)}/${encodeURIComponent(generation)}`,
+          url: token ? `/card/${token}` : '',
           created_at: String(row.created_at ?? ''),
         }
       }),
@@ -1727,7 +1888,7 @@ async function adminData(env: Env, session: SessionInfo): Promise<Record<string,
       .prepare('SELECT name, display, real FROM user_names WHERE user_id = ?1')
       .bind(session.userId)
       .first<Record<string, unknown>>(),
-    computeDeliveries(env),
+    computeDeliveries(env, session.userId),
     computeCards(env),
     listPendingBulkApplications(env.DB),
   ])
@@ -1745,6 +1906,7 @@ async function adminData(env: Env, session: SessionInfo): Promise<Record<string,
   const peopleRows = (people.results ?? []).map((p) => ({
     ...p,
     label: nameOf(p, 'slack', 'user_id'),
+    is_owner: isOwner(env, String(p.user_id)),
   }))
   return {
     user: {
@@ -2052,7 +2214,7 @@ async function handleAdminApi(
       await writeAudit(env.DB, session.userId, 'wrapped_copy')
     }
     // A maker who has just been added needs their picture let through.
-    clearWrappedCache()
+    clearWrappedDeckCache()
     return json({ ok: true, wrapped: await wrappedAdminState(env) })
   }
   if (method === 'POST' && pathname === '/admin/api/ping') {
@@ -2250,9 +2412,13 @@ function serveStatic(pathname: string): Response | null {
                   ? 'image/webp'
                   : ext === '.woff2'
                     ? 'font/woff2'
-                    : ext === '.otf'
-                      ? 'font/otf'
-                      : 'application/octet-stream'
+                    : ext === '.woff'
+                      ? 'font/woff'
+                      : ext === '.ttf'
+                        ? 'font/ttf'
+                        : ext === '.otf'
+                          ? 'font/otf'
+                          : 'application/octet-stream'
     const cacheControl =
       ext === '.css' || ext === '.js' ? 'public, max-age=0, must-revalidate' : 'public, max-age=86400'
     return new Response(data, {
@@ -2268,31 +2434,33 @@ function serveStatic(pathname: string): Response | null {
 }
 
 function renderHomePage(loggedIn: boolean, wrappedOut = false): string {
-  const tabs: [string, string][] = [
-    ['home', 'Home'],
-    ['card', 'Card'],
-    ['notes', 'Notes'],
-    ['approved', 'Approved'],
-    ['delivered', 'Delivered'],
-    ['people', 'People'],
-    ['leaderboard', 'Leaderboard'],
-    ['daily', 'Daily'],
-    ['schedule', 'Schedule'],
-    ['orchard', 'Orchard'],
+  // The old stats cards (notes / approved / delivered / leaderboard etc.) are
+  // replaced by the dedicated /wrapped experience, once an admin has released
+  // it; until then only a signed-in admin is shown the way in.
+  const allTabs: { id: string; label: string; href: string; tab: boolean }[] = [
+    { id: 'home', label: 'Home', href: '#home', tab: true },
+    { id: 'card', label: 'Card', href: '#card', tab: true },
+    { id: 'wrapped', label: wrappedOut ? 'Wrapped' : 'Wrapped (preview)', href: '/wrapped', tab: false },
+    { id: 'people', label: 'People', href: '#people', tab: true },
+    { id: 'leaderboard', label: 'Leaderboard', href: '#leaderboard', tab: true },
+    { id: 'daily', label: 'Daily', href: '#daily', tab: true },
+    { id: 'schedule', label: 'Schedule', href: '#schedule', tab: true },
+    { id: 'orchard', label: 'Orchard', href: '#orchard', tab: true },
   ]
+  const tabs = allTabs.filter((t) => t.id !== 'wrapped' || wrappedOut || loggedIn)
   const links = (_cls: string) =>
     tabs
       .map(
-        ([id, label]) =>
-          `<a href="#${id}" data-tab="${id}" class="tab${id === 'home' ? ' active' : ''}"${
-            id === 'home' ? ' aria-current="page"' : ''
-          }>${label}</a>`
+        (t) =>
+          `<a href="${t.href}"${t.tab ? ` data-tab="${t.id}"` : ''} class="tab${t.id === 'home' ? ' active' : ''}"${
+            t.id === 'home' ? ' aria-current="page"' : ''
+          }>${t.label}</a>`
       )
       .join('')
   const footer = `
       ${loggedIn ? `<a href="/admin">open dashboard</a>` : `<a href="/login">admin login</a>`}
       <a href="/intro">what is this?</a>
-      ${wrappedOut ? '<a href="/wrapped">wrapped</a>' : loggedIn ? '<a href="/wrapped">wrapped (preview)</a>' : ''}
+      <a href="/notes">your notes</a>
       <a href="/status.json">status</a>
       <a href="https://github.com/JacobNavaratne/xmas-notes">source</a>
       <span>made by <a href="https://jacob.navaratne.uk/">Jacob Navaratne</a> &amp; <a href="https://yershon.dev/">Freddie Yershon</a></span>
@@ -2375,7 +2543,7 @@ function renderLoginPage(errorMessage = ''): string {
   <form id="login-start-form" class="login-form hidden" autocomplete="off">
     <label class="field">
       <span>Slack member ID or name</span>
-      <input class="input" id="login-identity" name="identity" placeholder="U0AEYDUCLKF or Jacob Navaratne" required>
+      <input class="input" id="login-identity" name="identity" placeholder="U0123456789 or your name" required>
       <small class="hint">In Slack: click your profile → ••• → Copy member ID.</small>
     </label>
     <button class="button" id="login-start-btn" type="submit">send code in Slack</button>
@@ -2392,6 +2560,7 @@ function renderLoginPage(errorMessage = ''): string {
   <p class="error${errorMessage ? '' : ' hidden'}" id="login-error" role="alert">${errorMessage}</p>
   <div class="foot login-foot">
     <a href="/intro">what is this?</a>
+    <a href="/notes">your notes</a>
     <a href="/status.json">status</a>
     <a href="https://github.com/JacobNavaratne/xmas-notes">source</a>
     <span>made by <a href="https://jacob.navaratne.uk/">Jacob Navaratne</a> &amp; <a href="https://yershon.dev/">Freddie Yershon</a></span>
@@ -2403,7 +2572,7 @@ function renderLoginPage(errorMessage = ''): string {
 </html>`
 }
 
-function renderIntroPage(): string {
+function renderIntroPage(wrappedOut = false): string {
   const copyIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`
   return `<!doctype html>
 <html lang="en">
@@ -2451,7 +2620,7 @@ function renderIntroPage(): string {
     <ul class="intro-links">
       <li><a href="https://hackclub.slack.com/archives/C0CQAA62MSB">#xmas-notes in slack</a><span>the public feed and the place to ask for help</span></li>
       <li><a href="https://hackclub.com/slack/">join the hack club slack</a><span>where the bot lives</span></li>
-      <li><a href="/">live stats</a><span>how many notes have been written and approved so far</span></li>
+      ${wrappedOut ? '<li><a href="/wrapped">wrapped 2026</a><span>the year in notes, emojis and thank-yous</span></li>' : ''}
       <li><a href="https://github.com/JacobNavaratne/xmas-notes">source code on github</a><span>made by Jacob Navaratne and Freddie Yershon</span></li>
       <li><a href="/status.json">status</a><span>is the bot up?</span></li>
       <li><a href="https://github.com/heygideon/hugs-bot/">hugs bot by gideon</a><span>the inspiration</span></li>
@@ -2459,6 +2628,7 @@ function renderIntroPage(): string {
   </section>
   <div class="foot">
     <a href="/login">admin login</a>
+    <a href="/notes">your notes</a>
     <a href="/status.json">status</a>
     <a href="https://github.com/JacobNavaratne/xmas-notes">source</a>
     <span>made by <a href="https://jacob.navaratne.uk/">Jacob Navaratne</a> &amp; <a href="https://yershon.dev/">Freddie Yershon</a></span>
@@ -2483,12 +2653,12 @@ function cardTabContent(): string {
   </figure>
   <div class="card-tab-action">
     <a class="button card-tab-cta" href="/card/find-slack">open your card maker</a>
-    <p class="card-tab-hint">sign in with Hack Club Auth, or use a Slack code as a backup. every generated card gets a public random 4-digit link.</p>
+    <p class="card-tab-hint">sign in with Hack Club Auth, or use a Slack code as a backup. every card gets a private random link only you have.</p>
   </div>
   <div class="card-tab-steps">
     <div class="card-tab-step">
       <h2>pick your notes</h2>
-      <p>we show every note you received. untick any you don't want on the card, and put the rest in the order you like.</p>
+      <p>we show every note you've received so far — untick any you don't want on the card, and put the rest in the order you like. cards unlock once notes are delivered.</p>
     </div>
     <div class="card-tab-step">
       <h2>choose a style</h2>
@@ -2500,6 +2670,85 @@ function cardTabContent(): string {
     </div>
   </div>
   <p class="card-tab-credit">card design by <a href="https://www.trulle123.se/en/home/" target="_blank" rel="noopener">Trulle123</a>, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p>`
+}
+
+function renderNotesLoginPage(errorMessage = ''): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>your notes · christmas notes</title>
+<link rel="icon" type="image/png" href="/site/emoji/xmas-notes.png">
+<link rel="stylesheet" href="${assetUrl('notes.css')}">
+</head>
+<body class="notes-page notes-auth-page">
+<main class="notes-main notes-narrow">
+  <section class="notes-panel">
+    <img src="/site/emoji/xmas-notes.png" alt="" class="notes-logo">
+    <p class="notes-kicker">christmas notes</p>
+    <h1>your notes</h1>
+    <p class="notes-lede">sign in to open the christmas notes people sent you.</p>
+    <div class="notes-form">
+      <a class="notes-btn" href="/oauth/start?flow=card&amp;next=%2Fnotes">sign in with Hack Club Auth</a>
+      <button type="button" class="notes-link-btn" id="notes-code-toggle">use a Slack code instead</button>
+    </div>
+    <form id="notes-start-form" class="notes-form hidden" autocomplete="off">
+      <label class="notes-field">
+        <span>Slack member ID</span>
+        <input class="notes-input" id="notes-slack-id" name="slack_id" placeholder="U0123456789" required>
+        <small class="notes-hint">In Slack: click your profile → ••• → Copy member ID.</small>
+      </label>
+      <button class="notes-btn" id="notes-start-btn" type="submit">send code in Slack</button>
+    </form>
+    <form id="notes-verify-form" class="notes-form hidden" autocomplete="off">
+      <p class="notes-sent">if that's a Hack Club member, a code is in your Slack DMs now.</p>
+      <label class="notes-field">
+        <span>6-digit code</span>
+        <input class="notes-input notes-code" id="notes-code" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="123456" required>
+      </label>
+      <button class="notes-btn" id="notes-verify-btn" type="submit">open my notes</button>
+      <button class="notes-link-btn" id="notes-back-btn" type="button">use a different Slack ID</button>
+    </form>
+    <p class="notes-error${errorMessage ? '' : ' hidden'}" id="notes-error" role="alert">${errorMessage}</p>
+  </section>
+</main>
+<script src="${assetUrl('notes.js')}"></script>
+</body>
+</html>`
+}
+
+function renderNotesAppPage(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>your notes · christmas notes</title>
+<link rel="icon" type="image/png" href="/site/emoji/xmas-notes.png">
+<link rel="stylesheet" href="${assetUrl('notes.css')}">
+</head>
+<body class="notes-page notes-app-page">
+<main class="notes-main">
+  <header class="notes-header">
+    <img src="/site/emoji/xmas-notes.png" alt="" class="notes-logo">
+    <div class="notes-header-text">
+      <h1>your notes</h1>
+      <p class="notes-sub" id="notes-who"></p>
+    </div>
+    <button type="button" class="notes-link-btn" id="notes-logout">sign out</button>
+  </header>
+  <section class="notes-body" id="notes-body" aria-live="polite"></section>
+  <footer class="notes-footer">
+    <a class="notes-link-btn" href="/">about christmas notes</a>
+    <a class="notes-link-btn" href="/#card">make a card of your notes</a>
+  </footer>
+</main>
+<script src="${assetUrl('notes.js')}"></script>
+</body>
+</html>`
 }
 
 function renderCardFindSlackPage(errorMessage = ''): string {
@@ -2577,6 +2826,7 @@ function renderCardMakerPage(slackId: string): string {
       <p class="card-lede">pick the notes you received, adjust the card and choose your print settings.</p>
     </div>
     <div class="card-account">
+      <a class="link-btn" href="/notes">your notes</a>
       <span class="card-account-name" id="card-user-name">signed in</span>
       <button type="button" class="link-btn" id="card-logout-btn">log out</button>
     </div>
@@ -2727,6 +2977,7 @@ function renderAdminPage(): string {
   </main>
 </div>
 <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true"></div>
+<script src="${assetUrl('wrapped-export.js')}" data-css="${assetUrl('wrapped.css')}"></script>
 <script src="${assetUrl('admin.js')}"></script>
 </body>
 </html>`
@@ -2759,7 +3010,10 @@ export async function handleSiteRequest(
     return serveStatic('/site/emoji/xmas-notes.png')
   }
   if (method === 'GET' && pathname.startsWith('/site/')) {
-    return serveStatic(pathname)
+    return (
+      serveStatic(pathname) ??
+      errorPage('page not found', 'that link does not exist. head back to the start.', 404)
+    )
   }
   if (method === 'POST' && pathname === '/api/auth/start') {
     const body = (await readJsonBody(request)) ?? {}
@@ -2814,6 +3068,11 @@ export async function handleSiteRequest(
     if (!session) return json({ ok: false, error: 'Not signed in.' }, 401)
     return cardNotesResponse(env, session)
   }
+  if (method === 'GET' && pathname === '/api/notes/mine') {
+    const session = await currentCardSession(env, request)
+    if (!session) return json({ ok: false, error: 'Not signed in.' }, 401)
+    return json(await loadNotesMine(env, session.userId))
+  }
   if (method === 'POST' && pathname === '/api/card/generate') {
     const session = await currentCardSession(env, request)
     if (!session) return json({ ok: false, error: 'Not signed in.' }, 401)
@@ -2831,7 +3090,19 @@ export async function handleSiteRequest(
     return redirect('/#card')
   }
   if (method === 'GET' && pathname === '/card/find-slack') {
+    // A maker who is already signed in (from an old tab, or a link off the
+    // /notes page) should land in their maker, not be asked to sign in again.
+    const session = await currentCardSession(env, request)
+    if (session) return redirect(`/card/${session.userId}`)
     return html(renderCardFindSlackPage(oauthErrorText(url.searchParams.get('oauth_error'))))
+  }
+  if (method === 'GET' && pathname === '/notes') {
+    const session = await currentCardSession(env, request)
+    return html(
+      session
+        ? renderNotesAppPage()
+        : renderNotesLoginPage(oauthErrorText(url.searchParams.get('oauth_error')))
+    )
   }
   // A card PDF is addressed by its 128-bit random token alone: not by the
   // maker's Slack id, not by a guessable 4-digit generation number. Tokens
@@ -2851,7 +3122,7 @@ export async function handleSiteRequest(
         const ip = clientIp(request)
         const misses = await countRateEvent(env, 'card_miss_ip', ip, HOUR_MS)
         if (misses >= CARD_MISSES_PER_IP_PER_HOUR) return agentResponse('page', ip)
-        return html('<main class="card-page-main card-narrow"><h1>card not found</h1></main>', 404)
+        return errorPage('card not found', 'that card link is wrong or expired. ask whoever sent it to check it.', 404)
       }
       notifyCardHit(
         env,
@@ -2887,14 +3158,15 @@ export async function handleSiteRequest(
       })
     } catch (err) {
       if (err instanceof RenderBusyError) {
-        return html(
-          '<main class="card-page-main card-narrow"><h1>lots of cards are printing right now. try again in a minute</h1></main>',
+        return errorPage(
+          'the printers are busy',
+          'lots of cards are printing right now. try again in a minute.',
           503,
           { 'retry-after': '30' }
         )
       }
       console.error('card pdf failed', String(err))
-      return html('<main class="card-page-main card-narrow"><h1>could not open that card</h1></main>', 500)
+      return errorPage('could not open that card', 'something went wrong making this card. try again in a minute.', 500)
     }
   }
   const cardMatch = pathname.match(/^\/card\/([A-Za-z0-9]+)$/)
@@ -2908,40 +3180,67 @@ export async function handleSiteRequest(
     const [stats, orchard] = await Promise.all([publicStats(env), orchardStats(env)])
     return json({ ...stats, orchard })
   }
-  // The goodbye slideshow. Until an admin releases it, only a signed-in admin
-  // gets it (as a preview); to everyone else these paths do not exist.
+  // The goodbye slideshow and the stats behind it. Until an admin releases
+  // it, only a signed-in admin gets any of this (as a preview); to everyone
+  // else these paths do not exist.
   const wrappedPath =
     pathname === '/wrapped' ||
-    pathname === '/api/public/wrapped' ||
+    pathname === '/api/wrapped' ||
     pathname === '/api/public/wrapped/deck' ||
-    pathname.startsWith('/api/public/avatar/')
+    pathname.startsWith('/api/public/avatar/') ||
+    pathname.startsWith('/api/public/emoji/')
   if (method === 'GET' && wrappedPath) {
     const released = await wrappedReleased(env)
     // Falling through gives the same plain 404 as any path that was never there.
     if (!released && !(await currentSession(env, request))) return null
-    if (pathname === '/wrapped') {
-      const [data, copy] = await Promise.all([wrappedData(env), loadWrappedCopy(env)])
-      return html(renderWrappedPage(data, copy, assetUrl, { preview: !released }))
+    if (pathname === '/api/wrapped') {
+      try {
+        const userId = await wrappedViewer(env, request)
+        const [pub, personal] = await Promise.all([
+          wrappedPublicStats(env),
+          userId ? wrappedPersonalStats(env, userId) : Promise.resolve(null),
+        ])
+        return json({ ok: true, ...pub, personal })
+      } catch (err) {
+        console.error('wrapped stats failed', String(err))
+        return json({ ok: false, error: 'Could not load wrapped right now.' }, 500)
+      }
     }
-    if (pathname === '/api/public/wrapped') {
-      return json(await wrappedData(env))
-    }
-    if (pathname === '/api/public/wrapped/deck') {
+    if (pathname === '/wrapped' || pathname === '/api/public/wrapped/deck') {
+      // One slide is the viewer's own numbers, so the deck is theirs alone.
+      const [input, copy] = await Promise.all([
+        wrappedDeckInput(env, await wrappedViewer(env, request)),
+        loadWrappedCopy(env),
+      ])
+      if (pathname === '/wrapped') return html(renderWrappedPage(input, copy, assetUrl, { preview: !released }))
       // What an open page polls: the slides again, only if they have changed
       // from the version it already shows.
-      const [data, copy] = await Promise.all([wrappedData(env), loadWrappedCopy(env)])
-      const deck = renderWrappedDeck(data, copy)
+      const deck = renderWrappedDeck(input, copy)
       const version = wrappedDeckVersion(deck)
       if (url.searchParams.get('v') === version) return json({ ok: true, version, changed: false })
       return json({ ok: true, version, changed: true, html: deck })
     }
-    const scope = released ? 'public' : 'private'
-    const avatar = await wrappedAvatar(env, pathname.slice('/api/public/avatar/'.length))
-    if (!avatar) return json({ ok: false, error: 'Not found' }, 404, { 'cache-control': `${scope}, max-age=300` })
-    return new Response(avatar.bytes, {
+    const emoji = pathname.startsWith('/api/public/emoji/')
+    let id = pathname.slice((emoji ? '/api/public/emoji/' : '/api/public/avatar/').length)
+    try {
+      id = decodeURIComponent(id)
+    } catch {
+      id = ''
+    }
+    // Your own top emojis are yours alone: their pictures are not cached for anyone else.
+    let own = false
+    let picture = emoji ? await wrappedEmoji(env, id) : await wrappedAvatar(env, id)
+    if (!picture && emoji) {
+      const viewer = await wrappedViewer(env, request)
+      if (viewer) picture = await wrappedEmoji(env, id, viewer)
+      own = picture != null
+    }
+    const scope = released && !own ? 'public' : 'private'
+    if (!picture) return json({ ok: false, error: 'Not found' }, 404, { 'cache-control': `${scope}, max-age=300` })
+    return new Response(picture.bytes, {
       headers: {
-        'content-type': avatar.type,
-        'cache-control': released ? 'public, max-age=21600' : 'private, max-age=300',
+        'content-type': picture.type,
+        'cache-control': released && !own ? 'public, max-age=21600' : 'private, max-age=300',
         ...SECURITY_HEADERS,
       },
     })
@@ -2956,7 +3255,7 @@ export async function handleSiteRequest(
     return html(renderLoginPage(oauthErrorText(url.searchParams.get('oauth_error'))))
   }
   if (method === 'GET' && pathname === '/intro') {
-    return html(renderIntroPage())
+    return html(renderIntroPage(await wrappedReleased(env)))
   }
   if (method === 'GET' && pathname === '/admin') {
     const session = await currentSession(env, request)
@@ -2986,6 +3285,12 @@ export async function handleSiteRequest(
       }
       return handleAdminApi(request, url, env, session)
     }
+  }
+  // The worker behind this router only answers /slack/*, /img/* and
+  // /status.json. Anything else that reaches the end is a link someone
+  // mistyped, so it gets the styled dead end instead of bare plaintext.
+  if (!pathname.startsWith('/slack/') && !pathname.startsWith('/img/') && pathname !== '/status.json') {
+    return errorPage('page not found', 'that link does not exist. head back to the start.', 404)
   }
   return null
 }

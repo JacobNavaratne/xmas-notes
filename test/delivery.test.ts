@@ -93,22 +93,29 @@ describe('buildDeliveryMessages', () => {
     expect(first).not.toContain(M.deliveryClosing)
   })
 
-  test('escapes injection so a note cannot ping a channel', () => {
-    const [message] = buildDeliveryMessages([note({ body: '<!channel> hi' })])
-    expect(JSON.stringify(message!.blocks)).not.toContain('<!channel>')
+  test('renders entities the way Slack renders a normal DM, but escapes half-formed ones', () => {
+    const [message] = buildDeliveryMessages([note({ body: '<!channel> hi <@U123' })])
+    const texts = JSON.stringify(message!.blocks)
+    // A broadcast inside a DM is inert — nobody but the recipient is there —
+    // so the note shows what a normal DM would.
+    expect(texts).toContain('<!channel>')
+    // Markup that never closes is not an entity; it must not render raw.
+    expect(texts).toContain('&lt;@U123')
   })
 
-  test('an anonymous note carries a reply button under it', () => {
+  test('a note carries a response button under it', () => {
     const [message] = buildDeliveryMessages([note({ id: 7, anonymous: 1 })])
     const texts = JSON.stringify(message!.blocks)
-    expect(texts).toContain('note_reply')
-    expect(texts).toContain(M.replyButton)
+    expect(texts).toContain('note_response')
+    expect(texts).toContain(M.responseButton)
     expect(texts).toContain('"value":"7"')
   })
 
-  test('a named note carries no reply button', () => {
-    const [message] = buildDeliveryMessages([note({ anonymous: 0 })])
-    expect(JSON.stringify(message!.blocks)).not.toContain('note_reply')
+  test('every note carries the response button, named ones too', () => {
+    const [message] = buildDeliveryMessages([note({ id: 8, anonymous: 0 })])
+    const texts = JSON.stringify(message!.blocks)
+    expect(texts).toContain('note_response')
+    expect(texts).toContain('"value":"8"')
   })
 
   test('a reply-back names what it is instead of an anonymous sender', () => {

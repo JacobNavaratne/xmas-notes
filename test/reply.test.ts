@@ -2,7 +2,7 @@
 // the submitted reply entering the same review pipeline, and every way it
 // must refuse to send.
 
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -10,7 +10,7 @@ import { handleSlashCommand } from '../src/slash-command'
 import { BODY_MAX, afterNoteInserted } from '../src/flow-send'
 import { openReply, replyComposeModal, submitReply } from '../src/flow-reply'
 import { buildDeliveryMessages } from '../src/delivery'
-import { getNote, insertNote } from '../src/notes'
+import { countCaps, countPair, getNote, insertNote } from '../src/notes'
 import { pendingCard } from '../src/cards'
 import { runApprove } from '../src/flow-review'
 import { homeBlocks, statusLineFor } from '../src/home'
@@ -24,6 +24,10 @@ import { M, fmt } from '../src/messages'
 const SANTA = 'USANTA0001'
 const RECIP = 'URECIP0001'
 const BYSTANDER = 'UBYSTND01'
+
+// One test pins the clock before the withdraw deadline; nothing may leak it
+// into another file's tests.
+afterEach(() => setSystemTime())
 
 function d1Shim(sqlite: Database): any {
   const make = (sql: string, params: unknown[] = []): any => ({
@@ -189,17 +193,21 @@ describe('the reply button', () => {
     expect(JSON.stringify(views[0]!.blocks)).toContain(M.replyIntro)
   })
 
-  test('nobody else, and no other note, gets a composer', async () => {
+  test('nobody else and no unsent note gets a composer; a named note does now', async () => {
     const { env } = setup()
     const id = await sentAnonymousNote(env)
     const named = await sentAnonymousNote(env, { anonymous: 0 })
     const pending = await sentAnonymousNote(env, { status: 'pending' })
 
     await openReply(env, BYSTANDER, String(id), 'trig') // not the recipient
-    await openReply(env, RECIP, String(named), 'trig') // not anonymous
     await openReply(env, RECIP, String(pending), 'trig') // not sent yet
     await openReply(env, RECIP, 'junk', 'trig') // not an id
     expect(views).toHaveLength(0)
+
+    // A named note can be answered anonymously too, since the response button
+    // sits under every delivered note now.
+    await openReply(env, RECIP, String(named), 'trig')
+    expect(views).toHaveLength(1)
   })
 
   test('the composer carries no recipient picker and no anon checkbox', async () => {
@@ -235,6 +243,37 @@ describe('submitting a reply', () => {
     expect(posted.some((p) => p.channel === 'C_REV')).toBe(true)
   })
 
+  test('choosing "open" on a named note signs the reply with the replier', async () => {
+    const { env } = setup()
+    const id = await sentAnonymousNote(env, { anonymous: 0 })
+    const payload = replyPayload(id, 'thanks, it was you all along!')
+    payload.view.state.values.block_response_mode = { mode: { selected_option: { value: 'open' } } }
+    await submitReply(env, payload, ctx())
+    await flush()
+
+    const row = await replyRow(env, id)
+    expect(row.anonymous).toBe(0)
+
+    // Delivered to the original sender, the open reply names its writer.
+    const [message] = buildDeliveryMessages([row] as any)
+    const fromLine = (message as any).blocks
+      .flatMap((b: any) => b.elements ?? [])
+      .map((e: any) => e.text)
+      .find((t: string) => t?.includes('wrote back about your note'))
+    expect(fromLine).toContain('<@' + RECIP + '>')
+  })
+
+  test('a crafted "open" mode cannot unmask a reply to an anonymous note', async () => {
+    const { env } = setup()
+    const id = await sentAnonymousNote(env)
+    const payload = replyPayload(id, 'sneaky reply')
+    payload.view.state.values.block_response_mode = { mode: { selected_option: { value: 'open' } } }
+    await submitReply(env, payload, ctx())
+    await flush()
+    const row = await replyRow(env, id)
+    expect(row.anonymous).toBe(1)
+  })
+
   test('the replier is asked about AI review only once', async () => {
     const { env } = setup()
     const id = await sentAnonymousNote(env)
@@ -257,7 +296,7 @@ describe('submitting a reply', () => {
     expect(await replyRow(env, id)).toBeNull()
   })
 
-  test('a note that is gone, not anonymous, or not yours cannot be replied to', async () => {
+  test('a note that is gone or not yours cannot be replied to; a named one can', async () => {
     const { env } = setup()
     const id = await sentAnonymousNote(env)
     const named = await sentAnonymousNote(env, { anonymous: 0 })
@@ -266,8 +305,10 @@ describe('submitting a reply', () => {
     const stranger = await submitReply(env, replyPayload(id, 'hi', BYSTANDER), ctx())
     expect((stranger as any).errors.block_reply_body).toBe(M.replyErrGone)
 
+    // A named note can be answered anonymously too: the response button sits
+    // under every delivered note now.
     const notAnon = await submitReply(env, replyPayload(named, 'hi'), ctx())
-    expect((notAnon as any).errors.block_reply_body).toBe(M.replyErrGone)
+    expect((notAnon as any).errors).toBeUndefined()
 
     const gone = await submitReply(env, replyPayload(withdrawn, 'hi'), ctx())
     expect((gone as any).errors.block_reply_body).toBe(M.replyErrGone)
@@ -301,21 +342,40 @@ describe('submitting a reply', () => {
     expect(optedOutError).not.toContain(SANTA)
   })
 
-  test('a reply counts against the pair cap like any other note', async () => {
+  test('a reply goes through even when every cap is spent', async () => {
     const { env, sqlite } = setup()
     const id = await sentAnonymousNote(env)
-    usersNames = { [SANTA]: 'SecretSenderName' }
-    clearUserCache()
     await sqlite.prepare("UPDATE settings SET value = '0' WHERE key = 'cap_pair'").run()
+    await sqlite.prepare("UPDATE settings SET value = '0' WHERE key = 'cap_sender'").run()
+    await sqlite.prepare("UPDATE settings SET value = '0' WHERE key = 'cap_recipient'").run()
     clearSettingsCache()
 
     const res = await submitReply(env, replyPayload(id, 'hi'), ctx())
-    const capError = (res as any).errors.block_reply_body as string
-    expect(capError).toContain('(limit is 0)')
-    // The cap error must not name the anonymous author of the original note.
-    expect(capError).not.toContain('SecretSenderName')
-    expect(capError).not.toContain(SANTA)
-    expect(await replyRow(env, id)).toBeNull()
+    expect((res as any).errors).toBeUndefined()
+    const row = await replyRow(env, id)
+    expect(row).toBeDefined()
+    expect(row.body).toBe('hi')
+  })
+
+  test('delivered replies never consume cap headroom, for anyone', async () => {
+    const { env } = setup()
+    const original = await sentAnonymousNote(env) // SANTA sent to RECIP, counts for both
+    const replyId = await insertNote(env.DB, {
+      sender_id: RECIP,
+      recipient_id: SANTA,
+      body: 'a reply',
+      anonymous: true,
+      replyTo: original,
+      demo: false,
+    })
+    await env.DB.prepare("UPDATE notes SET status = 'sent' WHERE id = ?1").bind(replyId).run()
+
+    expect(await countCaps(env.DB, 'sender', RECIP)).toBe(0) // the reply is not a sent note
+    expect(await countCaps(env.DB, 'sender', SANTA)).toBe(1) // the original note still counts
+    expect(await countCaps(env.DB, 'recipient', SANTA)).toBe(0) // the reply does not fill his postbox
+    expect(await countCaps(env.DB, 'recipient', RECIP)).toBe(1)
+    expect(await countPair(env.DB, RECIP, SANTA)).toBe(0)
+    expect(await countPair(env.DB, SANTA, RECIP)).toBe(1)
   })
 })
 
@@ -444,6 +504,11 @@ describe('the replier never sees the original sender named', () => {
     expect(home).not.toContain('SecretSenderName')
     expect(home).not.toContain(SANTA)
 
+    // A withdrawable note (pending, before the deadline): the confirm modal
+    // must still hide the recipient. The clock is pinned because the real
+    // date is already past the withdraw deadline.
+    setSystemTime(new Date('2026-12-20T12:00:00Z'))
+    await env.DB.prepare('UPDATE notes SET status = ?2 WHERE id = ?1').bind(row.id, 'approved').run()
     await openWithdrawModal(env, RECIP, row.id, 'trig-w')
     const withdraw = JSON.stringify(views.at(-1))
     expect(withdraw).toContain(M.replyRecipientLabel)
@@ -454,8 +519,13 @@ describe('the replier never sees the original sender named', () => {
     expect(edit).toContain(M.editIntroReply)
     expect(edit).not.toContain('SecretSenderName')
 
-    expect(statusLineFor(row, M.replyRecipientLabel, true)).toBe(M.withdrawTooLateReply)
-    expect(statusLineFor(row, M.replyRecipientLabel, true)).not.toContain('SecretSenderName')
+    // Late rows keep their status line and append the withdraw deadline.
+    // The row object was fetched before the status change, so model the
+    // approved note directly.
+    const lateStatus = statusLineFor({ ...row, status: 'approved' } as any, M.replyRecipientLabel, true)
+    expect(lateStatus).toContain(M.withdrawTooLateReply)
+    expect(lateStatus).toContain(M.statusApproved)
+    expect(lateStatus).not.toContain('SecretSenderName')
   })
 })
 

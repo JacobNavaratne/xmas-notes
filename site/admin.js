@@ -1,4 +1,4 @@
-// Admin dashboard SPA (served only after Slack DM code sign-in).
+// Admin dashboard SPA (served only after Hack Club Auth or Slack code sign-in).
 (function () {
   const root = document.documentElement
   const saved = localStorage.getItem('xmas-theme')
@@ -895,6 +895,11 @@
         actions.push({ label: 'Reject…', cls: 'btn-danger', onClick: () => openRejectModal(n, 'note') })
       }
       if (n.status === 'approved') actions.push({ label: 'Retract…', cls: 'btn-danger', onClick: () => openRetractModal(n) })
+      // The AI can auto-approve or auto-reject; when it got one wrong this is
+      // the only way back to a human decision.
+      if ((n.status === 'approved' || n.status === 'rejected') && (n.ai_decision === 'approved' || n.ai_decision === 'rejected')) {
+        actions.push({ label: 'Return to manual review', cls: 'btn-secondary', onClick: () => doNoteAction(n.id, 'return_to_manual') })
+      }
     } else {
       actions.push({ label: `Open bulk group #${n.bulk_group}`, cls: 'btn-secondary', onClick: () => { closeModal(); state.section = 'bulk'; render() } })
     }
@@ -1000,6 +1005,8 @@
       if (g.status === 'pending_review') {
         actions.push(`<button class="btn btn-primary btn-sm" data-bulk-approve="${g.id}">Approve all ${g.note_count}</button>`)
         actions.push(`<button class="btn btn-danger btn-sm" data-bulk-reject="${g.id}">Reject all ${g.note_count}</button>`)
+      } else if (ai && (g.status === 'approved' || g.status === 'rejected') && (ai.ai_decision === 'approved' || ai.ai_decision === 'rejected')) {
+        actions.push(`<button class="btn btn-secondary btn-sm" data-bulk-manual="${g.id}">Return to manual review</button>`)
       }
       return `<div class="card bulk-card">
         <div class="bulk-head">
@@ -1036,6 +1043,11 @@
       const g = state.data.bulkGroups.find((x) => String(x.id) === b.dataset.bulkReject)
       if (g) openRejectModal(g, 'bulk')
     }))
+    document.querySelectorAll('[data-bulk-manual]').forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true
+      try { await post(`/admin/api/bulk/${b.dataset.bulkManual}/return_to_manual`); toast('Back in manual review'); await reload() }
+      catch (err) { toast(err.message, true); b.disabled = false }
+    }))
   }
 
   function filteredPeople(d) {
@@ -1044,7 +1056,6 @@
     return (d.people || []).filter((p) => [p.label, p.user_id, p.banned_reason].filter(Boolean).join(' ').toLowerCase().includes(q))
   }
   function viewPeople(d) {
-    const owner = d.user && d.user.isOwner ? null : null
     const rows = filteredPeople(d)
     return `
       <div class="toolbar">
@@ -1053,7 +1064,7 @@
       </div>
       <div class="table-wrap">
         ${rows.length === 0 ? '<div class="empty-state">Nobody matches that search.</div>' : `<table class="data"><thead><tr><th>Person</th><th>Flags</th><th>First seen</th><th>Actions</th></tr></thead><tbody>${rows.slice(0, ROW_CAP).map((p) => {
-          const owner = p.user_id === 'U0AEYDUCLKF'
+          const owner = p.is_owner
           const flags = [
             p.is_admin ? '<span class="badge badge-green">Admin</span>' : '',
             owner ? '<span class="badge badge-gold">Owner</span>' : '',
@@ -1318,6 +1329,16 @@
             : '<button class="btn btn-primary" type="button" id="wrapped-release" data-to="1">Release to everyone</button>'}
         </div>
       </div>
+      <div class="card panel" style="margin-top:12px">
+        <div class="panel-head"><div><h2>The thank-you message</h2><p class="muted small">The four slides made for the goodbye message: the wrap, the numbers, the leaderboards and the credits. Each download is a PNG drawn right now from the live numbers and the saved words below, whether or not the slideshow is released.</p></div></div>
+        <div class="panel-actions">
+          <button class="btn btn-primary" type="button" data-wrapped-dl="all">Download all four on one sheet</button>
+          <button class="btn btn-secondary" type="button" data-wrapped-dl="wrap">1 · That's a wrap</button>
+          <button class="btn btn-secondary" type="button" data-wrapped-dl="numbers">2 · The numbers</button>
+          <button class="btn btn-secondary" type="button" data-wrapped-dl="boards">3 · Leaderboards</button>
+          <button class="btn btn-secondary" type="button" data-wrapped-dl="credits">4 · Credits</button>
+        </div>
+      </div>
       <form id="wrapped-form">
         ${groups.map((g) => `
         <div class="card panel" style="margin-top:12px">
@@ -1339,8 +1360,44 @@
       </form>`
   }
 
+  // The four slides of the thank-you message, drawn here from the same deck
+  // /wrapped shows (wrapped-export.js does the drawing).
+  const THANK_YOU_SLIDES = ['wrap', 'numbers', 'boards', 'credits']
+  async function downloadThankYou(button) {
+    const which = button.getAttribute('data-wrapped-dl')
+    const label = button.textContent
+    const all = [...document.querySelectorAll('[data-wrapped-dl]')]
+    all.forEach((b) => { b.disabled = true })
+    button.textContent = 'Drawing…'
+    try {
+      const exporter = window.WrappedExport
+      if (!exporter) throw new Error('The export script did not load. Refresh and try again.')
+      const data = await api('/api/public/wrapped/deck')
+      const host = document.createElement('div')
+      host.innerHTML = data.html || ''
+      const pick = (id) => host.querySelector('[data-slide="' + id + '"]')
+      if (which === 'all') {
+        const slides = THANK_YOU_SLIDES.map(pick).filter(Boolean)
+        if (slides.length !== THANK_YOU_SLIDES.length) throw new Error('The slides did not load.')
+        await exporter.download(await exporter.drawSheet(slides), 'christmas-notes-thank-you.png')
+      } else {
+        const slide = pick(which)
+        if (!slide) throw new Error('That slide did not load.')
+        const n = THANK_YOU_SLIDES.indexOf(which) + 1
+        await exporter.download(await exporter.drawOne(slide), 'christmas-notes-thank-you-' + n + '-' + which + '.png')
+      }
+      toast('Saved')
+    } catch (err) {
+      toast((err && err.message) || 'Could not draw the slides here. Chrome or Firefox on a computer works best.', true)
+    } finally {
+      all.forEach((b) => { b.disabled = false })
+      button.textContent = label
+    }
+  }
+
   function bindWrapped(d) {
     const w = d.wrapped || {}
+    document.querySelectorAll('[data-wrapped-dl]').forEach((b) => b.addEventListener('click', () => downloadThankYou(b)))
     const releaseBtn = document.getElementById('wrapped-release')
     if (releaseBtn) {
       releaseBtn.addEventListener('click', () => {

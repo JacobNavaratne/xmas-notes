@@ -266,7 +266,6 @@ body.card-page.card-modal-open { overflow: hidden; }
 }
 .card-note-to { color: var(--text); font-weight: 600; }
 .card-note-status { border: 1px solid var(--line); border-radius: 999px; padding: 0.02rem 0.4rem; font-size: 0.68rem; }
-.card-note-status.is-live { color: var(--accent); border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); }
 .card-note-status.is-off { color: var(--muted); }
 .card-note-status.is-edit { color: var(--accent); border-style: dashed; }
 .card-note-edit-btn { flex: 0 0 auto; margin-top: 0.1rem; cursor: pointer; }
@@ -376,11 +375,16 @@ body.card-page.card-modal-open { overflow: hidden; }
 .card-preview { display: flex; flex-direction: column; gap: 1rem; padding: 0.15rem 0 0.2rem; }
 .card-prev-block { display: flex; flex-direction: column; gap: 0.35rem; }
 .card-prev-caption { font-size: 0.74rem; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+/* Preview geometry mirrors orchard/card-pdf.ts: every size below is a share
+   of the trimmed page, matching the PDF's own coordinates. */
 .card-prev-page1 {
   position: relative;
   width: 100%;
   aspect-ratio: 841.89 / 595.28;
-  background: #e8324a url('/site/card/template-page1-300.jpg') center / 100% 100% no-repeat;
+  /* The PDF stretches the cover art 3 mm past the trim on every side for
+     print bleed; the preview shows the trim, so the art is slightly larger
+     than the box and cropped at the edges. */
+  background: #e8324a url('/site/card/template-page1-300.jpg') center / 102.02% 102.86% no-repeat;
   border-radius: 0.35rem;
   overflow: hidden;
   box-shadow: 0 14px 34px -24px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(0 0 0 / 0.08);
@@ -388,46 +392,62 @@ body.card-page.card-modal-open { overflow: hidden; }
 }
 .card-prev-back {
   position: absolute;
-  left: 3.15%;
-  top: 27.4%;
-  width: 45%;
+  left: 3.1827%;
+  top: 27.9987%;
+  width: 44.6776%;
   color: #3e2223;
   font-family: 'Zarathustra', Georgia, 'Times New Roman', serif;
-  font-size: clamp(6px, 2.05cqw, 14px);
-  line-height: 1.25;
+  font-size: 2.1383cqw;
+  line-height: 1.22;
   overflow-wrap: anywhere;
 }
-.card-prev-back .card-prev-label { font-size: 1em; }
-.card-prev-back .card-prev-names { font-size: 0.94em; margin-bottom: 1.05em; }
-.card-prev-back.small .card-prev-names { font-size: 0.76em; }
-.card-prev-back.tiny .card-prev-names { font-size: 0.62em; }
+.card-prev-back .card-prev-label { font-size: 1em; line-height: 1.3; }
+.card-prev-back .card-prev-names { font-size: 1em; margin-bottom: 1.1111em; }
+.card-prev-back.small .card-prev-names { font-size: 0.78em; }
+.card-prev-back.tiny .card-prev-names { font-size: 0.55em; }
 .card-prev-back .card-prev-to { margin-top: 0; }
-.card-prev-back .card-prev-toname { font-size: 0.94em; }
+.card-prev-back .card-prev-toname { font-size: 1em; }
 .card-prev-foldmark { position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px dashed rgb(255 255 255 / 55%); pointer-events: none; }
 .card-prev-foldmark.inside { border-left-color: rgb(0 0 0 / 22%); z-index: 2; }
 .card-prev-inside {
   position: relative;
   width: 100%;
-  aspect-ratio: 297 / 210;
-  border: clamp(9px, 2.3vw, 18px) solid #ec3750;
+  aspect-ratio: 841.89 / 595.28;
   border-radius: 0.35rem;
-  padding: 3.1% 4.4% 2.1%;
-  display: flex;
-  flex-direction: column;
   overflow: hidden;
   box-shadow: 0 14px 34px -24px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(0 0 0 / 0.08);
   font-family: 'Zarathustra', Georgia, 'Times New Roman', serif;
+  container-type: inline-size;
 }
-.card-prev-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 4.5%; flex: 1; min-height: 0; overflow: hidden; }
-.card-prev-col { min-width: 0; display: flex; flex-direction: column; gap: 0.7em; overflow: hidden; }
+/* The printed border runs off the trimmed edges into the bleed, so it sits
+   flush against the preview's edge. Inner edge at 38.09/841.89 of the width. */
+.card-prev-frame {
+  position: absolute;
+  inset: 0;
+  border: 4.5243cqw solid var(--prev-border, #ec3750);
+  pointer-events: none;
+}
+.card-prev-cols {
+  position: absolute;
+  left: 7.8507%;
+  right: 7.8507%;
+  top: 11.0871%;
+  bottom: 11.9745%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3.3261cqw;
+  min-height: 0;
+  overflow: hidden;
+}
+.card-prev-col { min-width: 0; display: flex; flex-direction: column; gap: var(--prev-note-gap, 1.0096cqw); overflow: hidden; }
 .card-prev-note { min-width: 0; }
-.card-prev-note-to { font-size: 0.8em; color: var(--prev-accent, #b23a4a); line-height: 1.2; }
+.card-prev-note-to { font-size: 0.82em; color: var(--prev-accent, #b23a4a); line-height: 1.32; }
 .card-prev-note-body { font-size: 1em; line-height: 1.22; color: var(--prev-ink, #3e2223); overflow-wrap: anywhere; white-space: pre-wrap; }
 .card-prev-inline-sender { color: var(--prev-accent, #b23a4a); }
-.card-prev-emoji { display: inline-block; width: 1.05em; height: 1.05em; object-fit: contain; vertical-align: -0.16em; margin: 0 0.03em; }
-.card-prev-note.dividers { border-bottom: 1px solid color-mix(in oklab, var(--prev-accent, #b23a4a) 28%, transparent); padding-bottom: 0.6em; }
-.card-prev-empty { font-size: 0.9em; color: var(--prev-accent, #b23a4a); opacity: 0.8; }
-.card-prev-inside-credit { margin-top: 0.4em; text-align: right; font-size: 0.56em; line-height: 1; }
+.card-prev-emoji { display: inline-block; width: 1.02em; height: 1.02em; object-fit: contain; vertical-align: -0.28em; margin: 0 0.03em; }
+.card-prev-note.dividers { border-bottom: 1px solid color-mix(in oklab, var(--prev-accent, #b23a4a) 30%, transparent); padding-bottom: 0.4751cqw; }
+.card-prev-empty { font-size: 1em; color: var(--prev-accent, #b23a4a); opacity: 0.8; }
+.card-prev-inside-credit { position: absolute; top: 90.0401%; right: 7.8507%; text-align: right; font-size: 0.8552cqw; line-height: 1; }
 
 /* --- mobile preview sheet + bottom action bar + toast --- */
 .card-mobile-bar { display: none; }

@@ -56,8 +56,13 @@ export function editModal(note: Note, recipientName: string): Record<string, unk
     close: M.cancel,
     private_metadata: String(note.id),
     blocks: [
-      // Already escaped or a live mention by the caller.
-      section(fmt(note.reply_to ? M.editIntroReply : M.editIntro, { recipient: recipientName })),
+      // Already escaped or a live mention by the caller. Only an anonymous
+      // reply hides its recipient; an open reply names them like a normal note.
+      section(
+        fmt(note.reply_to && note.anonymous === 1 ? M.editIntroReply : M.editIntro, {
+          recipient: recipientName,
+        })
+      ),
       input({
         block_id: 'block_body',
         label: M.bodyLabel,

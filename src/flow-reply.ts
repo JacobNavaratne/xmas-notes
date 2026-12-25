@@ -1,8 +1,9 @@
-// Flow: reply anonymously to a note you received. Every anonymous note in a
-// delivery DM carries a "reply anonymously" button; the reply is a new note
-// addressed to the original sender, forced anonymous, routed through the
-// same review pipeline as any note. Nobody learns who replied, and the
-// replier still does not know who sent the original.
+// Flow: respond to a note you received, from the "send a response" button in
+// the delivery DM. Every delivered note carries exactly one such button; a
+// written response becomes a new note addressed to the original sender,
+// routed through the same review pipeline as any note. It is anonymous by
+// default; open signing is allowed only when the original note was itself
+// named (so the replier already knew the sender).
 
 import type { Env } from './config'
 import { logDebug } from './debug'
@@ -10,11 +11,13 @@ import { inDemo } from './demo'
 import { context, input, modal, richTextInput } from './blocks'
 import { M, fmt } from './messages'
 import { richTextInputValue } from './richtext'
-import { countCaps, countPair, getNote, insertNote, type Note } from './notes'
+import { getNote, insertNote, type Note } from './notes'
 import { ensurePerson, getPerson } from './people'
-import { getNumberSetting } from './settings'
 import { openView } from './slack'
+import { userDisplayMrkdwn } from './users'
 import { BODY_MAX, afterNoteInserted, aiOptInModal } from './flow-send'
+import { responseModeFromView } from './flow-response'
+import { recipientLabelForSender } from './reply-visibility'
 
 export function replyComposeModal(note: Note): Record<string, unknown> {
   return modal({
@@ -39,8 +42,9 @@ export function replyComposeModal(note: Note): Record<string, unknown> {
   })
 }
 
-// The button under an anonymous delivery: only the person it was delivered
-// to gets a composer, and only while the note is still a sent anonymous one.
+// The button under a delivered note: only the person it was delivered to gets
+// a composer, and only while the note is still a sent one. The response is
+// always anonymous, so a named note can be answered anonymously too.
 export async function openReply(
   env: Env,
   actorId: string,
@@ -51,14 +55,16 @@ export async function openReply(
   if (!Number.isFinite(noteId) || noteId <= 0) return
   const note = await getNote(env.DB, noteId)
   if (!note || note.recipient_id !== actorId) return
-  if (note.status !== 'sent' || !note.anonymous) return
+  if (note.status !== 'sent') return
   await openView(env, actorId, replyComposeModal(note), trigger)
 }
 
 // Validation runs synchronously so Slack gets response_action errors; every
 // Slack call on the success path runs in ctx.waitUntil. The submissions
 // window does not gate replies: they happen on delivery day, when the window
-// is long closed. Bans, opt-outs and caps still apply.
+// is long closed. Bans and opt-outs still apply (they are moderation, not
+// quota), but replies are exempt from the note-sending caps: a response to a
+// note is not another note in anyone's ledger.
 export async function submitReply(
   env: Env,
   payload: any,
@@ -80,9 +86,13 @@ export async function submitReply(
   const note = Number.isFinite(noteId) && noteId > 0 ? await getNote(env.DB, noteId) : null
   // The note can change between the button click and the submit: retracted,
   // or the modal replayed by a stale client. Refuse rather than guess.
-  if (!note || note.recipient_id !== userId || note.status !== 'sent' || !note.anonymous) {
+  if (!note || note.recipient_id !== userId || note.status !== 'sent') {
     errors.block_reply_body = M.replyErrGone
   }
+  // Anonymous by default. An open response is only offered where it makes
+  // sense — on a note whose sender the recipient already knows — and only
+  // honoured there, however a client fashions its payload.
+  const open = (note?.anonymous ?? 1) !== 1 && responseModeFromView(payload.view) === 'open'
 
   const { person: sender } = await ensurePerson(env.DB, userId)
   if (!errors.block_reply_body) {
@@ -91,40 +101,28 @@ export async function submitReply(
   }
 
   const recipientId = note?.sender_id
+  // Named original notes already tell the replier who the sender is; only an
+  // anonymous original needs the neutral label. Keep the same label in every
+  // validation error so an anonymous sender can never be named back to them.
+  let recipientLabel = M.replyRecipientLabel
+  if (recipientId && open) {
+    recipientLabel = recipientLabelForSender(
+      { reply_to: noteId, anonymous: 0 },
+      await userDisplayMrkdwn(env, recipientId)
+    )
+  }
   if (recipientId && !errors.block_reply_body) {
     const recipient = await getPerson(env.DB, recipientId)
     if (recipient?.opted_out) {
-      // Never name the original sender here: a validation error is still a
-      // sender-facing message, and would undo the anonymous note.
       errors.block_reply_body = fmt(M.errRecipientOptedOut, {
-        recipient: M.replyRecipientLabel,
+        recipient: recipientLabel,
       })
     }
   }
 
-  // Caps: a reply counts like any other note to the same person. The pair
-  // (replier -> original sender) is fresh unless they have exchanged before.
-  if (recipientId && !errors.block_reply_body) {
-    const [capPair, capSender, capRecipient, pair, sent, held] = await Promise.all([
-      getNumberSetting(env.DB, 'cap_pair'),
-      getNumberSetting(env.DB, 'cap_sender'),
-      getNumberSetting(env.DB, 'cap_recipient'),
-      countPair(env.DB, userId, recipientId),
-      countCaps(env.DB, 'sender', userId),
-      countCaps(env.DB, 'recipient', recipientId),
-    ])
-    if (pair >= capPair) {
-      errors.block_reply_body = fmt(M.errPairCap, {
-        n: pair,
-        recipient: M.replyRecipientLabel,
-        cap: capPair,
-      })
-    } else if (sent >= capSender) {
-      errors.block_reply_body = fmt(M.errSenderCap, { cap: capSender })
-    } else if (held >= capRecipient) {
-      errors.block_reply_body = fmt(M.errRecipientCapReply, { cap: capRecipient })
-    }
-  }
+  // Replies are exempt from the note-sending caps (pair, sender, recipient):
+  // they are answers to a note someone already sent, not new correspondence,
+  // and delivered replies must not eat anyone's cap headroom either.
 
   if (Object.keys(errors).length > 0) {
     ctx.waitUntil(
@@ -137,8 +135,8 @@ export async function submitReply(
     return { response_action: 'errors', errors }
   }
 
-  // A reply is always anonymous, whoever the settings allow to send: the
-  // recipient of an anonymous note never learns who wrote back.
+  // Anonymous by default: the replier's signing choice only applies to a
+  // named original. The demo flag rides the ordinary pipeline.
   const demo = await inDemo(env, sender)
   let replyId: number
   try {
@@ -146,7 +144,7 @@ export async function submitReply(
       sender_id: userId,
       recipient_id: recipientId as string,
       body,
-      anonymous: true,
+      anonymous: !open,
       replyTo: noteId,
       demo,
     })
@@ -169,7 +167,7 @@ export async function submitReply(
     replyId,
     recipientId as string,
     body,
-    true
+    !open
   )
   if (askAi) return { response_action: 'update', view: aiOptInModal() }
   return {}

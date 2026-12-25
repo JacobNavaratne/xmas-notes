@@ -19,6 +19,7 @@ import {
   DELIVERY_DAY,
   FIRST_MIDNIGHT_MS,
   LAST_MIDNIGHT_MS,
+  fmtLocal,
   fmtUtc,
   localMidnightUTC,
   withdrawDeadline,
@@ -67,29 +68,36 @@ export async function editClosedReason(env: Env, person: Person): Promise<string
 }
 
 export function statusLineFor(note: Note, recipientName: string, late: boolean): string {
+  const status = ((): string => {
+    switch (note.status) {
+      case 'pending':
+        return M.statusPending
+      case 'approved':
+        return M.statusApproved
+      case 'sent':
+        return M.statusSent
+      case 'held':
+        return M.statusHeld
+      case 'withdrawn':
+        return M.statusWithdrawn
+      case 'rejected':
+        return fmt(M.statusRejected, { reason: note.reject_reason ?? '' })
+      case 'cancelled':
+        return fmt(M.statusCancelled, { reason: note.reject_reason ?? '' })
+      default:
+        return ''
+    }
+  })()
+  // Once the withdraw deadline has passed, say it beside the status, not in
+  // place of it: the sender still needs to see whether their note is queued.
   if (withdrawable(note) && late) {
-    return note.reply_to
-      ? M.withdrawTooLateReply
-      : fmt(M.withdrawTooLate, { recipient: recipientName })
+    const deadline =
+      note.reply_to && note.anonymous === 1
+        ? M.withdrawTooLateReply
+        : fmt(M.withdrawTooLate, { recipient: recipientName })
+    return status ? `${status}. ${deadline}` : deadline
   }
-  switch (note.status) {
-    case 'pending':
-      return M.statusPending
-    case 'approved':
-      return M.statusApproved
-    case 'sent':
-      return M.statusSent
-    case 'held':
-      return M.statusHeld
-    case 'withdrawn':
-      return M.statusWithdrawn
-    case 'rejected':
-      return fmt(M.statusRejected, { reason: note.reject_reason ?? '' })
-    case 'cancelled':
-      return fmt(M.statusCancelled, { reason: note.reject_reason ?? '' })
-    default:
-      return ''
-  }
+  return status
 }
 
 // Whether the Write button is available, and if not, the one line explaining
@@ -115,7 +123,9 @@ export async function submissionsGate(
 
   const openAt = Date.parse(s.submissions_open ?? '')
   if (!Number.isNaN(openAt) && now < openAt) {
-    return { open: false, reason: fmt(M.homeNotOpen, { when: fmtUtc(openAt) }) }
+    // A regular person reads their own clock, not the cron's.
+    const tz = await userTzOrNull(env, person.user_id)
+    return { open: false, reason: fmt(M.homeNotOpen, { when: tz ? fmtLocal(openAt, tz) : fmtUtc(openAt) }) }
   }
 
   // Admins have no close time. A pause still stops them: it is the emergency
@@ -123,7 +133,10 @@ export async function submissionsGate(
   const closeAt = Date.parse(s.submissions_close ?? '')
   if (!isAdmin(env, person) && !Number.isNaN(closeAt) && now >= closeAt) {
     if (!late || !isOn(s.allow_late) || now >= LAST_MIDNIGHT_MS) {
-      return { open: false, reason: M.statusClosed }
+      // Regular people get the sentence that explains it. Admins never reach
+      // this branch (they have no close time), so the short status label
+      // stays in the admin home tab where it belongs.
+      return { open: false, reason: M.errClosed }
     }
     // Before the first midnight on Earth nobody needs a timezone lookup.
     if (late.recipientId && now >= FIRST_MIDNIGHT_MS) {
@@ -211,15 +224,18 @@ async function bulkPage(env: Env, userId: string, person: Person, allowed: boole
   if (groups.length === 0) {
     blocks.push(section(M.bulkRecentNone))
   } else {
+    const tz = await userTzOrNull(env, userId).catch(() => null)
+    const whenFor = (createdAt: string) =>
+      tz ? fmtLocal(Date.parse(createdAt), tz) : fmtUtc(Date.parse(createdAt))
     for (const g of groups) {
-      const when = g.created_at.slice(0, 16).replace('T', ' ')
+      const when = whenFor(g.created_at)
       blocks.push(
         section(
           fmt(M.bulkRecentRow, {
             status: bulkGroupStatusLabel(g),
             n: g.note_count,
             when,
-            body: previewText(g.body, 120),
+            body: previewText(g.body, 120, true),
           })
         )
       )
@@ -428,7 +444,7 @@ export async function homeBlocks(
           name: recipientName,
           // Cut the raw body, then escape: the other order can slice an
           // entity in half and print "&am…".
-          body: previewText(note.body, 80),
+          body: previewText(note.body, 80, true),
           status: statusLineFor(note, recipientName, late),
           canWithdraw: canWithdraw && !late,
           canEdit: allowEdit && editable(note) && !late,

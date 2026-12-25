@@ -229,9 +229,27 @@ function applicationBlocks(appId: number): Block[] {
         text: M.bulkAppReject,
         style: 'danger',
         value: String(appId),
-      })
+      }),
     ),
   ]
+}
+
+// The admin DM for one application, in the same shape as a review card:
+// who applied, what they wrote, what a decision does, then the buttons.
+// The reason is the applicant's own words, so it is defanged like any note.
+function applicationCard(appId: number, userId: string, reason: string): { text: string; blocks: Block[] } {
+  const header = fmt(M.bulkApplyDm, { user: userId })
+  const blocks: Block[] = [section(header)]
+  blocks.push(
+    section(
+      reason
+        ? `>${escapeNames(reason).replace(/\n/g, '\n>')}`
+        : `_${M.bulkApplyNoReason}_`
+    )
+  )
+  blocks.push(context(M.bulkApplyCardHint))
+  blocks.push(...applicationBlocks(appId))
+  return { text: header, blocks }
 }
 
 // Marks every pending application by this person superseded and rewrites its
@@ -286,8 +304,7 @@ export async function submitBulkApply(
   const admins = [...new Set([...(await listAdminIds(env.DB)), env.OWNER_ID].filter(Boolean))].filter(
     (id) => id !== userId
   )
-  const text = fmt(M.bulkApplyDm, { user: userId })
-  const blocks = applicationBlocks(appId)
+  const { text, blocks } = applicationCard(appId, userId, reason)
   const refs: DmRef[] = []
   let delivered = 0
   // All at once: the modal is waiting, and Slack gives it 3 seconds.

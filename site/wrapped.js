@@ -1,4 +1,4 @@
-// /wrapped: slide navigation and "save as PNG" for the goodbye slideshow.
+// /wrapped: slide navigation, "save as PNG" and sign-in for the goodbye slideshow.
 // The slides themselves are plain HTML from the server (orchard/wrapped.ts);
 // while the page is open it asks for them again and swaps in what changed.
 (function () {
@@ -17,11 +17,11 @@
 
   // --- faces that did not load fall back to the initial underneath ---
   function markBroken(img) {
-    if (img && img.tagName === 'IMG' && img.closest('.av')) img.classList.add('broken')
+    if (img && img.tagName === 'IMG' && img.closest('.av, .em')) img.classList.add('broken')
   }
   document.addEventListener('error', (e) => markBroken(e.target), true)
   function checkFaces() {
-    deck.querySelectorAll('.av img').forEach((img) => {
+    deck.querySelectorAll('.av img, .em img').forEach((img) => {
       if (img.complete && img.naturalWidth === 0) markBroken(img)
     })
   }
@@ -107,109 +107,19 @@
     show(index, true)
   })
   fit()
-  show(fromHash(), true)
-
-  // --- save as PNG ---
-  // A slide is redrawn as an SVG image holding its own HTML, then painted onto
-  // a canvas. An SVG image may not load anything from outside itself, so the
-  // stylesheet, both fonts and every picture go in as data URLs first.
-  const dataUrls = new Map()
-  function toDataUrl(url) {
-    if (!dataUrls.has(url)) {
-      dataUrls.set(
-        url,
-        fetch(url)
-          .then((res) => {
-            if (!res.ok) throw new Error('http ' + res.status)
-            return res.blob()
-          })
-          .then(
-            (blob) =>
-              new Promise((resolve, reject) => {
-                const reader = new FileReader()
-                reader.onload = () => resolve(String(reader.result))
-                reader.onerror = () => reject(reader.error)
-                reader.readAsDataURL(blob)
-              })
-          )
-      )
+  let landing = fromHash()
+  try {
+    const back = sessionStorage.getItem('wrapped-return')
+    if (back) {
+      sessionStorage.removeItem('wrapped-return')
+      const at = slides.findIndex((s) => s.getAttribute('data-slide') === back)
+      if (at >= 0 && !location.hash) landing = at
     }
-    return dataUrls.get(url)
-  }
+  } catch (err) {}
+  show(landing, landing === fromHash())
 
-  let cssReady = null
-  function exportCss() {
-    if (!cssReady) {
-      cssReady = (async () => {
-        const link = document.getElementById('wrapped-css')
-        const res = await fetch(link.href)
-        if (!res.ok) throw new Error('http ' + res.status)
-        // The phone layout must never apply to a saved slide.
-        let css = (await res.text()).replace(/\/\* @phone-start[\s\S]*@phone-end \*\//, '')
-        const urls = [...new Set([...css.matchAll(/url\((['"]?)([^'")]+)\1\)/g)].map((m) => m[2]))]
-        for (const url of urls) css = css.split(url).join(await toDataUrl(url))
-        return css
-      })().catch((err) => {
-        cssReady = null
-        throw err
-      })
-    }
-    return cssReady
-  }
-
-  async function slideImage(slide, scale) {
-    const css = await exportCss()
-    const clone = slide.cloneNode(true)
-    clone.classList.remove('is-active')
-    clone.removeAttribute('id')
-    clone.removeAttribute('aria-hidden')
-    for (const img of [...clone.querySelectorAll('img')]) {
-      if (img.classList.contains('broken')) {
-        img.remove()
-        continue
-      }
-      try {
-        img.setAttribute('src', await toDataUrl(img.src))
-      } catch (err) {
-        img.remove()
-      }
-    }
-    const holder = document.createElement('div')
-    const style = document.createElement('style')
-    style.textContent = css
-    holder.append(style, clone)
-    const xhtml = new XMLSerializer().serializeToString(holder)
-    const svg =
-      '<svg xmlns="http://www.w3.org/2000/svg" width="' + W * scale + '" height="' + H * scale +
-      '" viewBox="0 0 ' + W + ' ' + H + '"><foreignObject x="0" y="0" width="' + W + '" height="' + H + '">' +
-      xhtml + '</foreignObject></svg>'
-    const image = new Image()
-    await new Promise((resolve, reject) => {
-      image.onload = resolve
-      image.onerror = () => reject(new Error('this browser could not draw the slide'))
-      image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
-    })
-    // Some browsers report the image loaded a beat before its fonts are in.
-    if (image.decode) await image.decode().catch(() => {})
-    await new Promise((resolve) => setTimeout(resolve, 120))
-    return image
-  }
-
-  function download(canvas, name) {
-    return new Promise((resolve, reject) => {
-      canvas.toBlob((blob) => {
-        if (!blob) return reject(new Error('this browser could not make the png'))
-        const a = document.createElement('a')
-        a.href = URL.createObjectURL(blob)
-        a.download = name
-        document.body.appendChild(a)
-        a.click()
-        a.remove()
-        setTimeout(() => URL.revokeObjectURL(a.href), 30000)
-        resolve()
-      }, 'image/png')
-    })
-  }
+  // --- save as PNG (the drawing itself is in wrapped-export.js) ---
+  const exporter = window.WrappedExport
 
   function say(text) {
     if (status) status.textContent = text
@@ -225,7 +135,8 @@
     say('')
     try {
       if (document.fonts && document.fonts.ready) await document.fonts.ready
-      await download(await draw(), name)
+      if (!exporter) throw new Error('the export script did not load')
+      await exporter.download(await draw(), name)
       say('saved ' + name)
     } catch (err) {
       say('could not save a png here (' + ((err && err.message) || 'unknown error') + '). chrome or firefox on a computer works best.')
@@ -236,49 +147,124 @@
     }
   }
 
-  async function drawOne(slide) {
-    const scale = 2
-    const canvas = document.createElement('canvas')
-    canvas.width = W * scale
-    canvas.height = H * scale
-    canvas.getContext('2d').drawImage(await slideImage(slide, scale), 0, 0)
-    return canvas
-  }
-
-  // All four on one sheet, two by two, with the cream of the slides between.
-  async function drawAll() {
-    const scale = 1.5
-    const gap = 36
-    const w = W * scale
-    const h = H * scale
-    const canvas = document.createElement('canvas')
-    canvas.width = w * 2 + gap * 3
-    canvas.height = h * 2 + gap * 3
-    const ctx = canvas.getContext('2d')
-    ctx.fillStyle = '#3e2223'
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    for (let i = 0; i < slides.length && i < 4; i++) {
-      const image = await slideImage(slides[i], scale)
-      ctx.drawImage(image, gap + (i % 2) * (w + gap), gap + Math.floor(i / 2) * (h + gap))
-    }
-    return canvas
-  }
-
   function fileName(slide) {
-    return 'christmas-notes-wrapped-' + (slides.indexOf(slide) + 1) + '-' + slide.getAttribute('data-slide') + '.png'
+    return 'christmas-notes-wrapped-' + slide.getAttribute('data-slide') + '.png'
   }
 
   const saveBtn = document.getElementById('w-save')
-  if (saveBtn) saveBtn.addEventListener('click', () => save(saveBtn, fileName(slides[index]), () => drawOne(slides[index])))
-  const saveAllBtn = document.getElementById('w-save-all')
-  if (saveAllBtn) saveAllBtn.addEventListener('click', () => save(saveAllBtn, 'christmas-notes-wrapped.png', drawAll))
+  if (saveBtn) saveBtn.addEventListener('click', () => save(saveBtn, fileName(slides[index]), () => exporter.drawOne(slides[index])))
   // The per-slide buttons live inside the deck, which can be swapped out.
   deck.addEventListener('click', (e) => {
-    const button = e.target && e.target.closest ? e.target.closest('[data-save]') : null
-    if (!button) return
-    const slide = slides.find((s) => s.getAttribute('data-slide') === button.getAttribute('data-save'))
-    if (slide) save(button, fileName(slide), () => drawOne(slide))
+    const target = e.target && e.target.closest ? e.target : null
+    if (!target) return
+    const button = target.closest('[data-save]')
+    if (button) {
+      const slide = slides.find((s) => s.getAttribute('data-slide') === button.getAttribute('data-save'))
+      if (slide) save(button, fileName(slide), () => exporter.drawOne(slide))
+      return
+    }
+    const copy = target.closest('[data-copy]')
+    if (copy) return copyStats(copy)
+    // Signing in sends you away and back: come back to your own slide.
+    if (target.closest('[data-signin]')) {
+      try { sessionStorage.setItem('wrapped-return', 'you') } catch (err) {}
+      return
+    }
+    if (target.closest('[data-slack-code]')) openSignin()
   })
+
+  async function copyStats(button) {
+    const label = button.textContent
+    try {
+      await navigator.clipboard.writeText(button.getAttribute('data-copy') || '')
+      button.textContent = 'copied!'
+    } catch (err) {
+      button.textContent = 'could not copy'
+    }
+    setTimeout(() => { button.textContent = label }, 1800)
+  }
+
+  // --- signing in with a Slack code, for your own slide ---
+  const signin = document.getElementById('w-signin')
+  const startForm = document.getElementById('w-code-start')
+  const verifyForm = document.getElementById('w-code-verify')
+  const signinError = document.getElementById('w-signin-error')
+  let slackId = ''
+  let signingIn = false
+
+  function signinFail(message) {
+    if (!signinError) return
+    signinError.textContent = message
+    signinError.hidden = !message
+  }
+  function openSignin() {
+    if (!signin || !startForm || !verifyForm) return
+    signingIn = true
+    signinFail('')
+    signin.hidden = false
+    startForm.hidden = false
+    verifyForm.hidden = true
+    const input = document.getElementById('w-slack-id')
+    if (input) input.focus()
+  }
+  async function postJson(url, body) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(body),
+    })
+    const data = await res.json().catch(() => ({}))
+    return { ok: res.ok, data: data }
+  }
+  if (signin && startForm && verifyForm) {
+    startForm.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      signinFail('')
+      slackId = document.getElementById('w-slack-id').value.trim()
+      if (!slackId) return
+      const btn = startForm.querySelector('button[type=submit]')
+      btn.disabled = true
+      try {
+        const res = await postJson('/api/card/auth/start', { slackId: slackId })
+        if (!res.ok) return signinFail(res.data.error || 'could not send a code.')
+        startForm.hidden = true
+        verifyForm.hidden = false
+        document.getElementById('w-code').focus()
+      } catch (err) {
+        signinFail('could not send a code just now. try again in a moment.')
+      } finally {
+        btn.disabled = false
+      }
+    })
+    verifyForm.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      signinFail('')
+      const code = document.getElementById('w-code').value.trim()
+      if (!/^\d{6}$/.test(code)) return signinFail('enter the 6-digit code from Slack.')
+      const btn = verifyForm.querySelector('button[type=submit]')
+      btn.disabled = true
+      try {
+        const res = await postJson('/api/card/auth/verify', { slackId: slackId, code: code })
+        if (!res.ok || !res.data.ok) return signinFail(res.data.error || 'that code did not work.')
+        try { history.replaceState(null, '', '#you') } catch (err) {}
+        location.reload()
+      } catch (err) {
+        signinFail('could not check that code just now.')
+      } finally {
+        btn.disabled = false
+      }
+    })
+    document.getElementById('w-code-back').addEventListener('click', () => {
+      signinFail('')
+      verifyForm.hidden = true
+      startForm.hidden = false
+    })
+    document.getElementById('w-signin-close').addEventListener('click', () => {
+      signin.hidden = true
+      signingIn = false
+    })
+  }
 
   // --- staying current ---
   // The numbers move for as long as people reply and say thanks, and an admin
@@ -289,7 +275,7 @@
   let checking = false
 
   async function refresh() {
-    if (checking || busy || document.visibilityState !== 'visible') return
+    if (checking || busy || signingIn || document.visibilityState !== 'visible') return
     checking = true
     try {
       const res = await fetch('/api/public/wrapped/deck?v=' + encodeURIComponent(version), {

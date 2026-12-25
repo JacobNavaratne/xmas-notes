@@ -143,13 +143,15 @@ describe('submitBulkApply', () => {
     expect(apps).toHaveLength(1)
     expect(apps[0].user_id).toBe(APPLICANT)
     expect(apps[0].status).toBe('pending')
-    // Two admins are in the setup, so two copies, each with the buttons and
-    // the application id in their value.
+    // Two admins are in the setup, so two copies: the applicant line, their
+    // reason quoted, a hint, then the buttons with the application id.
     expect(posted).toHaveLength(2)
     for (const p of posted) {
       expect(p.channel.startsWith('D-')).toBe(true)
       expect(p.text).toBe(M.bulkApplyDm.replace('{user}', APPLICANT))
-      const buttons = p.blocks?.[0]?.elements ?? []
+      expect((p.blocks?.[0]?.text?.text ?? '').includes('<@' + APPLICANT + '>')).toBe(true)
+      expect(p.blocks?.[1]?.text?.text).toContain('>i run a secret santa')
+      const buttons = p.blocks?.[3]?.elements ?? []
       expect(buttons.map((b: any) => b.action_id)).toEqual(['bulk_app_approve', 'bulk_app_reject'])
       expect(buttons[0].value).toBe(String(apps[0].id))
     }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { escapeBody, escapeNames, snippet } from '../src/escape'
+import { escapeBody, escapeBodyLive, escapeNames, snippet } from '../src/escape'
 
 describe('escapeNames', () => {
   test('escapes ampersand, angle brackets both ways', () => {
@@ -30,6 +30,25 @@ describe('escapeBody', () => {
   })
   test('leaves a < that is not followed by ! @ or #', () => {
     expect(escapeBody('3 < 5 and a<b')).toBe('3 < 5 and a<b')
+  })
+})
+
+describe('escapeBodyLive', () => {
+  test('escapes & always', () => {
+    expect(escapeBodyLive('5 & 6')).toBe('5 &amp; 6')
+  })
+  test('leaves complete entities live: user, channel, usergroup, broadcast', () => {
+    expect(escapeBodyLive('<@U123ABC> <#C123|general> <!subteam^S123|@inf> <!here>')).toBe(
+      '<@U123ABC> <#C123|general> <!subteam^S123|@inf> <!here>'
+    )
+  })
+  test('escapes a half-formed entity so nothing half-built renders', () => {
+    expect(escapeBodyLive('<@U123ABC and <!subteam^S')).toBe('&lt;@U123ABC and &lt;!subteam^S')
+  })
+  test('leaves links, formatting, code and a plain < alone', () => {
+    expect(escapeBodyLive('<https://example.com|click> and *bold* and `code` and 3 < 5')).toBe(
+      '<https://example.com|click> and *bold* and `code` and 3 < 5'
+    )
   })
 })
 

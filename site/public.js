@@ -110,7 +110,28 @@
       setTimeout(() => btn.classList.remove('copied'), 1400)
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done).catch(() => {})
+      navigator.clipboard.writeText(text).then(done).catch(fallback)
+    } else {
+      fallback()
+    }
+    // Older browsers and denied permissions get the textarea path; if even
+    // that fails, say so instead of leaving a button that silently does
+    // nothing.
+    function fallback() {
+      const area = document.createElement('textarea')
+      area.value = text
+      area.setAttribute('readonly', '')
+      area.style.position = 'fixed'
+      area.style.opacity = '0'
+      document.body.appendChild(area)
+      area.select()
+      let ok = false
+      try { ok = document.execCommand('copy') } catch (err) { ok = false }
+      area.remove()
+      if (ok) { done(); return }
+      btn.classList.add('copy-failed')
+      btn.setAttribute('title', 'couldn’t copy — select it by hand')
+      setTimeout(() => btn.classList.remove('copy-failed'), 1400)
     }
   })
 
@@ -118,16 +139,17 @@
   const viewHome = document.getElementById('view-home')
   const viewCard = document.getElementById('view-card')
   const viewStat = document.getElementById('view-stat')
-  const TAB_IDS = ['home', 'card', 'notes', 'approved', 'delivered', 'people', 'leaderboard', 'daily', 'schedule', 'orchard']
+  const TAB_IDS = ['home', 'card', 'people', 'leaderboard', 'daily', 'schedule', 'orchard']
   function isDataTab(id) {
     return id !== 'home' && id !== 'card'
   }
   let stats = null
   let loading = false
+  const LEADERBOARD_VIEWS = ['reviewers', 'senders', 'recipients']
   let leaderboardView = 'reviewers'
   try {
     const savedView = localStorage.getItem('xmas-leaderboard-view')
-    if (savedView === 'reviewers' || savedView === 'senders') leaderboardView = savedView
+    if (LEADERBOARD_VIEWS.includes(savedView)) leaderboardView = savedView
   } catch (err) {}
 
   function row(k, v) {
@@ -139,18 +161,20 @@
   function renderStat(id) {
     if (!stats) return '<p class="loading">loading…</p>'
     const d = stats
-    if (id === 'notes') return statBig('notes written', num(d.total), `${num(d.senders)} people have written one.`)
-    if (id === 'approved') return statBig('approved', num(d.approved), 'checked and ready for Christmas Day.')
-    if (id === 'delivered') return statBig('delivered', num(d.delivered), 'arrived at local midnight on 25 December.')
     if (id === 'people') return statBig('people getting notes', num(d.recipients), `written by ${num(d.senders)} people so far.`)
     if (id === 'leaderboard') {
       const isSenders = leaderboardView === 'senders'
-      const board = (isSenders ? d.senderLeaderboard : d.leaderboard) || []
-      const fallbackLabel = isSenders ? 'a sender' : 'a reviewer'
-      const totalLabel = isSenders ? 'notes' : 'reviewed'
-      const toggle = `<div class="lb-toggle" role="tablist" aria-label="Leaderboard"><button type="button" class="lb-toggle-btn${isSenders ? '' : ' active'}" data-lb-view="reviewers" role="tab" aria-selected="${!isSenders}">reviewers</button><button type="button" class="lb-toggle-btn${isSenders ? ' active' : ''}" data-lb-view="senders" role="tab" aria-selected="${isSenders}">senders</button></div>`
+      const isRecipients = leaderboardView === 'recipients'
+      const board = (isRecipients ? d.recipientLeaderboard : isSenders ? d.senderLeaderboard : d.leaderboard) || []
+      const fallbackLabel = isRecipients ? 'a recipient' : isSenders ? 'a sender' : 'a reviewer'
+      const totalLabel = isRecipients ? 'delivered' : isSenders ? 'notes' : 'reviewed'
+      const toggle = `<div class="lb-toggle" role="tablist" aria-label="Leaderboard">${LEADERBOARD_VIEWS.map((view) => {
+        const on = view === leaderboardView
+        return `<button type="button" class="lb-toggle-btn${on ? ' active' : ''}" data-lb-view="${view}" role="tab" aria-selected="${on}">${view}</button>`
+      }).join('')}</div>`
       if (board.length === 0) {
-        return `<p class="kicker">leaderboard</p>${toggle}<p class="stat-note">${isSenders ? 'no notes yet.' : 'no reviews yet.'}</p>`
+        const empty = isRecipients ? 'no notes delivered yet.' : isSenders ? 'no notes yet.' : 'no reviews yet.'
+        return `<p class="kicker">leaderboard</p>${toggle}<p class="stat-note">${empty}</p>`
       }
       const rows = board
         .map((r, i) => {
@@ -158,7 +182,9 @@
           const fallback = String(r.name || userId || fallbackLabel)
           const initial = (fallback.trim()[0] || '?').toUpperCase()
           const rank = i + 1
-          const sub = isSenders
+          const sub = isRecipients
+            ? ''
+            : isSenders
             ? [
                 r.approved ? `${num(r.approved)} approved` : '',
                 r.pending ? `${num(r.pending)} waiting` : '',
@@ -167,7 +193,7 @@
                 .filter(Boolean)
                 .join(' · ') || 'no live notes'
             : `${num(r.approved)} approved · ${num(r.rejected)} rejected`
-          return `<div class="lb-row"><span class="lb-rank${rank <= 3 ? ' top' : ''}">${rank}</span><span class="lb-avatar-wrap"><span class="lb-initial">${esc(initial)}</span><img class="lb-avatar" src="${esc(CACHET_USERS + encodeURIComponent(userId) + '/r')}" alt="" loading="lazy"></span><span class="lb-person" data-cachet-id="${esc(userId)}"><span class="lb-name" data-cachet-name="${esc(userId)}" data-fallback="${esc(fallback)}">${esc(fallback)}</span><span class="lb-sub">${sub}</span></span><span class="lb-total">${num(r.total)}<span class="lb-total-label">${totalLabel}</span></span></div>`
+          return `<div class="lb-row"><span class="lb-rank${rank <= 3 ? ' top' : ''}">${rank}</span><span class="lb-avatar-wrap"><span class="lb-initial">${esc(initial)}</span><img class="lb-avatar" src="${esc(CACHET_USERS + encodeURIComponent(userId) + '/r')}" alt="" loading="lazy"></span><span class="lb-person" data-cachet-id="${esc(userId)}"><span class="lb-name" data-cachet-name="${esc(userId)}" data-fallback="${esc(fallback)}">${esc(fallback)}</span>${sub ? `<span class="lb-sub">${sub}</span>` : ''}</span><span class="lb-total">${num(r.total)}<span class="lb-total-label">${totalLabel}</span></span></div>`
         })
         .join('')
       const total = board.reduce((n, r) => n + Number(r.total || 0), 0)
@@ -175,7 +201,9 @@
         d.avgReviewSeconds != null
           ? ` notes waited ${fmtWait(d.avgReviewSeconds)} on average for a review decision.`
           : ''
-      const note = isSenders
+      const note = isRecipients
+        ? 'top 50 by delivered notes. notes still on their way and anonymous replies don\'t count.'
+        : isSenders
         ? `${num(total)} named notes from ${num(board.length)} senders. anonymous notes don't count.`
         : `${num(total)} human reviews by ${num(board.length)} reviewers. anonymous notes count.${avgWait}`
       return `<p class="kicker">leaderboard</p>${toggle}<div class="lb">${rows}</div><p class="stat-note">${note}</p>`
@@ -300,7 +328,7 @@
     const btn = e.target && e.target.closest ? e.target.closest('[data-lb-view]') : null
     if (!btn) return
     const view = btn.getAttribute('data-lb-view')
-    if (view !== 'reviewers' && view !== 'senders') return
+    if (!LEADERBOARD_VIEWS.includes(view)) return
     leaderboardView = view
     try {
       localStorage.setItem('xmas-leaderboard-view', view)

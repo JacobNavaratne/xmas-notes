@@ -74,7 +74,8 @@ import {
   submitSendDmConfirm,
   submitSendDmMode,
 } from './senddm'
-import { runThanks } from './flow-thanks'
+import { runThanks, openWishBack, submitWishBack } from './flow-thanks'
+import { handleResponsePreset, openResponseModal, responseModeFromView } from './flow-response'
 import { openWithdrawModal, submitWithdraw } from './flow-withdraw'
 import { openEditModal, submitEdit } from './flow-edit'
 import { adminPingModal, submitAdminPing } from './ping'
@@ -95,6 +96,26 @@ export async function handleInteractivity(
     if (payload.type === 'block_actions') {
       const action = payload.actions?.[0]
       const trigger = payload.trigger_id ?? payload.interactivity_pointer ?? ''
+      // A response preset tap answers Slack synchronously and updates the
+      // open modal via views.update (block_actions cannot use response_action).
+      // The claim is a single DB write; the send and modal update wait.
+      if (action?.action_id === 'response_thanks' || action?.action_id === 'response_wish') {
+        try {
+          // The modal's radio travels with the button payload, so a preset can
+          // respect the signing choice made before the tap.
+          return await handleResponsePreset(
+            env,
+            payload.user.id,
+            action,
+            ctx,
+            responseModeFromView(payload.view),
+            payload.view?.id
+          )
+        } catch (err) {
+          log('action failed', err)
+          return {}
+        }
+      }
       // Logged after the fact so the log itself never delays the modal.
       ctx.waitUntil(
         dispatchAction(env, payload)
@@ -233,8 +254,14 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
     }
     case 'note_thanks':
       return runThanks(env, actor, String(action.value ?? ''))
+    case 'note_wish_back':
+      return openWishBack(env, actor, String(action.value ?? ''), trigger)
     case 'note_reply':
+      // Messages delivered before the single response button still carry this
+      // one; it opens the plain reply composer.
       return openReply(env, actor, String(action.value ?? ''), trigger)
+    case 'note_response':
+      return openResponseModal(env, actor, String(action.value ?? ''), trigger)
     case 'note_images':
       return openImagesModal(env, actor, String(action.value ?? ''), trigger)
     case 'admin_send_dm':
@@ -332,6 +359,8 @@ async function dispatchView(
       return submitWrite(env, payload, ctx)
     case 'note_reply_submit':
       return submitReply(env, payload, ctx)
+    case 'wish_back_submit':
+      return submitWishBack(env, payload, ctx)
     case 'ai_opt_in':
       return submitAiOptIn(env, payload, ctx)
     case 'reject_reason':

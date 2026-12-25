@@ -426,10 +426,13 @@ export async function countCaps(
   who: 'sender' | 'recipient',
   id: string
 ): Promise<number> {
+  // Replies (notes with a reply_to) are exempt from every cap, so they never
+  // consume headroom here either: a delivered reply does not fill the
+  // original sender's postbox or spend the replier's sending allowance.
   const sql =
     who === 'sender'
-      ? `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND status IN ${CAP_STATUSES}`
-      : `SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND status IN ${CAP_STATUSES}`
+      ? `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND reply_to IS NULL AND status IN ${CAP_STATUSES}`
+      : `SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND reply_to IS NULL AND status IN ${CAP_STATUSES}`
   const row = await db.prepare(sql).bind(id).first<{ n: number }>()
   return row?.n ?? 0
 }
@@ -441,7 +444,7 @@ export async function countPair(
 ): Promise<number> {
   const row = await db
     .prepare(
-      `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND recipient_id = ?2 AND status IN ${CAP_STATUSES}`
+      `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND recipient_id = ?2 AND reply_to IS NULL AND status IN ${CAP_STATUSES}`
     )
     .bind(senderId, recipientId)
     .first<{ n: number }>()
@@ -546,6 +549,25 @@ export async function claimThanks(db: D1Database, id: number): Promise<boolean> 
   return (res.meta?.changes ?? 0) > 0
 }
 
+// One wish back per note, ever; released again when the AI rejects the text,
+// so an honest wish is never locked out by a false positive.
+export async function claimWishBack(db: D1Database, id: number): Promise<boolean> {
+  const res = await db
+    .prepare(
+      "UPDATE notes SET wish_back_at = ?2 WHERE id = ?1 AND status = 'sent' AND wish_back_at IS NULL"
+    )
+    .bind(id, nowIso())
+    .run()
+  return (res.meta?.changes ?? 0) > 0
+}
+
+export async function releaseWishBack(db: D1Database, id: number): Promise<void> {
+  await db
+    .prepare('UPDATE notes SET wish_back_at = NULL WHERE id = ?1 AND wish_back_at IS NOT NULL')
+    .bind(id)
+    .run()
+}
+
 // Claim a due note: move its send time forward, but only if it is still due.
 // Two cron runs that overlap can both list the same note; exactly one of them
 // gets a change here, so exactly one of them sends it.
@@ -617,6 +639,32 @@ export async function countSentForRecipient(
     .bind(recipientId)
     .first<{ n: number }>()
   return row?.n ?? 0
+}
+
+// Who has received the most notes. Only delivered notes count, so nobody can
+// see what is still waiting for them. Replies are left out: a reply's recipient
+// is the hidden author of an anonymous note, and a public count going up would
+// give them away. People who opted out are not listed.
+export interface RecipientTally {
+  user_id: string
+  total: number
+}
+
+export async function recipientTallies(db: D1Database, limit = 50): Promise<RecipientTally[]> {
+  const rows = await db
+    .prepare(
+      `SELECT n.recipient_id AS user_id, COUNT(*) AS total
+       FROM notes n
+       LEFT JOIN people p ON p.user_id = n.recipient_id
+       WHERE n.demo = 0 AND n.status = 'sent' AND n.reply_to IS NULL
+         AND COALESCE(p.opted_out, 0) = 0
+       GROUP BY n.recipient_id
+       ORDER BY total DESC, n.recipient_id
+       LIMIT ?1`
+    )
+    .bind(limit)
+    .all<RecipientTally>()
+  return rows.results ?? []
 }
 
 // Wipe the delivered history for one person. Destructive, admin only.

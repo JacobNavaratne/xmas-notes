@@ -65,6 +65,12 @@ describe('card pdf generator', () => {
     )
   })
 
+  test('turns usergroup and broadcast mentions into readable card text', () => {
+    expect(cleanCardBody('props to <!subteam^S01234567|@inf> — <!here> <!subteam^S0999> <@U01234567>')).toBe(
+      'props to @inf — @here @group @someone'
+    )
+  })
+
   test('embeds custom emoji images inside notes', async () => {
     // 1x1 transparent PNG; enough to prove the emoji path embeds and draws.
     const png = Buffer.from(
@@ -101,8 +107,52 @@ describe('card pdf generator', () => {
     expect(bytes.length).toBeGreaterThan(10_000)
     const doc = await PDFDocument.load(bytes)
     expect(doc.getPageCount()).toBe(2)
-    expect(doc.getPage(0).getSize().width).toBeCloseTo(841.89, 1)
-    expect(doc.getPage(0).getSize().height).toBeCloseTo(595.28, 1)
+    // The page carries 3 mm of print bleed past the trimmed card on every
+    // side; the trim box is the final card size.
+    expect(doc.getPage(0).getSize().width).toBeCloseTo(841.89 + 17.01, 1)
+    expect(doc.getPage(0).getSize().height).toBeCloseTo(595.28 + 17.01, 1)
+    expect(doc.getPage(0).getTrimBox().width).toBeCloseTo(841.89, 1)
+    expect(doc.getPage(0).getTrimBox().height).toBeCloseTo(595.28, 1)
+  })
+
+  test('draws characters the card font lacks with a fallback font', async () => {
+    // Zarathustra covers Latin only: Cyrillic, Greek and unicode emoji used to
+    // be dropped from cards character by character.
+    const mixed = await renderCardPdf({
+      toName: 'Jacob Navaratne',
+      notes: [
+        { sender: 'Alex', body: 'С Рождеством! Κάλτα Χριστούγεννα 🎄☃', anonymous: false },
+      ],
+      options: CARD_OPTION_DEFAULTS,
+    })
+    const doc = await PDFDocument.load(mixed)
+    expect(doc.getPageCount()).toBe(2)
+    const fonts = doc.getPage(1).node.Resources()?.lookup(PDFName.of('Font'), PDFDict)
+    expect(fonts).toBeDefined()
+    const baseFonts = new Set<string>()
+    for (const [, value] of fonts!.entries()) {
+      const dict = doc.context.lookup(value as PDFRef) as PDFDict | undefined
+      const base = dict?.get(PDFName.of('BaseFont'))?.toString() ?? ''
+      if (base) baseFonts.add(base)
+    }
+    // The design font plus at least one embedded fallback.
+    expect(baseFonts.size).toBeGreaterThanOrEqual(2)
+    expect([...baseFonts].some((name) => name.includes('NotoSans'))).toBe(true)
+    expect([...baseFonts].some((name) => name.includes('NotoEmoji'))).toBe(true)
+    // A card the design font can draw fully stays fallback-free.
+    const plain = await renderCardPdf({
+      toName: 'Jacob Navaratne',
+      notes: [{ sender: 'Alex', body: 'Merry Christmas!', anonymous: false }],
+      options: CARD_OPTION_DEFAULTS,
+    })
+    const plainDoc = await PDFDocument.load(plain)
+    const plainFonts = plainDoc.getPage(1).node.Resources()?.lookup(PDFName.of('Font'), PDFDict)
+    const plainBases = new Set<string>()
+    for (const [, value] of plainFonts!.entries()) {
+      const dict = plainDoc.context.lookup(value as PDFRef) as PDFDict | undefined
+      plainBases.add(dict?.get(PDFName.of('BaseFont'))?.toString() ?? '')
+    }
+    expect([...plainBases].every((name) => !name.includes('Noto'))).toBe(true)
   })
 
   test('renders the 600 DPI template without huge memory spikes', async () => {
@@ -151,7 +201,7 @@ describe('card pdf generator', () => {
     })
     const doc = await PDFDocument.load(bytes)
     expect(doc.getPageCount()).toBe(2)
-    expect(doc.getPage(0).getSize().width).toBeCloseTo(595.28, 1)
-    expect(doc.getPage(0).getSize().height).toBeCloseTo(420.94, 1)
+    expect(doc.getPage(0).getSize().width).toBeCloseTo(595.28 + 17.01, 1)
+    expect(doc.getPage(0).getSize().height).toBeCloseTo(420.94 + 17.01, 1)
   })
 })
