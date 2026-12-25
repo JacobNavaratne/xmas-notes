@@ -122,6 +122,29 @@ function html(body: string, status = 200, extra: Record<string, string> = {}): R
   })
 }
 
+// Dead ends — a mistyped link, a busy or broken card — still get the site's
+// shell and a way home. A bare plaintext error strands the reader with
+// nothing to click.
+function errorPage(title: string, hint: string, status: number, extra: Record<string, string> = {}): Response {
+  return html(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title} · christmas notes</title>
+<link rel="icon" type="image/png" href="/site/emoji/xmas-notes.png">
+<link rel="stylesheet" href="${assetUrl('simple.css')}">
+</head>
+<body>
+<main class="main">
+  <h1>${title}</h1>
+  <p>${hint}</p>
+  <p><a href="/">← christmas notes</a></p>
+</main>
+</body>
+</html>`, status, extra)
+}
+
 function redirect(location: string, extra: Record<string, string> = {}): Response {
   return new Response(null, {
     status: 302,
@@ -1822,6 +1845,7 @@ async function adminData(env: Env, session: SessionInfo): Promise<Record<string,
   const peopleRows = (people.results ?? []).map((p) => ({
     ...p,
     label: nameOf(p, 'slack', 'user_id'),
+    is_owner: isOwner(env, String(p.user_id)),
   }))
   return {
     user: {
@@ -2423,7 +2447,7 @@ function renderLoginPage(errorMessage = ''): string {
   <form id="login-start-form" class="login-form hidden" autocomplete="off">
     <label class="field">
       <span>Slack member ID or name</span>
-      <input class="input" id="login-identity" name="identity" placeholder="U0AEYDUCLKF or Jacob Navaratne" required>
+      <input class="input" id="login-identity" name="identity" placeholder="U0123456789 or your name" required>
       <small class="hint">In Slack: click your profile → ••• → Copy member ID.</small>
     </label>
     <button class="button" id="login-start-btn" type="submit">send code in Slack</button>
@@ -2531,12 +2555,12 @@ function cardTabContent(): string {
   </figure>
   <div class="card-tab-action">
     <a class="button card-tab-cta" href="/card/find-slack">open your card maker</a>
-    <p class="card-tab-hint">sign in with Hack Club Auth, or use a Slack code as a backup. every generated card gets a public random 4-digit link.</p>
+    <p class="card-tab-hint">sign in with Hack Club Auth, or use a Slack code as a backup. every card gets a private random link only you have.</p>
   </div>
   <div class="card-tab-steps">
     <div class="card-tab-step">
       <h2>pick your notes</h2>
-      <p>we show every note you received. untick any you don't want on the card, and put the rest in the order you like.</p>
+      <p>we show every note you've received so far — untick any you don't want on the card, and put the rest in the order you like. cards unlock once notes are delivered.</p>
     </div>
     <div class="card-tab-step">
       <h2>choose a style</h2>
@@ -2962,6 +2986,10 @@ export async function handleSiteRequest(
     return redirect('/#card')
   }
   if (method === 'GET' && pathname === '/card/find-slack') {
+    // A maker who is already signed in (from an old tab, or a link off the
+    // /notes page) should land in their maker, not be asked to sign in again.
+    const session = await currentCardSession(env, request)
+    if (session) return redirect(`/card/${session.userId}`)
     return html(renderCardFindSlackPage(oauthErrorText(url.searchParams.get('oauth_error'))))
   }
   if (method === 'GET' && pathname === '/notes') {
@@ -2990,7 +3018,7 @@ export async function handleSiteRequest(
         const ip = clientIp(request)
         const misses = await countRateEvent(env, 'card_miss_ip', ip, HOUR_MS)
         if (misses >= CARD_MISSES_PER_IP_PER_HOUR) return agentResponse('page', ip)
-        return html('<main class="card-page-main card-narrow"><h1>card not found</h1></main>', 404)
+        return errorPage('card not found', 'that card link is wrong or expired. ask whoever sent it to check it.', 404)
       }
       notifyCardHit(
         env,
@@ -3026,14 +3054,15 @@ export async function handleSiteRequest(
       })
     } catch (err) {
       if (err instanceof RenderBusyError) {
-        return html(
-          '<main class="card-page-main card-narrow"><h1>lots of cards are printing right now. try again in a minute</h1></main>',
+        return errorPage(
+          'the printers are busy',
+          'lots of cards are printing right now. try again in a minute.',
           503,
           { 'retry-after': '30' }
         )
       }
       console.error('card pdf failed', String(err))
-      return html('<main class="card-page-main card-narrow"><h1>could not open that card</h1></main>', 500)
+      return errorPage('could not open that card', 'something went wrong making this card. try again in a minute.', 500)
     }
   }
   const cardMatch = pathname.match(/^\/card\/([A-Za-z0-9]+)$/)
@@ -3087,6 +3116,12 @@ export async function handleSiteRequest(
       }
       return handleAdminApi(request, url, env, session)
     }
+  }
+  // The worker behind this router only answers /slack/*, /img/* and
+  // /status.json. Anything else that reaches the end is a link someone
+  // mistyped, so it gets the styled dead end instead of bare plaintext.
+  if (!pathname.startsWith('/slack/') && !pathname.startsWith('/img/') && pathname !== '/status.json') {
+    return errorPage('page not found', 'that link does not exist. head back to the start.', 404)
   }
   return null
 }
