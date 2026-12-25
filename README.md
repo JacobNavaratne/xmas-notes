@@ -244,7 +244,7 @@ delivery is still separate, no group DM. the app home bulk tab shows the groups 
 
 ### Fonts + Assets
 
-- **Zarathustra** - SIL Open Font License 1.1, Copyright (c) 2016 by Lorene Ceccon, [License File](https://github.com/JacobNavaratne/xmas-notes/site/card/fonts/Zarathustra-OFL.md)
-- **Allo** - SIL Open Font License 1.1, Copyright 2026 Josh Puckett, Also carries the 2016 Inter Project Authors notice, [License File](https://github.com/JacobNavaratne/xmas-notes/site/fonts/Allo-OFL.txt)
-- **Noto Sans** - SIL Open Font License 1.1, Copyright 2022 The Noto Project Authors, [License File](https://github.com/JacobNavaratne/xmas-notes/site/card/fonts/NotoSans-OFL.md)
-- **Noto Emoji** - SIL Open Font License 1.1, Copyright 2013 Google LLC, [License File](https://github.com/JacobNavaratne/xmas-notes/site/card/fonts/NotoEmojis-OFL.md)
+- **Zarathustra** - SIL Open Font License 1.1, Copyright (c) 2016 by Lorene Ceccon, [License File](https://github.com/JacobNavaratne/xmas-notes/tree/main/site/card/fonts/Zarathustra-OFL.md)
+- **Allo** - SIL Open Font License 1.1, Copyright 2026 Josh Puckett, Also carries the 2016 Inter Project Authors notice, [License File](https://github.com/JacobNavaratne/xmas-notes/tree/main/site/fonts/Allo-OFL.txt)
+- **Noto Sans** - SIL Open Font License 1.1, Copyright 2022 The Noto Project Authors, [License File](https://github.com/JacobNavaratne/xmas-notes/tree/main/site/card/fonts/NotoSans-OFL.md)
+- **Noto Emoji** - SIL Open Font License 1.1, Copyright 2013 Google LLC, [License File](https://github.com/JacobNavaratne/xmas-notes/tree/main/site/card/fonts/NotoEmojis-OFL.md)
