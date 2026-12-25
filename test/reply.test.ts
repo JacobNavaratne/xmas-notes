@@ -239,6 +239,37 @@ describe('submitting a reply', () => {
     expect(posted.some((p) => p.channel === 'C_REV')).toBe(true)
   })
 
+  test('choosing "open" on a named note signs the reply with the replier', async () => {
+    const { env } = setup()
+    const id = await sentAnonymousNote(env, { anonymous: 0 })
+    const payload = replyPayload(id, 'thanks, it was you all along!')
+    payload.view.state.values.block_response_mode = { mode: { selected_option: { value: 'open' } } }
+    await submitReply(env, payload, ctx())
+    await flush()
+
+    const row = await replyRow(env, id)
+    expect(row.anonymous).toBe(0)
+
+    // Delivered to the original sender, the open reply names its writer.
+    const [message] = buildDeliveryMessages([row] as any)
+    const fromLine = (message as any).blocks
+      .flatMap((b: any) => b.elements ?? [])
+      .map((e: any) => e.text)
+      .find((t: string) => t?.includes('wrote back about your note'))
+    expect(fromLine).toContain('<@' + RECIP + '>')
+  })
+
+  test('a crafted "open" mode cannot unmask a reply to an anonymous note', async () => {
+    const { env } = setup()
+    const id = await sentAnonymousNote(env)
+    const payload = replyPayload(id, 'sneaky reply')
+    payload.view.state.values.block_response_mode = { mode: { selected_option: { value: 'open' } } }
+    await submitReply(env, payload, ctx())
+    await flush()
+    const row = await replyRow(env, id)
+    expect(row.anonymous).toBe(1)
+  })
+
   test('the replier is asked about AI review only once', async () => {
     const { env } = setup()
     const id = await sentAnonymousNote(env)

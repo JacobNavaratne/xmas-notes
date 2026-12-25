@@ -131,8 +131,14 @@ async function sentNote(
   return id
 }
 
-function presetAction(env: any, id: number, preset: 'response_thanks' | 'response_wish', actor = RECIP) {
-  return handleResponsePreset(env, actor, { action_id: preset, value: String(id) } as any, ctx())
+function presetAction(
+  env: any,
+  id: number,
+  preset: 'response_thanks' | 'response_wish',
+  actor = RECIP,
+  mode?: 'anon' | 'open'
+) {
+  return handleResponsePreset(env, actor, { action_id: preset, value: String(id) } as any, ctx(), mode)
 }
 
 beforeEach(() => {
@@ -343,7 +349,7 @@ describe('preset responses', () => {
     await presetAction(env, id, 'response_wish')
     await Promise.all(waits)
     const dm = posted.find((p) => p.channel === `D-${SANTA}`)!
-    expect(dm.text).toContain(M.responseWishText)
+    expect(dm!.text).toContain(M.responseWishText)
     expect((sqlite.query('SELECT wish_back_at FROM notes WHERE id = ?').get(id) as any).wish_back_at).toBeTruthy()
     expect(aiCalls).toBe(0)
   })
@@ -441,5 +447,53 @@ describe('free text from the response modal', () => {
     expect(reply.sender_id).toBe(RECIP)
     expect(reply.recipient_id).toBe(SANTA)
     expect(reply.status).toBe('pending')
+  })
+})
+
+describe('signed responses (anon vs open)', () => {
+  test('a named-note modal asks how to sign it; an anonymous one never does', async () => {
+    const { env } = setup()
+    const named = await sentNote(env, { anonymous: false })
+    await openResponseModal(env, RECIP, String(named), 'trig')
+    const namedView = views[0] as any
+    const radioBlock = namedView.blocks.find((b: any) => b.block_id === 'block_response_mode')
+    expect(radioBlock).toBeTruthy()
+    expect(radioBlock.element.initial_option.value).toBe('anon')
+    expect(radioBlock.element.options.map((o: any) => o.value)).toEqual(['anon', 'open'])
+    expect(namedView.blocks[0].elements[0].text).toBe(M.responseIntroNamed)
+
+    views.length = 0
+    const anon = await sentNote(env, { anonymous: true })
+    await openResponseModal(env, RECIP, String(anon), 'trig')
+    const anonView = views[0] as any
+    expect(anonView.blocks.find((b: any) => b.block_id === 'block_response_mode')).toBeUndefined()
+    expect(anonView.blocks[0].elements[0].text).toBe(M.responseIntro)
+  })
+
+  test('an open preset signs itself with the replier; an anonymous one never does', async () => {
+    const { env } = setup()
+    const named = await sentNote(env, { anonymous: false })
+    await presetAction(env, named, 'response_thanks', RECIP, 'open')
+    await Promise.all(waits)
+    const dm = posted.find((p) => p.channel === `D-${SANTA}`)
+    expect(dm!.text).toContain('<@' + RECIP + '>')
+
+    posted.length = 0
+    const anon = await sentNote(env, { anonymous: true })
+    // Even a hand-crafted "open" mode cannot unmask an anonymous note.
+    await presetAction(env, anon, 'response_thanks', RECIP, 'open')
+    await Promise.all(waits)
+    const anonDm = posted.find((p) => p.channel === `D-${SANTA}`)
+    expect(anonDm!.text).not.toContain('<@' + RECIP + '>')
+    expect(anonDm!.text).toContain(M.responseReceived)
+  })
+
+  test('an anonymous default stays anonymous when the radio is left alone', async () => {
+    const { env } = setup()
+    const named = await sentNote(env, { anonymous: false })
+    await presetAction(env, named, 'response_thanks')
+    await Promise.all(waits)
+    const dm = posted.find((p) => p.channel === `D-${SANTA}`)
+    expect(dm!.text).not.toContain('<@' + RECIP + '>')
   })
 })

@@ -14,7 +14,10 @@ import { countCaps, countPair, getNote, insertNote, type Note } from './notes'
 import { ensurePerson, getPerson } from './people'
 import { getNumberSetting } from './settings'
 import { openView } from './slack'
+import { userDisplayMrkdwn } from './users'
 import { BODY_MAX, afterNoteInserted, aiOptInModal } from './flow-send'
+import { responseModeFromView } from './flow-response'
+import { recipientLabelForSender } from './reply-visibility'
 
 export function replyComposeModal(note: Note): Record<string, unknown> {
   return modal({
@@ -84,6 +87,10 @@ export async function submitReply(
   if (!note || note.recipient_id !== userId || note.status !== 'sent') {
     errors.block_reply_body = M.replyErrGone
   }
+  // Anonymous by default. An open response is only offered where it makes
+  // sense — on a note whose sender the recipient already knows — and only
+  // honoured there, however a client fashions its payload.
+  const open = (note?.anonymous ?? 1) !== 1 && responseModeFromView(payload.view) === 'open'
 
   const { person: sender } = await ensurePerson(env.DB, userId)
   if (!errors.block_reply_body) {
@@ -95,10 +102,13 @@ export async function submitReply(
   if (recipientId && !errors.block_reply_body) {
     const recipient = await getPerson(env.DB, recipientId)
     if (recipient?.opted_out) {
-      // Never name the original sender here: a validation error is still a
-      // sender-facing message, and would undo the anonymous note.
+      // An anonymous reply must not name the original sender; an open reply
+      // is only possible where the replier already knows who that is.
       errors.block_reply_body = fmt(M.errRecipientOptedOut, {
-        recipient: M.replyRecipientLabel,
+        recipient: recipientLabelForSender(
+          { reply_to: noteId, anonymous: open ? 0 : 1 },
+          await userDisplayMrkdwn(env, recipientId)
+        ),
       })
     }
   }
@@ -138,8 +148,8 @@ export async function submitReply(
     return { response_action: 'errors', errors }
   }
 
-  // A reply is always anonymous, whoever the settings allow to send: the
-  // recipient of an anonymous note never learns who wrote back.
+  // Anonymous by default: the replier's signing choice only applies to a
+  // named original. The demo flag rides the ordinary pipeline.
   const demo = await inDemo(env, sender)
   let replyId: number
   try {
@@ -147,7 +157,7 @@ export async function submitReply(
       sender_id: userId,
       recipient_id: recipientId as string,
       body,
-      anonymous: true,
+      anonymous: !open,
       replyTo: noteId,
       demo,
     })

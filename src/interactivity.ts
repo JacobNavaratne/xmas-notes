@@ -75,7 +75,7 @@ import {
   submitSendDmMode,
 } from './senddm'
 import { runThanks, openWishBack, submitWishBack } from './flow-thanks'
-import { handleResponsePreset, openResponseModal } from './flow-response'
+import { handleResponsePreset, openResponseModal, responseModeFromView } from './flow-response'
 import { openWithdrawModal, submitWithdraw } from './flow-withdraw'
 import { openEditModal, submitEdit } from './flow-edit'
 import { adminPingModal, submitAdminPing } from './ping'
@@ -101,7 +101,15 @@ export async function handleInteractivity(
       // deferred path. The claim is a single DB write; the send waits.
       if (action?.action_id === 'response_thanks' || action?.action_id === 'response_wish') {
         try {
-          return await handleResponsePreset(env, payload.user.id, action, ctx)
+          // The modal's radio travels with the button payload, so a preset can
+          // respect the signing choice made before the tap.
+          return await handleResponsePreset(
+            env,
+            payload.user.id,
+            action,
+            ctx,
+            responseModeFromView(payload.view)
+          )
         } catch (err) {
           log('action failed', err)
           return {}
