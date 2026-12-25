@@ -189,17 +189,21 @@ describe('the reply button', () => {
     expect(JSON.stringify(views[0]!.blocks)).toContain(M.replyIntro)
   })
 
-  test('nobody else, and no other note, gets a composer', async () => {
+  test('nobody else and no unsent note gets a composer; a named note does now', async () => {
     const { env } = setup()
     const id = await sentAnonymousNote(env)
     const named = await sentAnonymousNote(env, { anonymous: 0 })
     const pending = await sentAnonymousNote(env, { status: 'pending' })
 
     await openReply(env, BYSTANDER, String(id), 'trig') // not the recipient
-    await openReply(env, RECIP, String(named), 'trig') // not anonymous
     await openReply(env, RECIP, String(pending), 'trig') // not sent yet
     await openReply(env, RECIP, 'junk', 'trig') // not an id
     expect(views).toHaveLength(0)
+
+    // A named note can be answered anonymously too, since the response button
+    // sits under every delivered note now.
+    await openReply(env, RECIP, String(named), 'trig')
+    expect(views).toHaveLength(1)
   })
 
   test('the composer carries no recipient picker and no anon checkbox', async () => {
@@ -257,7 +261,7 @@ describe('submitting a reply', () => {
     expect(await replyRow(env, id)).toBeNull()
   })
 
-  test('a note that is gone, not anonymous, or not yours cannot be replied to', async () => {
+  test('a note that is gone or not yours cannot be replied to; a named one can', async () => {
     const { env } = setup()
     const id = await sentAnonymousNote(env)
     const named = await sentAnonymousNote(env, { anonymous: 0 })
@@ -266,8 +270,10 @@ describe('submitting a reply', () => {
     const stranger = await submitReply(env, replyPayload(id, 'hi', BYSTANDER), ctx())
     expect((stranger as any).errors.block_reply_body).toBe(M.replyErrGone)
 
+    // A named note can be answered anonymously too: the response button sits
+    // under every delivered note now.
     const notAnon = await submitReply(env, replyPayload(named, 'hi'), ctx())
-    expect((notAnon as any).errors.block_reply_body).toBe(M.replyErrGone)
+    expect((notAnon as any).errors).toBeUndefined()
 
     const gone = await submitReply(env, replyPayload(withdrawn, 'hi'), ctx())
     expect((gone as any).errors.block_reply_body).toBe(M.replyErrGone)

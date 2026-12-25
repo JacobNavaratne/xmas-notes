@@ -1,8 +1,8 @@
-// Flow: reply anonymously to a note you received. Every anonymous note in a
-// delivery DM carries a "reply anonymously" button; the reply is a new note
-// addressed to the original sender, forced anonymous, routed through the
-// same review pipeline as any note. Nobody learns who replied, and the
-// replier still does not know who sent the original.
+// Flow: respond to a note you received, from the "send a response" button in
+// the delivery DM. Every delivered note carries exactly one such button; the
+// response is a new note addressed to the original sender, forced anonymous,
+// routed through the same review pipeline as any note. Nobody learns who
+// replied, and the replier still does not know who sent the original.
 
 import type { Env } from './config'
 import { logDebug } from './debug'
@@ -39,8 +39,9 @@ export function replyComposeModal(note: Note): Record<string, unknown> {
   })
 }
 
-// The button under an anonymous delivery: only the person it was delivered
-// to gets a composer, and only while the note is still a sent anonymous one.
+// The button under a delivered note: only the person it was delivered to gets
+// a composer, and only while the note is still a sent one. The response is
+// always anonymous, so a named note can be answered anonymously too.
 export async function openReply(
   env: Env,
   actorId: string,
@@ -51,7 +52,7 @@ export async function openReply(
   if (!Number.isFinite(noteId) || noteId <= 0) return
   const note = await getNote(env.DB, noteId)
   if (!note || note.recipient_id !== actorId) return
-  if (note.status !== 'sent' || !note.anonymous) return
+  if (note.status !== 'sent') return
   await openView(env, actorId, replyComposeModal(note), trigger)
 }
 
@@ -80,7 +81,7 @@ export async function submitReply(
   const note = Number.isFinite(noteId) && noteId > 0 ? await getNote(env.DB, noteId) : null
   // The note can change between the button click and the submit: retracted,
   // or the modal replayed by a stale client. Refuse rather than guess.
-  if (!note || note.recipient_id !== userId || note.status !== 'sent' || !note.anonymous) {
+  if (!note || note.recipient_id !== userId || note.status !== 'sent') {
     errors.block_reply_body = M.replyErrGone
   }
 

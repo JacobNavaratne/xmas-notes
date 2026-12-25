@@ -44,20 +44,19 @@ function fromLine(note: Note): Block {
 
 function noteBlocks(note: Note): Block[] {
   const blocks = [divider(), ...quotedSections(note.body, note.bulk === 1 ? note.recipient_id : undefined), fromLine(note)]
-  // One "reply anonymously" button per anonymous note, right under it, so a
-  // delivery carrying several notes never leaves the reply target ambiguous.
-  // The reply rides the same review pipeline as any note.
-  if (note.anonymous) {
-    blocks.push(
-      actions(
-        button({
-          action_id: 'note_reply',
-          text: M.replyButton,
-          value: String(note.id),
-        })
-      )
+  // One "send a response" button per note, right under it, so a delivery
+  // carrying several notes never leaves the target ambiguous. The response is
+  // anonymous either way: a canned preset goes out at once, written responses
+  // ride the ordinary review pipeline.
+  blocks.push(
+    actions(
+      button({
+        action_id: 'note_response',
+        text: M.responseButton,
+        value: String(note.id),
+      })
     )
-  }
+  )
   return blocks
 }
 
@@ -100,31 +99,21 @@ export function buildDeliveryMessages(
       ? section(total === 1 ? M.deliveryOne : fmt(M.deliveryMany, { n: total }))
       : section(M.deliveryContinued)
     const blocks: Block[] = [head, ...group.flatMap((n) => noteBlocks(n))]
-    // One anonymous thank-you per message, covering every note it carried,
-    // plus one "View images" button when any note in it has attachments.
+    // One "view images" button when any note in it has attachments. The old
+    // message-level thanks/wish buttons moved into the per-note response
+    // modal as anonymous instant presets.
     const withImages = group.filter((n) => imagesFor(n).length > 0)
-    const buttons = [
-      button({
-        action_id: 'note_thanks',
-        text: M.thanksButton,
-        value: group.map((n) => n.id).join(','),
-      }),
-      button({
-        action_id: 'note_wish_back',
-        text: M.wishBackButton,
-        value: group.map((n) => n.id).join(','),
-      }),
-    ]
     if (withImages.length > 0) {
-      buttons.push(
-        button({
-          action_id: 'note_images',
-          text: M.viewImagesButton,
-          value: withImages.map((n) => n.id).join(','),
-        })
+      blocks.push(
+        actions(
+          button({
+            action_id: 'note_images',
+            text: M.viewImagesButton,
+            value: withImages.map((n) => n.id).join(','),
+          })
+        )
       )
     }
-    blocks.push(actions(...buttons))
     if (last) {
       blocks.push(context(M.deliveryClosing))
       blocks.push(context(M.creditLine))

@@ -75,6 +75,7 @@ import {
   submitSendDmMode,
 } from './senddm'
 import { runThanks, openWishBack, submitWishBack } from './flow-thanks'
+import { handleResponsePreset, openResponseModal } from './flow-response'
 import { openWithdrawModal, submitWithdraw } from './flow-withdraw'
 import { openEditModal, submitEdit } from './flow-edit'
 import { adminPingModal, submitAdminPing } from './ping'
@@ -95,6 +96,17 @@ export async function handleInteractivity(
     if (payload.type === 'block_actions') {
       const action = payload.actions?.[0]
       const trigger = payload.trigger_id ?? payload.interactivity_pointer ?? ''
+      // A response preset tap must answer Slack synchronously with
+      // response_action: clear (it closes the modal), so it bypasses the
+      // deferred path. The claim is a single DB write; the send waits.
+      if (action?.action_id === 'response_thanks' || action?.action_id === 'response_wish') {
+        try {
+          return await handleResponsePreset(env, payload.user.id, action, ctx)
+        } catch (err) {
+          log('action failed', err)
+          return {}
+        }
+      }
       // Logged after the fact so the log itself never delays the modal.
       ctx.waitUntil(
         dispatchAction(env, payload)
@@ -236,7 +248,11 @@ async function dispatchAction(env: Env, payload: any): Promise<void> {
     case 'note_wish_back':
       return openWishBack(env, actor, String(action.value ?? ''), trigger)
     case 'note_reply':
+      // Messages delivered before the single response button still carry this
+      // one; it opens the plain reply composer.
       return openReply(env, actor, String(action.value ?? ''), trigger)
+    case 'note_response':
+      return openResponseModal(env, actor, String(action.value ?? ''), trigger)
     case 'note_images':
       return openImagesModal(env, actor, String(action.value ?? ''), trigger)
     case 'admin_send_dm':
