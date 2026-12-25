@@ -234,6 +234,11 @@
 
   function initAppPage() {
     var body = $('notes-body')
+    // The body starts empty, so every failure needs something to say: a
+    // network hiccup or a server error would otherwise leave "your notes"
+    // above a blank page.
+    body.innerHTML = '<section class="notes-locked"><div class="notes-locked-emoji" aria-hidden="true">⏳</div>' +
+      '<h2>loading your notes…</h2></section>'
     fetch('/api/notes/mine').then(function (res) {
       if (res.status === 401) {
         window.location.reload()
@@ -241,7 +246,11 @@
       }
       return res.json()
     }).then(function (data) {
-      if (!data || !data.ok) return
+      if (!data || !data.ok) {
+        body.innerHTML = '<section class="notes-locked"><div class="notes-locked-emoji" aria-hidden="true">😢</div>' +
+          '<h2>could not load your notes</h2><p>refresh the page, or sign in again.</p></section>'
+        return
+      }
       $('notes-who').textContent = data.user && data.user.name
         ? 'notes for ' + data.user.name
         : 'your notes'
@@ -298,6 +307,9 @@
       }
       track.addEventListener('scroll', onScroll, { passive: true })
       activate(0)
+    }).catch(function () {
+      body.innerHTML = '<section class="notes-locked"><div class="notes-locked-emoji" aria-hidden="true">😢</div>' +
+        '<h2>could not load your notes</h2><p>refresh the page, or sign in again.</p></section>'
     })
 
     $('notes-logout').addEventListener('click', function () {

@@ -893,6 +893,11 @@
         actions.push({ label: 'Reject…', cls: 'btn-danger', onClick: () => openRejectModal(n, 'note') })
       }
       if (n.status === 'approved') actions.push({ label: 'Retract…', cls: 'btn-danger', onClick: () => openRetractModal(n) })
+      // The AI can auto-approve or auto-reject; when it got one wrong this is
+      // the only way back to a human decision.
+      if ((n.status === 'approved' || n.status === 'rejected') && (n.ai_decision === 'approved' || n.ai_decision === 'rejected')) {
+        actions.push({ label: 'Return to manual review', cls: 'btn-secondary', onClick: () => doNoteAction(n.id, 'return_to_manual') })
+      }
     } else {
       actions.push({ label: `Open bulk group #${n.bulk_group}`, cls: 'btn-secondary', onClick: () => { closeModal(); state.section = 'bulk'; render() } })
     }
@@ -998,6 +1003,8 @@
       if (g.status === 'pending_review') {
         actions.push(`<button class="btn btn-primary btn-sm" data-bulk-approve="${g.id}">Approve all ${g.note_count}</button>`)
         actions.push(`<button class="btn btn-danger btn-sm" data-bulk-reject="${g.id}">Reject all ${g.note_count}</button>`)
+      } else if (ai && (g.status === 'approved' || g.status === 'rejected') && (ai.ai_decision === 'approved' || ai.ai_decision === 'rejected')) {
+        actions.push(`<button class="btn btn-secondary btn-sm" data-bulk-manual="${g.id}">Return to manual review</button>`)
       }
       return `<div class="card bulk-card">
         <div class="bulk-head">
@@ -1034,6 +1041,11 @@
       const g = state.data.bulkGroups.find((x) => String(x.id) === b.dataset.bulkReject)
       if (g) openRejectModal(g, 'bulk')
     }))
+    document.querySelectorAll('[data-bulk-manual]').forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true
+      try { await post(`/admin/api/bulk/${b.dataset.bulkManual}/return_to_manual`); toast('Back in manual review'); await reload() }
+      catch (err) { toast(err.message, true); b.disabled = false }
+    }))
   }
 
   function filteredPeople(d) {
@@ -1042,7 +1054,6 @@
     return (d.people || []).filter((p) => [p.label, p.user_id, p.banned_reason].filter(Boolean).join(' ').toLowerCase().includes(q))
   }
   function viewPeople(d) {
-    const owner = d.user && d.user.isOwner ? null : null
     const rows = filteredPeople(d)
     return `
       <div class="toolbar">
@@ -1051,7 +1062,7 @@
       </div>
       <div class="table-wrap">
         ${rows.length === 0 ? '<div class="empty-state">Nobody matches that search.</div>' : `<table class="data"><thead><tr><th>Person</th><th>Flags</th><th>First seen</th><th>Actions</th></tr></thead><tbody>${rows.slice(0, ROW_CAP).map((p) => {
-          const owner = p.user_id === 'U0AEYDUCLKF'
+          const owner = p.is_owner
           const flags = [
             p.is_admin ? '<span class="badge badge-green">Admin</span>' : '',
             owner ? '<span class="badge badge-gold">Owner</span>' : '',

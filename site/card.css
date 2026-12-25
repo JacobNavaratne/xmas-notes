@@ -266,7 +266,6 @@ body.card-page.card-modal-open { overflow: hidden; }
 }
 .card-note-to { color: var(--text); font-weight: 600; }
 .card-note-status { border: 1px solid var(--line); border-radius: 999px; padding: 0.02rem 0.4rem; font-size: 0.68rem; }
-.card-note-status.is-live { color: var(--accent); border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); }
 .card-note-status.is-off { color: var(--muted); }
 .card-note-status.is-edit { color: var(--accent); border-style: dashed; }
 .card-note-edit-btn { flex: 0 0 auto; margin-top: 0.1rem; cursor: pointer; }

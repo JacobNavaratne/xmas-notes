@@ -169,7 +169,6 @@
     }
     box.innerHTML = state.notes
       .map((n) => {
-        const live = LIVE.has(n.status)
         const checked = state.selected.has(n.id) ? ' checked' : ''
         const from = n.sender ? `<span class="card-note-to">from ${esc(n.sender)}</span>` : ''
         const anon = n.anonymous ? ' <span class="card-note-status">anon</span>' : ''
@@ -177,8 +176,14 @@
           editOf(n.id) && editOf(n.id) !== (n.body || '')
             ? ' <span class="card-note-status is-edit">edited for the card</span>'
             : ''
+        // The maker only ever lists delivered notes, so the status pill says
+        // nothing on every row — show it only for an unexpected status.
+        const status =
+          n.status && n.status !== 'sent'
+            ? ` <span class="card-note-status is-off">${esc(statusLabel(n.status))}</span>`
+            : ''
         const editing = state.editing === n.id
-        return `<div class="card-note-row"><label class="card-note-main"><input type="checkbox" data-note-id="${esc(n.id)}"${checked}><span class="card-note-text"><span class="card-note-meta">${from}${anon}${edited}<span class="card-note-status ${live ? 'is-live' : 'is-off'}">${esc(statusLabel(n.status))}</span></span><span class="card-note-body">${esc(n.body || '')}</span></span></label><button type="button" class="btn-mini card-note-edit-btn" data-note-edit="${esc(n.id)}">${editing ? 'done' : 'edit'}</button></div>${editing ? `<div class="card-note-editor"><textarea data-note-text="${esc(n.id)}" maxlength="2000" rows="4" placeholder="write how this note should read on your card…">${esc(editOf(n.id) || n.body || '')}</textarea><small>only changes this card — the note itself stays as it was sent.</small></div>` : ''}`
+        return `<div class="card-note-row"><label class="card-note-main"><input type="checkbox" data-note-id="${esc(n.id)}"${checked}><span class="card-note-text"><span class="card-note-meta">${from}${anon}${edited}${status}</span><span class="card-note-body">${esc(n.body || '')}</span></span></label><button type="button" class="btn-mini card-note-edit-btn" data-note-edit="${esc(n.id)}">${editing ? 'done' : 'edit'}</button></div>${editing ? `<div class="card-note-editor"><textarea data-note-text="${esc(n.id)}" maxlength="2000" rows="4" placeholder="write how this note should read on your card…">${esc(editOf(n.id) || n.body || '')}</textarea><small>only changes this card — the note itself stays as it was sent.</small></div>` : ''}`
       })
       .join('')
     box.querySelectorAll('input[data-note-id]').forEach((input) => {

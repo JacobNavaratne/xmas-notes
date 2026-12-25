@@ -110,7 +110,28 @@
       setTimeout(() => btn.classList.remove('copied'), 1400)
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done).catch(() => {})
+      navigator.clipboard.writeText(text).then(done).catch(fallback)
+    } else {
+      fallback()
+    }
+    // Older browsers and denied permissions get the textarea path; if even
+    // that fails, say so instead of leaving a button that silently does
+    // nothing.
+    function fallback() {
+      const area = document.createElement('textarea')
+      area.value = text
+      area.setAttribute('readonly', '')
+      area.style.position = 'fixed'
+      area.style.opacity = '0'
+      document.body.appendChild(area)
+      area.select()
+      let ok = false
+      try { ok = document.execCommand('copy') } catch (err) { ok = false }
+      area.remove()
+      if (ok) { done(); return }
+      btn.classList.add('copy-failed')
+      btn.setAttribute('title', 'couldn’t copy — select it by hand')
+      setTimeout(() => btn.classList.remove('copy-failed'), 1400)
     }
   })
 
