@@ -34,6 +34,9 @@ const DRAFTS = {
   bulkApplyReasonHint: 'Optional — it helps the admins decide.',
   bulkApplySend: 'Send application',
   bulkApplyDm: ':mailbox_with_mail: <@{user}> applied for bulk access',
+  bulkApplyNoReason: 'no reason given',
+  bulkApplyCardHint:
+    'approving adds them to the bulk access list; either way they get a DM with the outcome.',
   bulkApplyRate: 'You already applied recently. Give the admins a moment to catch up.',
   bulkAppApprove: 'Approve',
   bulkAppReject: 'Reject',
@@ -393,7 +396,13 @@ const DRAFTS = {
   responseButton: 'send a response',
   responseModalTitle: 'Send a response',
   responseIntro:
-    'Every response is anonymous both ways: they will never know who responded, and for an anonymous note you never knew who they were. Pick a quick response, or write your own below — written ones are reviewed like any note before they are delivered.',
+    'Your response goes to an anonymous sender — they will never learn who you are either. Pick a quick response below, or write your own: written ones are reviewed like any note before they are delivered.',
+  responseIntroNamed:
+    'You know who sent this note, so choose how your response is signed below. Pick a quick response or write your own: written ones are reviewed like any note before they are delivered.',
+  responseModeLabel: 'Signed as',
+  responseModeAnon: 'Anonymous — they will not know it was you',
+  responseModeOpen: 'Open — they will see it was you',
+  responseReceivedOpen: '<@{sender}> wrote back about your note:',
   responseThanksButton: 'thanks',
   responseWishButton: 'wish em back',
   responseWriteLabel: 'Or write your own',
@@ -409,7 +418,9 @@ const DRAFTS = {
   replyErrTooLong: 'Keep the reply under {max} characters.',
   replyErrGone: 'That note is gone, so it cannot be replied to.',
   deliveryFromReply: 'in reply to a note you sent',
+  deliveryFromReplyOpen: '<@{sender}> wrote back about your note',
   cardReplyContext: 'this is an anonymous reply to note #{id} — the recipient wrote back',
+  cardReplyContextOpen: 'this is an open reply to note #{id} — the recipient signed it with their name',
   autoAddedToChannel:
     'hey I added you to <#{help_channel}> - you can leave if you want but it should help :)',
   phantomIntro:

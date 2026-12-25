@@ -262,7 +262,13 @@ export default {
   responseButton: "send a response",
   responseModalTitle: "Send a response",
   responseIntro:
-    "every response is anonymous both ways: they will never know who responded, and for an anonymous note you never knew who they were. pick a quick response, or write your own below — written ones are reviewed like any note before they are delivered.",
+    "your response goes to an anonymous sender - they won't learn who you are either. pick a quick response below, or write your own: written ones are reviewed like any note before they are delivered.",
+  responseIntroNamed:
+    "you know who sent this note, so choose how your response is signed below. pick a quick response or write your own: written ones are reviewed like any note before they are delivered.",
+  responseModeLabel: "Signed as",
+  responseModeAnon: "anonymous - they will not know it was you",
+  responseModeOpen: "open - they will see it was you",
+  responseReceivedOpen: "<@{sender}> wrote back about your note:",
   responseThanksButton: "thanks",
   responseWishButton: "wish em back",
   responseWriteLabel: "Or write your own",
@@ -278,7 +284,9 @@ export default {
   replyErrTooLong: "keep the reply under {max} characters.",
   replyErrGone: "that note is gone, so it cannot be replied to.",
   deliveryFromReply: "in reply to a note you sent",
+  deliveryFromReplyOpen: "<@{sender}> wrote back about your note",
   cardReplyContext: "this is an anonymous reply to note #{id} - the recipient wrote back",
+  cardReplyContextOpen: "this is an open reply to note #{id} - the recipient signed it with their name",
   autoAddedToChannel:
     "hey I added you to <#{help_channel}> - you can leave if you want but it should help :)",
   phantomIntro: "this is a *phantom review*: a rehearsal. nothing was queued, and nobody will receive anything. here is exactly what would have happened with your note:",
@@ -561,6 +569,9 @@ export default {
   bulkApplyReasonHint: "optional - it helps the admins decide.",
   bulkApplySend: "Send application",
   bulkApplyDm: ":mailbox_with_mail: <@{user}> applied for bulk access",
+  bulkApplyNoReason: "no reason given",
+  bulkApplyCardHint:
+    "approving adds them to the bulk access list; either way they get a dm with the outcome.",
   bulkApplyRate: "you already applied recently. give the admins a moment to catch up.",
   bulkAppApprove: "Approve",
   bulkAppReject: "Reject",

@@ -7,8 +7,8 @@
 
 import type { Env } from './config'
 import { logDebug } from './debug'
-import { actions, button, context, divider, input, modal, richTextInput, type Block } from './blocks'
-import { M } from './messages'
+import { actions, button, context, divider, input, modal, radio, richTextInput, type Block } from './blocks'
+import { M, fmt } from './messages'
 import { getNote, claimThanks, claimWishBack, type Note } from './notes'
 import { getPerson } from './people'
 import { writeAudit } from './audit'
@@ -33,11 +33,43 @@ function presetButtons(id: number): Block[] {
 }
 
 // The modal reuses the reply composer's callback and block ids, so a written
-// response goes through submitReply unchanged: same caps, same review, same
-// anonymity. The input is optional — a person who only wanted a preset
-// submits nothing and gets the ordinary "write something" nudge.
+// response goes through submitReply unchanged: same caps, same review. The
+// input is optional — a person who only wanted a preset submits nothing and
+// gets the ordinary "write something" nudge.
+// How a response is signed. Anonymous notes can only be answered anonymously
+// (the recipient never knew who sent it, so there is nothing to reveal), so
+// that modal never asks. On a named note the recipient knows the sender, and
+// the choice is real: sign anonymously, or sign openly so the original sender
+// sees who wrote back. `mode` arrives from the modal's radio (absent on
+// anonymous-note modals and older clients) and always falls back to anon.
+export type ResponseMode = 'anon' | 'open'
+
+export function responseModeFromView(view: any): ResponseMode {
+  const picked = String(
+    view?.state?.values?.block_response_mode?.mode?.selected_option?.value ?? ''
+  )
+  return picked === 'open' ? 'open' : 'anon'
+}
+
 export function responseModal(note: Note, opts: { presets: boolean } = { presets: true }): Record<string, unknown> {
-  const blocks: any[] = [context(M.responseIntro)]
+  const named = note.anonymous !== 1
+  const blocks: any[] = [context(named ? M.responseIntroNamed : M.responseIntro)]
+  if (named) {
+    blocks.push(
+      input({
+        block_id: 'block_response_mode',
+        label: M.responseModeLabel,
+        element: radio({
+          action_id: 'mode',
+          options: [
+            { text: M.responseModeAnon, value: 'anon' },
+            { text: M.responseModeOpen, value: 'open' },
+          ],
+          initial: 'anon',
+        }),
+      })
+    )
+  }
   if (opts.presets) {
     blocks.push(...presetButtons(note.id))
     blocks.push(divider())
@@ -85,20 +117,25 @@ export async function openResponseModal(
   logDebug(env.DB, 'response modal', `note=${noteId} presets=${presets ? 1 : 0}`).catch(() => {})
 }
 
-// A preset tap: claim, then send the canned line to the original sender
-// without ever naming the replier. The claim runs synchronously so a
-// double-click cannot double-send; the Slack send rides ctx.waitUntil.
+// A preset tap: claim, then send the canned line to the original sender —
+// anonymously, or with the replier's name when the modal's radio said open.
+// The claim runs synchronously so a double-click cannot double-send; the
+// Slack send rides ctx.waitUntil.
 export async function handleResponsePreset(
   env: Env,
   actorId: string,
   action: { action_id: string; value?: string },
-  ctx: ExecutionContext
+  ctx: ExecutionContext,
+  mode: ResponseMode = 'anon'
 ): Promise<Record<string, unknown>> {
   const noteId = Number(action.value)
   const preset = action.action_id === 'response_thanks' ? 'thanks' : action.action_id === 'response_wish' ? 'wish' : null
   if (!preset || !Number.isFinite(noteId) || noteId <= 0) return {}
   const note = await getNote(env.DB, noteId)
   if (!note || note.recipient_id !== actorId || note.status !== 'sent') return {}
+  // Open signing is only ever offered on named notes; a hand-crafted payload
+  // cannot switch it on for an anonymous one.
+  const signed: ResponseMode = note.anonymous === 1 ? 'anon' : mode
 
   const actor = await getPerson(env.DB, actorId)
   if (!actor || actor.banned || actor.opted_out) return {}
@@ -114,7 +151,7 @@ export async function handleResponsePreset(
   if (!claimed) return { response_action: 'clear' }
 
   ctx.waitUntil(
-    sendPreset(env, note, preset === 'thanks' ? PRESET_THANKS : PRESET_WISH)
+    sendPreset(env, note, preset === 'thanks' ? PRESET_THANKS : PRESET_WISH, actorId, signed)
       .then(() => logDebug(env.DB, 'response preset', `note=${noteId} kind=${preset} ok=1`))
       .catch((err) => {
         console.error('response preset failed', String(err))
@@ -127,14 +164,29 @@ export async function handleResponsePreset(
   return { response_action: 'clear' }
 }
 
-async function sendPreset(env: Env, note: Note, canned: string): Promise<void> {
+async function sendPreset(
+  env: Env,
+  note: Note,
+  canned: string,
+  replierId: string,
+  mode: ResponseMode
+): Promise<void> {
   const sender = await getPerson(env.DB, note.sender_id)
   if (sender?.opted_out) return
+  // An open preset signs itself with the replier's mention; an anonymous one
+  // never carries an identity.
+  const header =
+    mode === 'open'
+      ? fmt(M.responseReceivedOpen, { sender: replierId })
+      : M.responseReceived
   const dm = await openDm(env, note.sender_id)
   await postMessage(env, {
     channel: dm,
-    text: `${M.responseReceived} ${canned}`,
-    blocks: [{ type: 'section', text: { type: 'mrkdwn', text: M.responseReceived } }, { type: 'section', text: { type: 'mrkdwn', text: `*${canned}*` } }],
+    text: `${header} ${canned}`,
+    blocks: [
+      { type: 'section', text: { type: 'mrkdwn', text: header } },
+      { type: 'section', text: { type: 'mrkdwn', text: `*${canned}*` } },
+    ],
   })
 }
 

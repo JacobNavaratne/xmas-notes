@@ -32,10 +32,13 @@ const MESSAGE_CHARS_MAX = 20_000
 
 function fromLine(note: Note): Block {
   const emoji = kindEmoji(note.kind)
-  // An anonymous reply-back says what it is instead of pretending to be a
-  // fresh note: the person reading it sent the original.
+  // A reply says what it is instead of pretending to be a fresh note: the
+  // person reading it sent the original. An anonymous reply stays blind in
+  // both directions; an open one signs itself with the replier's name.
   const who = note.reply_to
-    ? M.deliveryFromReply
+    ? note.anonymous
+      ? M.deliveryFromReply
+      : fmt(M.deliveryFromReplyOpen, { sender: note.sender_id })
     : note.anonymous
       ? M.deliveryFromAnon
       : fmt(M.deliveryFrom, { sender: note.sender_id })
