@@ -638,6 +638,32 @@ export async function countSentForRecipient(
   return row?.n ?? 0
 }
 
+// Who has received the most notes. Only delivered notes count, so nobody can
+// see what is still waiting for them. Replies are left out: a reply's recipient
+// is the hidden author of an anonymous note, and a public count going up would
+// give them away. People who opted out are not listed.
+export interface RecipientTally {
+  user_id: string
+  total: number
+}
+
+export async function recipientTallies(db: D1Database, limit = 50): Promise<RecipientTally[]> {
+  const rows = await db
+    .prepare(
+      `SELECT n.recipient_id AS user_id, COUNT(*) AS total
+       FROM notes n
+       LEFT JOIN people p ON p.user_id = n.recipient_id
+       WHERE n.demo = 0 AND n.status = 'sent' AND n.reply_to IS NULL
+         AND COALESCE(p.opted_out, 0) = 0
+       GROUP BY n.recipient_id
+       ORDER BY total DESC, n.recipient_id
+       LIMIT ?1`
+    )
+    .bind(limit)
+    .all<RecipientTally>()
+  return rows.results ?? []
+}
+
 // Wipe the delivered history for one person. Destructive, admin only.
 export async function clearSentForRecipient(
   db: D1Database,
