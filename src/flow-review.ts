@@ -29,6 +29,7 @@ import { escapeNames } from './escape'
 import { refreshDigest } from './digest'
 import { republishHome } from './home'
 import { M, fmt } from './messages'
+import { approvedText } from './season'
 import {
   EDIT_MARKER,
   clearReviewDms,
@@ -196,7 +197,7 @@ export async function runApprove(
       )
       await postMessage(env, {
         channel: dmChannel,
-        text: fmt(M.senderApproved, { recipient: recipientName }),
+        text: approvedText(fresh, recipientName),
         thread_ts: fresh.sender_ts,
       })
     } catch (err) {

@@ -230,7 +230,11 @@
             ? 'submissions are not open yet.'
             : s.phase === 'closed'
               ? 'submissions are closed. notes are being checked and delivered.'
-              : 'submissions are open.'
+              : s.phase === 'finished'
+                ? 'christmas notes are finished for this year. you can still say thanks on a note you got.'
+                : s.phase === 'new year'
+                  ? 'new year notes are open until 1 January is over everywhere.'
+                  : 'submissions are open.'
       return `<p class="kicker">schedule</p><p class="stat-note">${esc(phaseText)}</p><div class="rows">${[
         row('submissions open', fmtDateTime(s.submissionsOpen)),
         row('submissions close', fmtDateTime(s.submissionsClose)),

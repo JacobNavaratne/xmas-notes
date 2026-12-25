@@ -40,7 +40,9 @@ function fromLine(note: Note): Block {
       ? M.deliveryFromReply
       : fmt(M.deliveryFromReplyOpen, { sender: note.sender_id })
     : note.anonymous
-      ? M.deliveryFromAnon
+      ? note.new_year
+        ? M.newYearFromAnon
+        : M.deliveryFromAnon
       : fmt(M.deliveryFrom, { sender: note.sender_id })
   return context(emoji ? `${emoji} ${who}` : who)
 }
@@ -96,11 +98,16 @@ export function buildDeliveryMessages(
   if (current.length > 0) groups.push(current)
 
   const total = notes.length
+  // New Year notes get New Year wording. A pile is never mixed in practice:
+  // Christmas notes are long delivered by the time New Year notes exist.
+  const newYear = notes.every((note) => !!note.new_year)
+  const one = newYear ? M.newYearDeliveryOne : M.deliveryOne
+  const many = newYear ? M.newYearDeliveryMany : M.deliveryMany
   return groups.map((group, index) => {
     const first = index === 0
     const last = index === groups.length - 1
     const head = first
-      ? section(total === 1 ? M.deliveryOne : fmt(M.deliveryMany, { n: total }))
+      ? section(total === 1 ? one : fmt(many, { n: total }))
       : section(M.deliveryContinued)
     const blocks: Block[] = [head, ...group.flatMap((n) => noteBlocks(n))]
     // One "view images" button when any note in it has attachments. The old
@@ -119,11 +126,17 @@ export function buildDeliveryMessages(
       )
     }
     if (last) {
-      blocks.push(context(M.deliveryClosing))
+      blocks.push(context(newYear ? M.newYearDeliveryClosing : M.deliveryClosing))
       blocks.push(context(M.creditLine))
     }
     return {
-      text: total === 1 ? M.deliveryFallbackOne : fmt(M.deliveryFallback, { n: total }),
+      text: newYear
+        ? total === 1
+          ? M.newYearDeliveryFallbackOne
+          : M.newYearDeliveryFallback
+        : total === 1
+          ? M.deliveryFallbackOne
+          : fmt(M.deliveryFallback, { n: total }),
       blocks,
       noteIds: group.map((note) => note.id),
     }

@@ -61,6 +61,7 @@ import { slackUser, displayName, userTzOrNull } from '../src/users'
 import { escapeNames } from '../src/escape'
 import { fmt, M } from '../src/messages'
 import { DELIVERY_DAY, LAST_MIDNIGHT_MS, localMidnightUTC } from '../src/time'
+import { seasonAt } from '../src/season'
 import {
   CARD_STYLES,
   cleanCardBody,
@@ -1462,7 +1463,11 @@ async function computePublicStats(env: Env): Promise<Record<string, unknown>> {
   const openAt = Date.parse(s.submissions_open ?? '')
   const closeAt = Date.parse(s.submissions_close ?? '')
   let phase = 'open'
+  const season = seasonAt(now, s)
   if (s.submissions_paused === '1') phase = 'paused'
+  // After Christmas the season decides (src/season.ts), not the times below.
+  else if (season === 'over') phase = 'finished'
+  else if (season === 'newyear') phase = 'new year'
   else if (!Number.isNaN(openAt) && now < openAt) phase = 'upcoming'
   else if (!Number.isNaN(closeAt) && now >= closeAt) {
     // Late notes keep the form open until it is Christmas everywhere.
@@ -1948,7 +1953,8 @@ const BOOL_SETTINGS = [
 ] as const
 const TIME_SETTINGS = ['submissions_open', 'submissions_close', 'review_close', 'heads_up_at'] as const
 // admin_close is optional: an empty value clears the admins-only extension.
-const OPTIONAL_TIME_SETTINGS = ['admin_close'] as const
+// new_year_open too: empty means New Year notes never open.
+const OPTIONAL_TIME_SETTINGS = ['admin_close', 'new_year_open'] as const
 const CAP_SETTINGS = ['cap_pair', 'cap_sender', 'cap_recipient'] as const
 const LIST_SETTINGS = ['sender_allowlist', 'bulk_access'] as const
 const NUMBER_SETTINGS = ['ai_auto_approve_max', 'ai_auto_reject_min'] as const

@@ -1,0 +1,4 @@
+[test]
+# Every test starts at one fixed moment (see test/setup.ts), so the suite
+# gives the same answer on any day of the year.
+preload = ["./test/setup.ts"]

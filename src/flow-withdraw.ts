@@ -54,7 +54,7 @@ async function withdrawRefusal(env: Env, note: Note): Promise<string | null> {
   if (!isOn(settings.allow_withdraw)) return M.errWithdrawDisabled
   const tz = await userTz(env, note.recipient_id)
   const now = await nowFor(env, await getPerson(env.DB, note.sender_id))
-  if (now >= withdrawDeadline(tz).getTime()) return M.errWithdrawTooLate
+  if (now >= withdrawDeadline(tz, note).getTime()) return M.errWithdrawTooLate
   return null
 }
 

@@ -58,6 +58,7 @@ import {
 } from './images'
 import { isPhantomReview, sendPhantomExplainer } from './phantom'
 import { queueFeedNote } from './feed'
+import { approvedText, newYearFor, seasonFor } from './season'
 import { recipientLabelForSender } from './reply-visibility'
 import { resolveRecipient, userDisplayMrkdwn } from './users'
 
@@ -159,6 +160,24 @@ export async function writeModal(
             { text: { type: 'plain_text', text: M.anonLabel, emoji: true }, value: ANON_OPTION },
           ],
         },
+      })
+    )
+  }
+
+  // New Year notes: out as soon as it is approved, or held for their midnight.
+  if ((await seasonFor(env, userId)) === 'newyear') {
+    blocks.push(
+      input({
+        block_id: 'block_when',
+        label: M.newYearWhenLabel,
+        element: radio({
+          action_id: 'when',
+          options: [
+            { text: M.newYearWhenNow, value: 'now' },
+            { text: M.newYearWhenMidnight, value: 'midnight' },
+          ],
+          initial: 'now',
+        }),
       })
     )
   }
@@ -307,6 +326,7 @@ async function submitWriteOnce(
   const bodyRaw = pickBody(values.block_body?.body)
   const anonRequested: boolean = (values.block_anon?.anon?.selected_options ?? []).length > 0
   const kind: string | null = values.block_kind?.kind?.selected_option?.value ?? null
+  const waitForMidnight = values.block_when?.when?.selected_option?.value === 'midnight'
   const imageRefs = parseImageFiles(values.block_image?.image)
 
   const errors: Errors = {}
@@ -402,15 +422,18 @@ async function submitWriteOnce(
     }
   }
 
-  // 7 + 8 + 9. caps: pair, sender, recipient postbox
+  // 7 + 8 + 9. caps: pair, sender, recipient postbox. New Year notes have
+  // their own count, so Christmas notes do not use it up.
+  const season = await seasonFor(env, userId)
+  const inNewYear = season === 'newyear'
   if (recipientId && !errors.block_recipient) {
     const [capPair, capSender, capRecipient, pair, sent, held] = await Promise.all([
       getNumberSetting(env.DB, 'cap_pair'),
       getNumberSetting(env.DB, 'cap_sender'),
       getNumberSetting(env.DB, 'cap_recipient'),
-      countPair(env.DB, userId, recipientId),
-      countCaps(env.DB, 'sender', userId),
-      countCaps(env.DB, 'recipient', recipientId),
+      countPair(env.DB, userId, recipientId, inNewYear),
+      countCaps(env.DB, 'sender', userId, inNewYear),
+      countCaps(env.DB, 'recipient', recipientId, inNewYear),
     ])
     if (pair >= capPair) {
       errors.block_recipient = fmt(M.errPairCap, {
@@ -483,12 +506,13 @@ async function submitWriteOnce(
   let noteId: number
   try {
     noteId = await insertNote(env.DB, {
-    sender_id: userId,
-    recipient_id: recipientId as string,
-    body,
-    anonymous: anon,
+      sender_id: userId,
+      recipient_id: recipientId as string,
+      body,
+      anonymous: anon,
       kind,
       demo,
+      newYear: newYearFor(season, demo, waitForMidnight),
     })
   } catch (err) {
     console.error('insert note failed', String(err))
@@ -697,7 +721,7 @@ async function postDemoApproval(
   const dmChannel = await openDm(env, senderId)
   await postMessage(env, {
     channel: dmChannel,
-    text: fmt(M.senderApproved, { recipient: recipientName }),
+    text: approvedText(note ?? {}, recipientName),
   })
 
   await demoLog(
@@ -803,7 +827,7 @@ async function finishAiApproved(env: Env, noteId: number): Promise<void> {
       )
       await postMessage(env, {
         channel: dmChannel,
-        text: fmt(M.senderApproved, { recipient: recipientName }),
+        text: approvedText(fresh, recipientName),
       })
     } catch (err) {
       console.error('ai approved dm failed', String(err))
@@ -1010,7 +1034,7 @@ export async function cardInfoFor(
   env: Env,
   note: Note
 ): Promise<{ n: number; cap: number; recipientName: string; images: string[] }> {
-  const n = await countRecipientTotal(env.DB, note.recipient_id)
+  const n = await countRecipientTotal(env.DB, note.recipient_id, !!note.new_year)
   const cap = await getNumberSetting(env.DB, 'cap_recipient')
   const recipientName = await userDisplayMrkdwn(env, note.recipient_id)
   const images = await imageUrlsForNote(env, note.id)

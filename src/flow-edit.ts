@@ -91,7 +91,7 @@ export async function editRefusal(env: Env, note: Note): Promise<string | null> 
   if (closed) return closed
   // The withdraw deadline: an hour before the recipient's midnight.
   const tz = await userTz(env, note.recipient_id)
-  if ((await nowFor(env, person)) >= withdrawDeadline(tz).getTime()) return M.errEditTooLate
+  if ((await nowFor(env, person)) >= withdrawDeadline(tz, note).getTime()) return M.errEditTooLate
   return null
 }
 

@@ -69,6 +69,7 @@ import {
 import { slackUser, userDisplayMrkdwn, userDisplayPlain } from './users'
 import { waitedDuration } from './reviewers'
 import { fmtUtc } from './time'
+import { approvedStatus, sentStatus } from './season'
 
 async function guardAdmin(env: Env, actorId: string): Promise<boolean> {
   const { person } = await ensurePerson(env.DB, actorId)
@@ -97,6 +98,7 @@ const SETTINGS_FIELDS: SettingsField[] = [
   { block: 'block_set_submissions', action: 'submissions', key: 'submissions_close', label: 'setSubmissionsClose', kind: 'time' },
   { block: 'block_set_admin_close', action: 'admin_close', key: 'admin_close', label: 'setAdminClose', kind: 'time', hint: 'setAdminCloseHint', optional: true },
   { block: 'block_set_review', action: 'review', key: 'review_close', label: 'setReviewClose', kind: 'time' },
+  { block: 'block_set_new_year', action: 'new_year', key: 'new_year_open', label: 'setNewYear', kind: 'time', hint: 'setNewYearHint', optional: true },
   // Demo lives in its own modal now: one screen per job.
   { block: 'block_set_paused', action: 'paused', key: 'submissions_paused', label: 'setPaused', kind: 'toggle' },
   { block: 'block_set_anon', action: 'anon', key: 'allow_anonymous', label: 'setAllowAnonymous', kind: 'toggle' },
@@ -743,9 +745,9 @@ function statusLabel(note: Note): string {
     case 'pending':
       return M.statusPending
     case 'approved':
-      return M.statusApproved
+      return approvedStatus(note)
     case 'sent':
-      return M.statusSent
+      return sentStatus(note)
     case 'held':
       return M.statusHeld
     case 'withdrawn':

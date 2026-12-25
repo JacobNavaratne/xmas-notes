@@ -18,6 +18,8 @@ import { userDisplayMrkdwn } from './users'
 import { BODY_MAX, afterNoteInserted, aiOptInModal } from './flow-send'
 import { responseModeFromView } from './flow-response'
 import { recipientLabelForSender } from './reply-visibility'
+import { newYearFor, overReason, seasonFor } from './season'
+import { allSettings } from './settings'
 
 export function replyComposeModal(note: Note): Record<string, unknown> {
   return modal({
@@ -62,9 +64,11 @@ export async function openReply(
 // Validation runs synchronously so Slack gets response_action errors; every
 // Slack call on the success path runs in ctx.waitUntil. The submissions
 // window does not gate replies: they happen on delivery day, when the window
-// is long closed. Bans and opt-outs still apply (they are moderation, not
-// quota), but replies are exempt from the note-sending caps: a response to a
-// note is not another note in anyone's ledger.
+// is long closed. The season does: once Christmas is over a written reply is
+// one more note for the reviewers, so it is refused unless New Year notes are
+// on. Bans and opt-outs still apply (they are moderation, not quota), but
+// replies are exempt from the note-sending caps: a response to a note is not
+// another note in anyone's ledger.
 export async function submitReply(
   env: Env,
   payload: any,
@@ -78,8 +82,16 @@ export async function submitReply(
   const values = payload.view.state.values ?? {}
   const body = richTextInputValue(values.block_reply_body?.body).trim()
 
+  const { person: sender } = await ensurePerson(env.DB, userId)
+  // Demo stays a sandbox, whatever the real season is.
+  const demo = await inDemo(env, sender)
+  const season = await seasonFor(env, userId)
+
   const errors: Record<string, string> = {}
-  if (body.length === 0) errors.block_reply_body = M.replyErrEmpty
+  if (season === 'over' && !demo) {
+    errors.block_reply_body = overReason(Date.now(), await allSettings(env.DB))
+  }
+  else if (body.length === 0) errors.block_reply_body = M.replyErrEmpty
   else if (body.length > BODY_MAX) errors.block_reply_body = fmt(M.replyErrTooLong, { max: BODY_MAX })
 
   const noteId = Number(payload.view.private_metadata)
@@ -94,7 +106,6 @@ export async function submitReply(
   // honoured there, however a client fashions its payload.
   const open = (note?.anonymous ?? 1) !== 1 && responseModeFromView(payload.view) === 'open'
 
-  const { person: sender } = await ensurePerson(env.DB, userId)
   if (!errors.block_reply_body) {
     if (sender.banned) errors.block_reply_body = M.errSenderBanned
     else if (sender.opted_out) errors.block_reply_body = M.errSenderOptedOut
@@ -137,7 +148,6 @@ export async function submitReply(
 
   // Anonymous by default: the replier's signing choice only applies to a
   // named original. The demo flag rides the ordinary pipeline.
-  const demo = await inDemo(env, sender)
   let replyId: number
   try {
     replyId = await insertNote(env.DB, {
@@ -147,6 +157,7 @@ export async function submitReply(
       anonymous: !open,
       replyTo: noteId,
       demo,
+      newYear: newYearFor(season, demo),
     })
   } catch (err) {
     console.error('insert reply failed', String(err))

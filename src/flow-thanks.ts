@@ -17,6 +17,7 @@ import { ensurePerson, getPerson } from './people'
 import { openDm, openView, postMessage } from './slack'
 import { userDisplayMrkdwn } from './users'
 import { reviewBody } from './ai'
+import { seasonFor } from './season'
 
 export const WISH_MAX = 200
 
@@ -124,7 +125,9 @@ export async function submitWishBack(
   const body = String(values.block_wish_body?.wish?.value ?? '').trim()
 
   const errors: Record<string, string> = {}
-  if (body.length === 0) errors.block_wish_body = M.wishBackErrEmpty
+  // A typed wish is a Christmas thing: afterwards only the thanks is left.
+  if ((await seasonFor(env, userId)) !== 'christmas') errors.block_wish_body = M.errSeasonOver
+  else if (body.length === 0) errors.block_wish_body = M.wishBackErrEmpty
   else if (body.length > WISH_MAX) errors.block_wish_body = fmt(M.wishBackErrTooLong, { max: WISH_MAX })
 
   const { person } = await ensurePerson(env.DB, userId)

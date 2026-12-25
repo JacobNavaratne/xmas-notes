@@ -56,7 +56,8 @@ CREATE TABLE IF NOT EXISTS notes (
   ai_model        TEXT,
   ai_reviewed_at  TEXT,
   reply_to        INTEGER,
-  wish_back_at    TEXT
+  wish_back_at    TEXT,
+  new_year        TEXT
 );
 
 -- Additive columns for databases created before 0018/0019.
@@ -67,6 +68,7 @@ ALTER TABLE notes ADD COLUMN IF NOT EXISTS reviewer_id TEXT;
 ALTER TABLE notes ADD COLUMN IF NOT EXISTS card_dirty INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE notes ADD COLUMN IF NOT EXISTS reply_to INTEGER;
 ALTER TABLE notes ADD COLUMN IF NOT EXISTS wish_back_at TEXT;
+ALTER TABLE notes ADD COLUMN IF NOT EXISTS new_year TEXT;
 ALTER TABLE notes ADD COLUMN IF NOT EXISTS ai_score INTEGER;
 ALTER TABLE notes ADD COLUMN IF NOT EXISTS ai_note TEXT;
 ALTER TABLE notes ADD COLUMN IF NOT EXISTS ai_decision TEXT;

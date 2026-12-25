@@ -59,6 +59,10 @@ const DEFAULTS: Record<string, string> = {
   // the words and credits an admin has changed (JSON, see wrapped-copy.ts).
   wrapped_released: '0',
   wrapped_copy: '',
+  // When New Year notes open (an ISO time, set by an admin). Empty: they
+  // never do. They stop by themselves at each sender's 1 January midnight
+  // (see season.ts).
+  new_year_open: '',
 }
 
 export function isOn(value: string | undefined): boolean {

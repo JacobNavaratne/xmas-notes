@@ -1134,6 +1134,7 @@
             <label class="field"><span>Submissions close</span><input class="input" type="datetime-local" name="submissions_close" value="${esc(isoToLocalInput(s.submissions_close))}"></label>
             <label class="field"><span>Admin submissions close</span><input class="input" type="datetime-local" name="admin_close" value="${esc(isoToLocalInput(s.admin_close))}"><small class="hint">Optional: admins can keep submitting until this later time. Empty = admins stop with everyone.</small></label>
             <label class="field"><span>Review closes</span><input class="input" type="datetime-local" name="review_close" value="${esc(isoToLocalInput(s.review_close))}"></label>
+            <label class="field"><span>New Year notes open</span><input class="input" type="datetime-local" name="new_year_open" value="${esc(isoToLocalInput(s.new_year_open))}"><small class="hint">Optional, in your own timezone. From this time anyone can send notes again, reviewed as usual. Each person can send until midnight on 1 January on their own clock, then nobody can, admins included. Empty = New Year notes never open.</small></label>
             <label class="field"><span>Heads-up at</span><input class="input" type="datetime-local" name="heads_up_at" value="${esc(isoToLocalInput(s.heads_up_at))}"></label>
           </div>
         </div>
@@ -1208,6 +1209,8 @@
       }
       const adminClose = String(fd.get('admin_close') || '')
       body.admin_close = adminClose ? new Date(adminClose).toISOString() : ''
+      const newYearOpen = String(fd.get('new_year_open') || '')
+      body.new_year_open = newYearOpen ? new Date(newYearOpen).toISOString() : ''
       for (const key of ['submissions_paused', 'allow_anonymous', 'allow_withdraw', 'allow_edit', 'allow_late', 'queue_nudge', 'demo_on', 'ai_review_enabled']) {
         body[key] = fd.get(key) ? '1' : '0'
       }
