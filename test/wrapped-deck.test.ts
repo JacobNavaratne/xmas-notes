@@ -184,6 +184,10 @@ describe('the goodbye slideshow page', () => {
     expect([...page.matchAll(/data-slide="([a-z]+)"/g)].map((m) => m[1])).toEqual([
       'wrap', 'numbers', 'boards', 'season', 'words', 'kindness', 'topten', 'you', 'credits',
     ])
+    expect(page).toContain('id="w-music"')
+    expect(page).toContain('gr0za-christmas-christmas-music-639246.mp3')
+    expect(page).toContain('id="w-music-volume"')
+    expect(page).toContain(' loop ')
   })
 
   test('keeps your own numbers for you alone', async () => {

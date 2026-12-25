@@ -943,9 +943,16 @@ export function renderWrappedPage(
   <a class="w-back" href="/">← christmas notes</a>
   ${opts.preview ? '<p class="w-preview">preview · only admins see this until it is released from the dashboard</p>' : ''}
   <div class="w-actions">
+    <div class="w-music" role="group" aria-label="Background music">
+      <button type="button" class="w-music-toggle" id="w-music-toggle" aria-label="Play music" aria-pressed="false">▶</button>
+      <span class="w-music-note" aria-hidden="true">♪</span>
+      <input type="range" class="w-music-slider" id="w-music-volume" min="0" max="100" step="1" value="50" aria-label="Music volume">
+      <span class="w-music-pct" id="w-music-pct">50%</span>
+    </div>
     <button type="button" class="w-btn" id="w-save">save slide as png</button>
   </div>
 </header>
+<audio id="w-music" src="${assetUrl('music/gr0za-christmas-christmas-music-639246.mp3')}" loop preload="auto"></audio>
 <main class="w-stage" id="w-stage">
   <div class="w-deck" id="w-deck" data-version="${wrappedDeckVersion(deck)}">
     ${deck}

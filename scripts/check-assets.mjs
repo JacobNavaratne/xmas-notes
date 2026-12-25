@@ -33,6 +33,8 @@ const required = [
   'site/wrapped-export.js',
   'site/fonts/Allo-Variable.woff2',
   'site/emoji/xmas-notes.png',
+  'site/music/gr0za-christmas-christmas-music-639246.mp3',
+  'site/music/gr0za-christmas-christmas-music-639246-license.txt',
 ]
 
 const errors = required.filter((file) => !fs.statSync(file, { throwIfNoEntry: false })?.isFile())

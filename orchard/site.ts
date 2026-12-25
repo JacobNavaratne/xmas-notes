@@ -2445,7 +2445,7 @@ function assetUrl(rel: string): string {
   }
 }
 
-function serveStatic(pathname: string): Response | null {
+function serveStatic(pathname: string, request?: Request): Response | null {
   const rel = pathname.replace(/^\/site\//, '')
   if (!rel || rel.includes('..') || !/^[\w./-]+$/.test(rel)) return null
   const full = path.resolve(sitePath(rel))
@@ -2475,16 +2475,53 @@ function serveStatic(pathname: string): Response | null {
                         ? 'font/ttf'
                         : ext === '.otf'
                           ? 'font/otf'
-                          : 'application/octet-stream'
+                          : ext === '.mp3'
+                            ? 'audio/mpeg'
+                            : ext === '.txt'
+                              ? 'text/plain; charset=utf-8'
+                              : 'application/octet-stream'
     const cacheControl =
       ext === '.css' || ext === '.js' ? 'public, max-age=0, must-revalidate' : 'public, max-age=86400'
-    return new Response(data, {
-      headers: {
-        'content-type': type,
-        'cache-control': cacheControl,
-        ...SECURITY_HEADERS,
-      },
-    })
+    const headers: Record<string, string> = {
+      'content-type': type,
+      'cache-control': cacheControl,
+      'accept-ranges': 'bytes',
+      ...SECURITY_HEADERS,
+    }
+    const range = request?.headers.get('range')?.trim()
+    if (range && range.startsWith('bytes=')) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range)
+      if (m) {
+        const size = data.length
+        let start = m[1] ? Number(m[1]) : NaN
+        let end = m[2] ? Number(m[2]) : NaN
+        if (!Number.isFinite(start) && Number.isFinite(end)) {
+          start = Math.max(0, size - end)
+          end = size - 1
+        } else {
+          if (!Number.isFinite(start)) start = 0
+          if (!Number.isFinite(end)) end = size - 1
+        }
+        start = Math.max(0, start)
+        end = Math.min(size - 1, end)
+        if (start > end || start >= size) {
+          return new Response(null, {
+            status: 416,
+            headers: { 'content-range': `bytes */${size}`, ...SECURITY_HEADERS },
+          })
+        }
+        const chunk = data.subarray(start, end + 1)
+        return new Response(chunk, {
+          status: 206,
+          headers: {
+            ...headers,
+            'content-range': `bytes ${start}-${end}/${size}`,
+            'content-length': String(chunk.length),
+          },
+        })
+      }
+    }
+    return new Response(data, { headers })
   } catch {
     return null
   }
@@ -3075,7 +3112,7 @@ export async function handleSiteRequest(
   }
   if (method === 'GET' && pathname.startsWith('/site/')) {
     return (
-      serveStatic(pathname) ??
+      serveStatic(pathname, request) ??
       errorPage('page not found', 'that link does not exist. head back to the start.', 404)
     )
   }

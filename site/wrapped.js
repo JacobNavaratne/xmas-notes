@@ -15,6 +15,88 @@
   const H = 900
   let index = 0
 
+  // --- background music: loops at a default 50%, with a small volume slider ---
+  const music = document.getElementById('w-music')
+  const musicToggle = document.getElementById('w-music-toggle')
+  const musicVolume = document.getElementById('w-music-volume')
+  const musicPct = document.getElementById('w-music-pct')
+  let musicPausedByUser = false
+
+  function paintMusic() {
+    if (!musicToggle) return
+    const playing = !!music && !music.paused
+    musicToggle.textContent = playing ? '❚❚' : '▶'
+    musicToggle.setAttribute('aria-label', playing ? 'Pause music' : 'Play music')
+    musicToggle.setAttribute('aria-pressed', playing ? 'true' : 'false')
+  }
+
+  if (music) {
+    music.loop = true
+    let savedVolume = 50
+    try {
+      const raw = localStorage.getItem('wrapped-music-volume')
+      if (raw !== null) {
+        const parsed = Number(raw)
+        if (Number.isFinite(parsed)) savedVolume = Math.max(0, Math.min(100, parsed))
+      }
+    } catch (err) {}
+    const setVolume = (value) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(Number(value) || 0)))
+      music.volume = clamped / 100
+      if (musicVolume) musicVolume.value = String(clamped)
+      if (musicPct) musicPct.textContent = clamped + '%'
+      try {
+        localStorage.setItem('wrapped-music-volume', String(clamped))
+      } catch (err) {}
+    }
+    setVolume(savedVolume)
+    if (musicVolume) {
+      musicVolume.addEventListener('input', () => setVolume(musicVolume.value))
+    }
+    const tryPlay = () => {
+      if (!music.paused || musicPausedByUser) return
+      const attempt = music.play()
+      if (attempt && attempt.catch) attempt.catch(() => {})
+    }
+    music.addEventListener('play', paintMusic)
+    music.addEventListener('pause', paintMusic)
+    if (musicToggle) {
+      musicToggle.addEventListener('click', (e) => {
+        e.stopPropagation()
+        if (music.paused) {
+          musicPausedByUser = false
+          const attempt = music.play()
+          if (attempt && attempt.catch) attempt.catch(() => {})
+        } else {
+          musicPausedByUser = true
+          music.pause()
+        }
+      })
+    }
+    // Try to start straight away. If the browser blocks autoplay, the first
+    // interaction anywhere on the page starts it instead.
+    tryPlay()
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        const target = e.target
+        if (target && target.closest && target.closest('.w-music')) return
+        tryPlay()
+      },
+      true
+    )
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        const target = e.target
+        if (target && target.closest && target.closest('.w-music')) return
+        tryPlay()
+      },
+      true
+    )
+    paintMusic()
+  }
+
   // --- faces that did not load fall back to the initial underneath ---
   function markBroken(img) {
     if (img && img.tagName === 'IMG' && img.closest('.av, .em')) img.classList.add('broken')
