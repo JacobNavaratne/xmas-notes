@@ -6,7 +6,7 @@
 //
 // Everything here is an aggregate or already public on the Leaderboard tab:
 // reviewers by decisions made, senders by named notes (anonymous notes never
-// count towards a name).
+// count towards a name), recipients by notes that reached them.
 
 import type { Env } from '../src/config'
 import { senderTallies } from '../src/admin'
@@ -46,11 +46,12 @@ export interface WrappedData {
   reviewers: WrappedPerson[]
   topSenders: WrappedPerson[]
   namedSenders: number
+  topRecipients: WrappedPerson[]
   generatedAt: string
 }
 
 const WRAPPED_TTL_MS = 60_000
-const SENDER_BOARD = 5
+const BOARD = 5
 const MAX_DAILY = 40
 let wrappedCache: { at: number; value: WrappedData } | null = null
 let wrappedInFlight: Promise<WrappedData> | null = null
@@ -154,9 +155,27 @@ async function computeWrapped(env: Env): Promise<WrappedData> {
     senderTallies(db),
     averageReviewSeconds(db, { excludeDemo: true }),
   ])
-  const top = senderBoard.slice(0, SENDER_BOARD)
+  const top = senderBoard.slice(0, BOARD)
+  // Who got the most notes. Anonymous ones count: a count names no sender.
+  // Anyone who has since opted out stays off the board.
+  let inboxes: { user_id: string; total: number }[] = []
+  try {
+    const rows = await db
+      .prepare(
+        `SELECT recipient_id AS user_id, COUNT(*) AS total, MAX(created_at) AS last_at
+         FROM notes
+         WHERE ${LIVE} AND recipient_id NOT IN (SELECT user_id FROM people WHERE opted_out = 1)
+         GROUP BY recipient_id
+         ORDER BY total DESC, last_at DESC
+         LIMIT ${BOARD}`
+      )
+      .all<{ user_id: string; total: number }>()
+    inboxes = rows.results ?? []
+  } catch {
+    // the board shows as empty
+  }
   const names = new Map<string, string>()
-  const wanted = [...tallies, ...top].map((t) => t.user_id)
+  const wanted = [...tallies, ...top, ...inboxes].map((t) => t.user_id)
   try {
     const rows = await db
       .prepare('SELECT user_id, display, real, name FROM user_names')
@@ -202,6 +221,11 @@ async function computeWrapped(env: Env): Promise<WrappedData> {
       total: Number(t.total),
     })),
     namedSenders: senderBoard.length,
+    topRecipients: inboxes.map((t) => ({
+      userId: t.user_id,
+      name: names.get(t.user_id) || 'a friend',
+      total: Number(t.total),
+    })),
     generatedAt: new Date().toISOString(),
   }
 }
@@ -209,6 +233,7 @@ async function computeWrapped(env: Env): Promise<WrappedData> {
 // --- credits ---
 
 const HOST_SLACK_ID = 'U09A2B4JQ0G'
+const FREDDIE_SLACK_ID = 'U078VN0UU2K'
 const TRULLE_URL = 'https://www.trulle123.se/en/home/'
 const CC_URL = 'https://creativecommons.org/licenses/by-sa/4.0/'
 
@@ -222,7 +247,7 @@ interface Credit {
 function makers(env: Env): Credit[] {
   return [
     { name: 'Jacob Navaratne', role: 'made it', url: 'https://jacob.navaratne.uk/', slackId: env.OWNER_ID },
-    { name: 'Freddie Yershon', role: 'made it, with Claude', url: 'https://yershon.dev/' },
+    { name: 'Freddie Yershon', role: 'made it', url: 'https://yershon.dev/', slackId: FREDDIE_SLACK_ID },
   ]
 }
 
@@ -247,9 +272,9 @@ export interface Avatar {
 const avatarCache = new Map<string, { at: number; avatar: Avatar | null }>()
 
 async function onThePage(env: Env, id: string): Promise<boolean> {
-  if (id === HOST_SLACK_ID || id === env.OWNER_ID) return true
+  if (id === HOST_SLACK_ID || id === FREDDIE_SLACK_ID || id === env.OWNER_ID) return true
   const data = await wrappedData(env)
-  return data.reviewers.some((p) => p.userId === id) || data.topSenders.some((p) => p.userId === id)
+  return [...data.reviewers, ...data.topSenders, ...data.topRecipients].some((p) => p.userId === id)
 }
 
 export async function wrappedAvatar(env: Env, id: string): Promise<Avatar | null> {
@@ -330,13 +355,13 @@ function boardRows(people: WrappedPerson[], label: string): string {
     .join('')
 }
 
-const WALL_MAX = 40
+const WALL_MAX = 20
 
 function reviewerWall(reviewers: WrappedPerson[]): string {
   if (reviewers.length === 0) return `<p class="board-empty">nobody yet.</p>`
   const shown = reviewers.slice(0, WALL_MAX)
   const more = reviewers.length - shown.length
-  const density = shown.length <= 8 ? 'few' : shown.length <= 15 ? 'some' : shown.length <= 24 ? 'many' : 'lots'
+  const density = shown.length <= 4 ? 'few' : shown.length <= 6 ? 'some' : shown.length <= 12 ? 'many' : 'lots'
   const chips = shown
     .map(
       (p) =>
@@ -477,12 +502,12 @@ export function renderWrappedPage(env: Env, d: WrappedData, assetUrl: (rel: stri
           </div>
           <ol class="board">${boardRows(d.topSenders, 'notes')}</ol>
         </div>
-        <div class="tile ink t-reviewers">
+        <div class="tile ink t-recipients">
           <div class="tile-head">
-            <p class="label">top reviewers</p>
-            <p class="aside">by notes checked</p>
+            <p class="label">top recipients</p>
+            <p class="aside">most notes received</p>
           </div>
-          <ol class="board">${boardRows(d.reviewers.slice(0, 5), 'reviewed')}</ol>
+          <ol class="board">${boardRows(d.topRecipients, 'notes')}</ol>
         </div>
         <div class="tile cover t-reviews">
           <p class="label">human reviews</p>
@@ -528,14 +553,17 @@ export function renderWrappedPage(env: Env, d: WrappedData, assetUrl: (rel: stri
         <div class="tile paper t-wall">
           <div class="tile-head">
             <p class="label">reviewed by</p>
-            <p class="aside">${num(d.reviewers.length)} ${plural(d.reviewers.length, 'reviewer', 'reviewers')} · ${num(d.humanReviews)} ${plural(d.humanReviews, 'note', 'notes')} read</p>
+            <p class="aside">${num(d.humanReviews)} ${plural(d.humanReviews, 'note', 'notes')} read</p>
           </div>
           ${reviewerWall(d.reviewers)}
         </div>
         <div class="tile cover t-trulle">
-          <p class="label">card design by</p>
-          <p class="trulle-name"><a href="${TRULLE_URL}" target="_blank" rel="noopener">Trulle123</a></p>
-          <p class="sub">the card, the pattern and this whole look. licensed under <a href="${CC_URL}" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p>
+          <img src="/site/card/card-3d.png" alt="The christmas notes card by Trulle123, open beside its red cover" class="trulle-art">
+          <div class="trulle-text">
+            <p class="label">card design by</p>
+            <p class="trulle-name"><a href="${TRULLE_URL}" target="_blank" rel="noopener">Trulle123</a></p>
+            <p class="sub">the card, the pattern and this whole look. licensed under <a href="${CC_URL}" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p>
+          </div>
         </div>
         <div class="tile ink t-bye">
           <img src="/site/emoji/xmas-notes.png" alt="" class="bye-cat">

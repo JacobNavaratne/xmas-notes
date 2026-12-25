@@ -110,6 +110,20 @@ describe('the goodbye slideshow numbers', () => {
     expect(JSON.stringify(d)).not.toContain(SHY)
   })
 
+  test('rank inboxes by notes that went out, skipping anyone who opted out', async () => {
+    const { env, sqlite } = seeded()
+    let d = await wrappedData(env)
+    // The anonymous note counts towards its recipient; the rejected one does not.
+    expect(d.topRecipients.map((p) => [p.userId, p.total])).toEqual([
+      ['U0RECIP0001', 2],
+      ['U0RECIP0002', 1],
+    ])
+    sqlite.exec("INSERT INTO people (user_id, first_seen, opted_out) VALUES ('U0RECIP0001', '2026-12-01T00:00:00.000Z', 1)")
+    clearWrappedCache()
+    d = await wrappedData(env)
+    expect(d.topRecipients.map((p) => p.userId)).toEqual(['U0RECIP0002'])
+  })
+
   test('survive an empty database', async () => {
     const { env, sqlite } = seeded()
     sqlite.exec('DELETE FROM notes')
@@ -166,6 +180,10 @@ describe('the avatar proxy', () => {
     expect(first?.type).toBe('image/png')
     expect(await wrappedAvatar(env, REVIEWER)).toBe(first)
     expect(asked).toEqual([`https://cachet.hackclub.com/users/${REVIEWER}/r`])
+
+    // The makers and the fullest inboxes are on the page too.
+    expect(await wrappedAvatar(env, 'U078VN0UU2K')).not.toBeNull()
+    expect(await wrappedAvatar(env, 'U0RECIP0001')).not.toBeNull()
 
     const res = await handleSiteRequest(new Request(`https://xmas.dino.icu/api/public/avatar/${REVIEWER}`), { env } as any)
     expect(res?.status).toBe(200)
