@@ -171,10 +171,62 @@ delivery is still separate, no group DM. the app home bulk tab shows the groups 
 
 ## Stats, leaderboard and audit
 
+- public stats are cached briefly with demo notes and rejected notes handles separte from delivery tools
+- leaderboards cover reviews, named senders, and recipients, anon count in total but not towards a name (duhhhh)
+- daily graph shows recent notes timeline, stats pages also shows the busiest day or hour and team level wide counts
+- review leaderboards count decisions made
+- `/api/wrapped` exposes aggregate stats plus signed in personal stats only
+- admin audit log records admin actions, debug log exposes recent bot diagnositcs
+- finally, the orcahrd panel shows deployment, memory, cpu , postgres size and query latency for public transparency (yipee)
+
 ## Security, privacy and safety (ew, boring)
+
+- anon sender are hidden from recipients and public panges - only visable to reviewers + admins where needed for safety (eg: needing to report to shroud in severe cases)
+- opting out blocks all interaction and cancels pending notes and opting back in restores any eligible notes (if it can)
+- admin dm jobs opted-out users, so we dont make a mistake as admins - yipeeeeee
+- oauth sues state and nonce protection as cookies are httponly and same site, plus sessions have expiery
+- slack requests are signature verified and browser POST s check request origin (safety, woo! )
+- login codes + dm attempts are rate limited and sessions are single use OR expiring
+- no secrets in the repo DUHHHHH and we have `scripts/check-secrets.mjs` to make sure we dont make any 'silly mistakes' gng
+- public endpoints expose aggregates not note bodies and note bodies arent included in wrapped stats responeses!
+- admin actions are audited and the backups are admin only
+- card marker never reveals anon senders and limits public card links to specified generated tokens (exact link needed for privacy)
 
 ## Slack app setup, launch and permissions (incl full bot setup)
 
+- start from the manifest, `slack-manifest.json` and this has all the scopes and support
+- needs the channels, public: `#xmas-notes` and private / review channel / bts channel: `#xmas-notes-review`
+- confirgure the `/send-note` command and endpoints for interactivity
+- bot token, secrets, oauth creds, hack club auth client creds, and public url env vars
+- add oauth redirect urls to HCA + slack login
+- configure owner and admin ids and review channel id!
+- bot needs to be invited to both channels, DUH!
+- `scripts/check-config.mjs` checks the manifest+ config just in case
+- rich text input blocks require slack clients suppoting the rich text experience
+
 ## Deployment operations and CI
 
+- orchard is the live runtime with postgres and the old cloudflare worker and setup is retried (yay, finally omg)
+- pushing to main auto deploys thanks to orchard
+- cron runs ever minute (`orchard/cron.ts`) yipee
+- migrations are live at migrations/ and are checked by another script
+- CI runs typecheck, all tests, focuses suites, postgres smoke test, orchard builld, site JS/assets, copy/config/ entrypoint/migration/schema checks, npm audit, and secret scan
+- useful comands like `npm run typecheck`, `bun test`, `npm run orchard:build` and `npm run orchard:smoke`
+- health check is at `/status.json` and operat docs live in `orchard/README.md` but its ai sobb
+- i need to verify deployments after merging - this is a reminder to all agents that see this
+
 ## Credits and license :yay:
+
+- **Jacob Navaratne** - project lead, developer, maintainer, communtity manager + lead, review
+- **Freddie Yershon** - major features, review, community manager + lead, maintainer
+- **Will Kitch** - hosting and infrastructure (and some basic reviews)
+- **Leonard Trulsson** - `Trulle1234` for Christmas Card design and artwork, licensed under `CC BY-SA 4.0` and beta + general testing
+- **Gideon** - thank you so much to [Gideon](https://gideon.sh/) for the inspiration from the hugs bot for the idea and the website! Find more info in his [GitHub](https://github.com/heygideon/)!
+
+- _Hack Club_ - for [Hack Club Auth](https://auth.hackclub.com/), [Hack Club Cachet](https://cachet.hackclub.com/) for emojis, profile information and avatars, and [Hack Club CDN](https://cdn.hackclub.com/) for image support.
+- _The Community_ - thank you so much for all the support and suggestions I have had for this bot - it has been insane!
+
+- **Zarathustra** - SIL Open Font License 1.1, Copyright (c) 2016 by Lorene Ceccon, [License File](https://github.com/JacobNavaratne/xmas-notes/site/card/fonts/Zarathustra-OFL.md)
+- **Allo** - SIL Open Font License 1.1, Copyright 2026 Josh Puckett, Also carries the 2016 Inter Project Authors notice, [License File](https://github.com/JacobNavaratne/xmas-notes/site/fonts/Allo-OFL.txt)
+- **Noto Sans** - SIL Open Font License 1.1, Copyright 2022 The Noto Project Authors, [License File](https://github.com/JacobNavaratne/xmas-notes/site/card/fonts/NotoSans-OFL.md)
+- **Noto Emoji** - SIL Open Font License 1.1, Copyright 2013 Google LLC, [License File](https://github.com/JacobNavaratne/xmas-notes/site/card/fonts/NotoEmojis-OFL.md)
