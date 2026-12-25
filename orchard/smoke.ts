@@ -20,6 +20,13 @@ import { groupRecipients, runSendDm, drainDmQueue } from '../src/senddm'
 import { runApprove } from '../src/flow-review'
 import { imageUrlsForNote } from '../src/images'
 import { resolveRecipientFast } from '../src/users'
+import { setSystemTime } from 'bun:test'
+
+// Pin the clock so the smoke behaves the same every day of the year. Run on
+// delivery day itself (or after the fake user's local midnight), runOptIn
+// takes the "too late" path and refuses to restore cancelled notes, which
+// would fail the opt-in assert below.
+setSystemTime(Date.parse('2026-12-20T12:00:00Z'))
 
 function assert(cond: unknown, message: string): asserts cond {
   if (!cond) throw new Error(`SMOKE FAIL: ${message}`)
