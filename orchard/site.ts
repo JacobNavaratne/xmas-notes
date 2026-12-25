@@ -71,6 +71,11 @@ import {
   type CardNote,
   type CardOptions,
 } from './card-pdf'
+import {
+  cleanSentNoteBody,
+  renderSentNotesPdf,
+  type SentNoteForPdf,
+} from './sent-notes-pdf'
 import { bestName, isSlackId, lookupNames } from './names'
 import { clearWrappedCache, wrappedPersonalStats, wrappedPublicStats } from './wrapped'
 import type { OrchardRuntime } from './env'
@@ -1128,6 +1133,52 @@ async function loadReceivedNotes(env: Env, userId: string): Promise<CardNoteRow[
       bulkGroup: n.bulk_group == null ? null : Number(n.bulk_group),
     }
   })
+}
+
+// Every note the signed-in person actually sent (delivered), including the
+// anonymous ones, with recipient and mention names resolved for the PDF.
+async function loadSentNotesForPdf(
+  env: Env,
+  userId: string
+): Promise<{ ownerName: string; notes: SentNoteForPdf[] }> {
+  const user = await loadCardUser(env, userId)
+  const rows = await env.DB
+    .prepare(
+      `SELECT n.id, n.recipient_id, n.body, n.anonymous, n.sent_at, n.created_at,
+              u.display AS recipient_display, u.real AS recipient_real, u.name AS recipient_name
+       FROM notes n LEFT JOIN user_names u ON u.user_id = n.recipient_id
+       WHERE n.sender_id = ?1 AND n.demo = 0 AND n.status = 'sent'
+       ORDER BY COALESCE(n.sent_at, n.created_at) ASC, n.id ASC`
+    )
+    .bind(userId)
+    .all<Record<string, unknown>>()
+  const list = rows.results ?? []
+  const mentionIds = new Set<string>()
+  for (const row of list) {
+    for (const match of String(row.body ?? '').matchAll(/<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g)) {
+      mentionIds.add(String(match[1]))
+    }
+  }
+  const ids = new Set<string>()
+  for (const row of list) ids.add(String(row.recipient_id ?? ''))
+  for (const id of mentionIds) ids.add(id)
+  const lookedUp = await lookupNames(env, ids, { urgent: true, budgetMs: 3000 })
+  const names = new Map<string, string>()
+  for (const [id, found] of lookedUp) names.set(id, bestName(found))
+  for (const row of list) {
+    const id = String(row.recipient_id ?? '')
+    const joined = nameOf(row, 'recipient', 'recipient_id')
+    if (joined && joined !== id) names.set(id, joined)
+  }
+  return {
+    ownerName: user.toName || user.name || 'you',
+    notes: list.map((row) => ({
+      recipient: names.get(String(row.recipient_id ?? '')) || String(row.recipient_id ?? 'someone'),
+      body: cleanSentNoteBody(String(row.body ?? ''), names),
+      anonymous: row.anonymous === 1,
+      sentAt: String(row.sent_at ?? row.created_at ?? ''),
+    })),
+  }
 }
 
 interface CardGenerationSummary {
@@ -2824,6 +2875,13 @@ function renderCardMakerPage(slackId: string): string {
 </head>
 <body class="card-page card-maker-page" data-slack-id="${slackId}">
 <main class="card-page-main card-maker-main">
+  <section class="card-sent-banner" aria-label="Export sent notes">
+    <div class="card-sent-banner-copy">
+      <p class="card-sent-banner-title">want to export your notes that YOU sent?</p>
+      <p class="card-sent-banner-sub">download a minimalist PDF of every note you sent, including anonymous ones, with your emojis.</p>
+    </div>
+    <a class="button card-sent-banner-btn" href="/card/${encodeURIComponent(slackId)}/sent-notes.pdf" download>export sent notes (PDF)</a>
+  </section>
   <header class="card-maker-head">
     <div>
       <img src="/site/emoji/xmas-notes.png" alt="" class="emoji">
@@ -3173,6 +3231,36 @@ export async function handleSiteRequest(
       }
       console.error('card pdf failed', String(err))
       return errorPage('could not open that card', 'something went wrong making this card. try again in a minute.', 500)
+    }
+  }
+  const sentPdfMatch = pathname.match(/^\/card\/([A-Za-z0-9]+)\/sent-notes\.pdf$/)
+  if (method === 'GET' && sentPdfMatch) {
+    const wantedId = sentPdfMatch[1] as string
+    const session = await currentCardSession(env, request)
+    if (!session) return redirect('/card/find-slack')
+    if (session.userId !== wantedId) {
+      return errorPage('not your notes', 'sign in as the right person to export those notes.', 403)
+    }
+    try {
+      const input = await loadSentNotesForPdf(env, session.userId)
+      const bytes = await renderSentNotesPdf(input)
+      return new Response(Buffer.from(bytes), {
+        status: 200,
+        headers: {
+          'content-type': 'application/pdf',
+          'content-disposition': 'attachment; filename="christmas-notes-sent.pdf"',
+          'cache-control': 'private, no-store',
+          'x-robots-tag': 'noindex',
+          ...SECURITY_HEADERS,
+        },
+      })
+    } catch (err) {
+      console.error('sent notes pdf failed', String(err))
+      return errorPage(
+        'could not make your notes PDF',
+        'something went wrong while building the download. try again in a minute.',
+        500
+      )
     }
   }
   const cardMatch = pathname.match(/^\/card\/([A-Za-z0-9]+)$/)

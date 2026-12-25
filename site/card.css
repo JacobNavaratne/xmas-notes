@@ -156,6 +156,37 @@ body.card-page.card-modal-open { overflow: hidden; }
 
 /* --- maker --- */
 .card-maker-main { max-width: 88rem; padding-bottom: 2rem; }
+.card-sent-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem 1.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.15rem;
+  padding: 0.85rem 1.1rem;
+  background: color-mix(in oklab, var(--panel) 88%, transparent);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 0.85rem;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.card-sent-banner-copy { min-width: 0; }
+.card-sent-banner-title { margin: 0; font-size: 0.98rem; font-weight: 650; letter-spacing: -0.01em; }
+.card-sent-banner-sub { margin: 0.2rem 0 0; color: var(--muted); font-size: 0.86rem; line-height: 1.45; }
+.card-sent-banner-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: auto;
+  min-height: 2.55rem;
+  padding: 0.55rem 1rem;
+  border-radius: 0.5rem;
+  font-size: 0.9rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
 .card-maker-head {
   display: flex;
   justify-content: space-between;
@@ -575,6 +606,8 @@ body.card-page.card-modal-open { overflow: hidden; }
 
   /* maker header */
   .card-maker-main { padding: 0.9rem 0.85rem calc(5.75rem + env(safe-area-inset-bottom)); }
+  .card-sent-banner { align-items: stretch; padding: 0.85rem 0.95rem; margin-bottom: 0.9rem; }
+  .card-sent-banner-btn { width: 100%; min-height: 2.75rem; }
   .card-maker-head { flex-direction: column; gap: 0.55rem; }
   .card-maker-head .emoji { width: 38px; height: 38px; }
   .card-maker-head .kicker { font-size: 0.75rem; margin-top: 0.45rem; }

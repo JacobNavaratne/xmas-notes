@@ -89,6 +89,57 @@ const loginSession = (sqlite: Database) => {
     .run(sessionHash('editortok'), MAKER, new Date().toISOString(), '2099-01-01T00:00:00Z')
 }
 
+describe('export sent notes', () => {
+  test('shows the banner and downloads only the signed-in sender PDF', async () => {
+    const { sqlite, env } = setup()
+    loginSession(sqlite)
+    sqlite
+      .prepare('INSERT INTO user_names (user_id, name, display, real, bot, deleted) VALUES (?, ?, ?, ?, 0, 0)')
+      .run('URECIP001', 'alex', 'Alex', 'Alex Smith')
+    sqlite
+      .prepare(
+        "INSERT INTO notes (sender_id, recipient_id, body, anonymous, status, sent_at, created_at) VALUES (?, ?, ?, ?, 'sent', ?, ?)"
+      )
+      .run(MAKER, 'URECIP001', 'hi <@URECIP001>, :yay:', 1, '2026-12-25T12:00:00.000Z', '2026-12-20T01:00:00.000Z')
+
+    const page = await handleSiteRequest(
+      new Request(`http://localhost/card/${MAKER}`, { headers: { cookie: 'xmas_card=editortok' } }),
+      { env } as any
+    )
+    expect(page?.status).toBe(200)
+    const pageHtml = await page!.text()
+    expect(pageHtml).toContain('want to export your notes that YOU sent?')
+    expect(pageHtml).toContain(`/card/${MAKER}/sent-notes.pdf`)
+
+    const res = await handleSiteRequest(
+      new Request(`http://localhost/card/${MAKER}/sent-notes.pdf`, {
+        headers: { cookie: 'xmas_card=editortok' },
+      }),
+      { env } as any
+    )
+    expect(res?.status).toBe(200)
+    expect(res?.headers.get('content-type')).toBe('application/pdf')
+    expect(res?.headers.get('cache-control')).toContain('no-store')
+    const bytes = new Uint8Array(await res!.arrayBuffer())
+    expect(String.fromCharCode(...bytes.slice(0, 5))).toBe('%PDF-')
+    expect(bytes.length).toBeGreaterThan(1000)
+
+    const noAuth = await handleSiteRequest(
+      new Request(`http://localhost/card/${MAKER}/sent-notes.pdf`),
+      { env } as any
+    )
+    expect(noAuth?.status).toBe(302)
+
+    const wrong = await handleSiteRequest(
+      new Request('http://localhost/card/UOTHER0001/sent-notes.pdf', {
+        headers: { cookie: 'xmas_card=editortok' },
+      }),
+      { env } as any
+    )
+    expect(wrong?.status).toBe(403)
+  })
+})
+
 describe('parent-friendly card edits', () => {
   beforeEach(() => {
     // seeded per test
