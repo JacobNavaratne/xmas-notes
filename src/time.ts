@@ -78,3 +78,23 @@ export function fmtUtc(ms: number): string {
   const mm = String(d.getUTCMinutes()).padStart(2, '0')
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${hh}:${mm} UTC`
 }
+
+// "25 Dec 19:00" in someone's own timezone, for lines a regular person reads:
+// their submissions window, their bulk history. Falls back to UTC when the
+// timezone is unknown rather than printing nothing.
+export function fmtLocal(ms: number, tz: string): string {
+  const d = new Date(ms)
+  try {
+    const shifted = new Intl.DateTimeFormat('en-GB', {
+      timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false, day: 'numeric', month: 'short',
+    }).formatToParts(d)
+    const get = (type: string) => shifted.find((p) => p.type === type)?.value ?? ''
+    const hh = Number(get('hour'))
+    if (Number.isFinite(hh) && Number(get('day')) > 0) {
+      return `${get('day')} ${get('month')} ${get('hour')}:${get('minute')}`
+    }
+  } catch {
+    // Unknown timezone: fall through to UTC.
+  }
+  return fmtUtc(ms)
+}

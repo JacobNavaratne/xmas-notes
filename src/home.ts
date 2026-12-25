@@ -19,6 +19,7 @@ import {
   DELIVERY_DAY,
   FIRST_MIDNIGHT_MS,
   LAST_MIDNIGHT_MS,
+  fmtLocal,
   fmtUtc,
   localMidnightUTC,
   withdrawDeadline,
@@ -115,7 +116,9 @@ export async function submissionsGate(
 
   const openAt = Date.parse(s.submissions_open ?? '')
   if (!Number.isNaN(openAt) && now < openAt) {
-    return { open: false, reason: fmt(M.homeNotOpen, { when: fmtUtc(openAt) }) }
+    // A regular person reads their own clock, not the cron's.
+    const tz = await userTzOrNull(env, person.user_id)
+    return { open: false, reason: fmt(M.homeNotOpen, { when: tz ? fmtLocal(openAt, tz) : fmtUtc(openAt) }) }
   }
 
   // Admins have no close time. A pause still stops them: it is the emergency
@@ -211,8 +214,11 @@ async function bulkPage(env: Env, userId: string, person: Person, allowed: boole
   if (groups.length === 0) {
     blocks.push(section(M.bulkRecentNone))
   } else {
+    const tz = await userTzOrNull(env, userId).catch(() => null)
+    const whenFor = (createdAt: string) =>
+      tz ? fmtLocal(Date.parse(createdAt), tz) : fmtUtc(Date.parse(createdAt))
     for (const g of groups) {
-      const when = g.created_at.slice(0, 16).replace('T', ' ')
+      const when = whenFor(g.created_at)
       blocks.push(
         section(
           fmt(M.bulkRecentRow, {
