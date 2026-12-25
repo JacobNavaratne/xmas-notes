@@ -441,7 +441,8 @@
 .wrapped-section-head .wrapped-kicker { color: var(--accent); }
 .wrapped-section-head h2 { margin: 0.3rem 0 0; font-size: clamp(1.55rem, 3.6vw, 2.25rem); letter-spacing: -0.035em; }
 .wrapped-section-emoji { font-size: 2rem; line-height: 1; }
-.wrapped-people-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem; }
+.wrapped-people-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; }
+@media (max-width: 1080px) { .wrapped-people-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .wrapped-board {
   padding: 1.1rem 1.15rem 0.7rem;
   border-radius: 1.35rem;

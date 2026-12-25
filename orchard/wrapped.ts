@@ -4,6 +4,7 @@
 // aggregate emoji usage and a signed-in person's own numbers.
 
 import type { Env } from '../src/config'
+import { reviewerTallies } from '../src/notes'
 import { bestName, lookupNames } from './names'
 
 export interface WrappedEmoji {
@@ -67,6 +68,13 @@ export interface WrappedPublicStats {
   }
   topRecipients: { userId: string; name: string; total: number }[]
   topSenders: { userId: string; name: string; total: number }[]
+  topReviewers: {
+    userId: string
+    name: string
+    total: number
+    approved: number
+    rejected: number
+  }[]
 }
 
 export interface WrappedPersonalStats {
@@ -227,6 +235,7 @@ async function computeWrappedPublicStats(env: Env): Promise<WrappedPublicStats> 
     dayRows,
     hourRows,
     bodyRows,
+    reviewerRows,
   ] = await Promise.all([
     db
       .prepare('SELECT status, COUNT(*) AS n FROM notes WHERE demo = 0 GROUP BY status')
@@ -313,6 +322,7 @@ async function computeWrappedPublicStats(env: Env): Promise<WrappedPublicStats> 
     db
       .prepare("SELECT body FROM notes WHERE demo = 0 AND status = 'sent' AND body <> ''")
       .all<{ body: string }>(),
+    reviewerTallies(db),
   ])
 
   const statusCounts: Record<string, number> = {}
@@ -355,15 +365,26 @@ async function computeWrappedPublicStats(env: Env): Promise<WrappedPublicStats> 
     userId: String(r.user_id ?? ''),
     total: number(r.total),
   }))
+  const topReviewersRaw = reviewerRows.slice(0, 10).map((r) => ({
+    userId: r.user_id,
+    total: number(r.total),
+    approved: number(r.approved),
+    rejected: number(r.rejected),
+  }))
   const names = await resolveNames(env, [
     ...topRecipientsRaw.map((r) => r.userId),
     ...topSendersRaw.map((r) => r.userId),
+    ...topReviewersRaw.map((r) => r.userId),
   ])
   const topRecipients = topRecipientsRaw.map((r) => ({
     ...r,
     name: names.get(r.userId) || 'someone',
   }))
   const topSenders = topSendersRaw.map((r) => ({
+    ...r,
+    name: names.get(r.userId) || 'someone',
+  }))
+  const topReviewers = topReviewersRaw.map((r) => ({
     ...r,
     name: names.get(r.userId) || 'someone',
   }))
@@ -438,6 +459,7 @@ async function computeWrappedPublicStats(env: Env): Promise<WrappedPublicStats> 
     },
     topRecipients,
     topSenders,
+    topReviewers,
   }
 }
 

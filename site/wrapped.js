@@ -292,19 +292,20 @@
     return season + writing + emojiCard + thanksCard + cardsCard + peopleCard + busiest
   }
 
-  function renderBoard(title, sub, rows, keyPrefix) {
+  function renderBoard(title, sub, rows, totalLabel, metaFor) {
     var html = '<div class="wrapped-board"><h3>' + esc(title) + '</h3><p class="wrapped-board-sub">' + esc(sub) + '</p>'
     if (!rows || rows.length === 0) {
       html += '<p class="wrapped-person-meta">nothing here yet.</p></div>'
       return html
     }
     html += rows.map(function (r, i) {
+      var meta = metaFor ? metaFor(r, i) : (i === 0 ? 'top of the pile ✨' : totalLabel)
       return '<div class="wrapped-board-row">' +
         '<span class="wrapped-rank r' + (i + 1) + '">' + (i + 1) + '</span>' +
         avatarHtml(r.userId, r.name) +
         '<div><div class="wrapped-person-name">' + esc(r.name) + '</div>' +
-        '<div class="wrapped-person-meta">' + esc(i === 0 ? 'top of the pile ✨' : 'notes') + '</div></div>' +
-        '<span class="wrapped-board-total">' + num(r.total) + '<small>notes</small></span>' +
+        '<div class="wrapped-person-meta">' + esc(meta) + '</div></div>' +
+        '<span class="wrapped-board-total">' + num(r.total) + '<small>' + esc(totalLabel) + '</small></span>' +
         '</div>'
     }).join('') + '</div>'
     return html
@@ -314,11 +315,21 @@
     return renderBoard(
       'most notes received',
       'delivered notes only · anonymous replies and opted-out people excluded',
-      data.topRecipients
+      data.topRecipients,
+      'notes'
     ) + renderBoard(
       'most notes sent',
       'named notes only · anonymous notes stay off this board',
-      data.topSenders
+      data.topSenders,
+      'notes'
+    ) + renderBoard(
+      'most active reviewers',
+      'human review decisions · anonymous-note reviews count',
+      data.topReviewers,
+      'reviews',
+      function (r) {
+        return num(r.approved) + ' approved · ' + num(r.rejected) + ' rejected'
+      }
     )
   }
 
@@ -557,6 +568,7 @@
         moments: data.moments,
         topRecipients: data.topRecipients,
         topSenders: data.topSenders,
+        topReviewers: data.topReviewers,
         personal: data.personal,
       })
       hide($('wrapped-loading'))
