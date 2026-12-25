@@ -426,10 +426,13 @@ export async function countCaps(
   who: 'sender' | 'recipient',
   id: string
 ): Promise<number> {
+  // Replies (notes with a reply_to) are exempt from every cap, so they never
+  // consume headroom here either: a delivered reply does not fill the
+  // original sender's postbox or spend the replier's sending allowance.
   const sql =
     who === 'sender'
-      ? `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND status IN ${CAP_STATUSES}`
-      : `SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND status IN ${CAP_STATUSES}`
+      ? `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND reply_to IS NULL AND status IN ${CAP_STATUSES}`
+      : `SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND reply_to IS NULL AND status IN ${CAP_STATUSES}`
   const row = await db.prepare(sql).bind(id).first<{ n: number }>()
   return row?.n ?? 0
 }
@@ -441,7 +444,7 @@ export async function countPair(
 ): Promise<number> {
   const row = await db
     .prepare(
-      `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND recipient_id = ?2 AND status IN ${CAP_STATUSES}`
+      `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ?1 AND recipient_id = ?2 AND reply_to IS NULL AND status IN ${CAP_STATUSES}`
     )
     .bind(senderId, recipientId)
     .first<{ n: number }>()

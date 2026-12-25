@@ -3,8 +3,8 @@
 // optional free-text composer that rides the ordinary reply review pipeline.
 // Presets need no review: they are fixed safe strings. Responses are anonymous
 // unless the original note was named and the replier explicitly chose to sign
-// openly; each note accepts each preset exactly once, rate-capped per person
-// per day.
+// openly; each note accepts each preset exactly once. Responses are exempt
+// from every quota — the per-note claims are a dedupe, not a limit.
 
 import type { Env } from './config'
 import { logDebug } from './debug'
@@ -13,13 +13,7 @@ import { M, fmt } from './messages'
 import { getNote, claimThanks, claimWishBack, type Note } from './notes'
 import { getPerson } from './people'
 import { writeAudit } from './audit'
-import { countRateEvent, DAY_MS, rateCount, RESPONSE_PRESET_EVENT } from './rate'
 import { openDm, openView, postMessage, updateView } from './slack'
-
-// A preset is one tap, so a pile of notes could mean a pile of taps. A daily
-// ceiling per person keeps one busy DM from becoming a broadcast cannon; the
-// per-note claims do the rest.
-export const RESPONSE_PRESETS_PER_USER_PER_DAY = 25
 
 export const PRESET_THANKS = M.responseThanksText
 export const PRESET_WISH = M.responseWishText
@@ -148,10 +142,9 @@ export async function openResponseModal(
   const note = await getNote(env.DB, noteId)
   if (!note || note.recipient_id !== actorId) return
   if (note.status !== 'sent') return
-  const spent = await rateCount(env, RESPONSE_PRESET_EVENT, actorId, DAY_MS)
-  const presets = spent < RESPONSE_PRESETS_PER_USER_PER_DAY
-  await openView(env, actorId, responseModal(note, { presets }), trigger)
-  logDebug(env.DB, 'response modal', `note=${noteId} presets=${presets ? 1 : 0}`).catch(() => {})
+  // Responses are exempt from every quota, so the presets never hide.
+  await openView(env, actorId, responseModal(note, { presets: true }), trigger)
+  logDebug(env.DB, 'response modal', `note=${noteId} presets=1`).catch(() => {})
 }
 
 // A preset tap: claim, then send the canned line to the original sender —
@@ -182,15 +175,6 @@ export async function handleResponsePreset(
 
   const actor = await getPerson(env.DB, actorId)
   if (!actor || actor.banned || actor.opted_out) return {}
-
-  const spent = await countRateEvent(env, RESPONSE_PRESET_EVENT, actorId, DAY_MS)
-  if (spent > RESPONSE_PRESETS_PER_USER_PER_DAY) {
-    ctx.waitUntil(logDebug(env.DB, 'response capped', `user=${actorId} note=${noteId}`).catch(() => {}))
-    // Saying nothing would look exactly like success: rebuild the modal with
-    // the presets gone and the reason on top instead.
-    const view = responseModal(note, { presets: false, notice: M.responseCapNotice })
-    return updateModal(env, ctx, viewId, view, { response_action: 'update', view })
-  }
 
   const claimed =
     preset === 'thanks' ? await claimThanks(env.DB, noteId) : await claimWishBack(env.DB, noteId)
