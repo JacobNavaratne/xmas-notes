@@ -219,7 +219,7 @@ async function bulkPage(env: Env, userId: string, person: Person, allowed: boole
             status: bulkGroupStatusLabel(g),
             n: g.note_count,
             when,
-            body: previewText(g.body, 120),
+            body: previewText(g.body, 120, true),
           })
         )
       )
@@ -428,7 +428,7 @@ export async function homeBlocks(
           name: recipientName,
           // Cut the raw body, then escape: the other order can slice an
           // entity in half and print "&am…".
-          body: previewText(note.body, 80),
+          body: previewText(note.body, 80, true),
           status: statusLineFor(note, recipientName, late),
           canWithdraw: canWithdraw && !late,
           canEdit: allowEdit && editable(note) && !late,

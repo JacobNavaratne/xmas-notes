@@ -342,6 +342,8 @@ export function cleanCardBody(raw: string): string {
   return String(raw ?? '')
     .replace(/<@[UW][A-Z0-9]+(?:\|([^>]+))?>/g, (_, name) => (name ? `@${String(name).replace(/^@+/, '')}` : '@someone'))
     .replace(/<#C[A-Z0-9]+(?:\|([^>]+))?>/g, (_, name) => (name ? `#${String(name).replace(/^#+/, '')}` : '#channel'))
+    .replace(/<!subteam\^[A-Z0-9]+(?:\|([^>]+))?>/g, (_, name) => (name ? `@${String(name).replace(/^@+/, '')}` : '@group'))
+    .replace(/<!(here|channel|everyone)>/g, (_, which) => `@${which}`)
     .replace(/<(https?:\/\/[^|>]+)\|([^>]+)>/g, '$2')
     .replace(/<((?:https?:\/\/|mailto:)[^>]+)>/g, '$1')
     .replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1$2')

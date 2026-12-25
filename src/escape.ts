@@ -13,6 +13,16 @@ export function escapeBody(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/<(?=[!@#])/g, '&lt;')
 }
 
+// The recipient-facing rule, used where a note should look like a normal
+// Slack message: entities the sender actually typed stay live (<@user>,
+// <#channel>, <!subteam^ID|label>, broadcasts, links), while a < that starts
+// [!@#] but never closes — not an entity, just stray markup — is escaped so
+// nothing half-formed can render. A live mention inside a DM can only notify
+// the DM's participants, which is exactly what a normal DM does.
+export function escapeBodyLive(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/<(?=[!@#])(?![!@#][^<>]*>)/g, '&lt;')
+}
+
 // Truncate a raw body before escaping so we never cut an entity in half.
 export function snippet(text: string, max: number): string {
   const trimmed = text.trim()

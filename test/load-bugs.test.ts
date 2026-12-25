@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { buildDeliveryMessages } from '../src/delivery'
 import { submitWrite } from '../src/flow-send'
+import { pendingCard } from '../src/cards'
 
 const note = (over: Record<string, unknown>) =>
   ({ id: 1, sender_id: 'USENDER', recipient_id: 'UREC', body: '', anonymous: 0, kind: null, bulk: 0, ...over }) as any
@@ -10,13 +11,15 @@ const quoted = (n: any) => JSON.stringify(buildDeliveryMessages([n])[0]!.blocks)
 describe('mentions in delivered notes', () => {
   const body = 'merry christmas <@UREC> <@UOTHER> <!channel>'
 
-  test('a bulk note keeps the mention of its own recipient and nothing else', () => {
+  test('a delivered note renders every mention live, like a normal DM', () => {
     const out = quoted(note({ bulk: 1, body }))
-    expect(out).toContain('merry christmas <@UREC> &lt;@UOTHER> &lt;!channel>')
+    expect(out).toContain('merry christmas <@UREC> <@UOTHER> <!channel>')
   })
 
-  test('a hand-written note keeps every mention escaped', () => {
-    expect(quoted(note({ body }))).toContain('&lt;@UREC>')
+  test('a review card keeps every mention escaped, so nothing pings there', () => {
+    const card = JSON.stringify(pendingCard(note({ body }), { n: 1, cap: 5, recipientName: 'someone', images: [] }))
+    expect(card).toContain('&lt;@UREC>')
+    expect(card).toContain('&lt;!channel>')
   })
 })
 
