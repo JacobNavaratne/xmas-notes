@@ -336,10 +336,25 @@ function drawTextTop(
   })
 }
 
+// Slack reads *x*, _x_ and ~x~ as markup only when the marks hug a word:
+// nothing but a space or an opening bracket before, no space just inside
+// either mark, and a space or punctuation after. Anything looser is somebody
+// drawing with the characters ("* * *" is a row of baubles, " _|_ " a tree
+// stump), so there must also be a letter, digit or emoji in between.
+function stripWrap(text: string, mark: '*' | '_' | '~'): string {
+  // Unicode mode only allows escaping syntax characters, and * is the one.
+  const m = mark === '*' ? '\\*' : mark
+  const pattern = new RegExp(
+    `(^|[\\s(\\[])${m}(?=\\S)(?=[^${m}\\n]*[\\p{L}\\p{N}\\p{Extended_Pictographic}])([^${m}\\n]*?\\S)${m}(?=[\\s.,!?;:)\\]]|$)`,
+    'gmu'
+  )
+  return text.replace(pattern, '$1$2')
+}
+
 // Turn Slack mrkdwn/mentions into plain card text (the notes are stored as
 // Slack markdown; the card is printed plain).
 export function cleanCardBody(raw: string): string {
-  return String(raw ?? '')
+  const text = String(raw ?? '')
     .replace(/\r\n?/g, '\n')
     .replace(/\t/g, '    ')
     .replace(/<@[UW][A-Z0-9]+(?:\|([^>]+))?>/g, (_, name) => (name ? `@${String(name).replace(/^@+/, '')}` : '@someone'))
@@ -348,11 +363,9 @@ export function cleanCardBody(raw: string): string {
     .replace(/<!(here|channel|everyone)>/g, (_, which) => `@${which}`)
     .replace(/<(https?:\/\/[^|>]+)\|([^>]+)>/g, '$2')
     .replace(/<((?:https?:\/\/|mailto:)[^>]+)>/g, '$1')
-    .replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1$2')
-    .replace(/(^|[\s(])_([^_\n]+)_/g, '$1$2')
-    .replace(/(^|[\s(])~([^~\n]+)~/g, '$1$2')
-    // Keep indentation, repeated spaces and line breaks: they are what ASCII
-    // art pasted into a note is built out of.
+  // Keep indentation, repeated spaces and line breaks: they are what ASCII
+  // art pasted into a note is built out of.
+  return stripWrap(stripWrap(stripWrap(text, '*'), '_'), '~')
     .replace(/```/g, '')
     .replace(/`([^`\n]+)`/g, '$1')
 }

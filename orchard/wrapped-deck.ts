@@ -776,7 +776,7 @@ export function renderWrappedDeck(input: WrappedDeckInput, copy: WrappedCopy): s
         <div class="tile ink t-top-sent">
           <div class="tile-head">
             <p class="label">most notes sent</p>
-            <p class="aside">named notes only</p>
+            <p class="aside">named notes · no replies</p>
           </div>
           <ol class="board board-ten">${boardRows(s.topSenders, 'notes')}</ol>
         </div>
@@ -807,13 +807,19 @@ export function renderWrappedDeck(input: WrappedDeckInput, copy: WrappedCopy): s
       you.waitingNotes > 0
         ? ` ${num(you.waitingNotes)} ${plural(you.waitingNotes, 'is', 'are')} still on ${plural(you.waitingNotes, 'its', 'their')} way.`
         : ''
+    // Replies are not notes, so they are named beside the count they used to
+    // be folded into rather than vanishing from the slide.
+    const repliesGot =
+      you.repliesReceived > 0
+        ? ` plus ${num(you.repliesReceived)} ${plural(you.repliesReceived, 'reply', 'replies')}.`
+        : ''
     yourCopy = [
       `my christmas notes wrapped`,
       `notes written: ${num(you.notesWritten)} (${num(you.notesDelivered)} delivered, to ${num(you.peopleWrittenTo)} people)`,
       `notes received: ${num(you.notesReceived)} (from ${num(you.peopleReceivedFrom)} people)`,
       `thank-yous: ${num(you.thankYousReceived)} received, ${num(you.thankYousGiven)} given`,
       `wish-backs: ${num(you.wishBacksReceived)} received, ${num(you.wishBacksGiven)} given`,
-      `replies sent: ${num(you.repliesSent)} · cards generated: ${num(you.cardsGenerated)}`,
+      `replies: ${num(you.repliesSent)} sent, ${num(you.repliesReceived)} received · cards generated: ${num(you.cardsGenerated)}`,
       `characters written: ${num(you.charactersWritten)} (${dec(you.averageCharacters, 1)} per note)`,
       `emojis used: ${num(you.emojisUsed)} (${dec(you.averageEmojis, 2)} per note)${top ? ` · top emoji ${emojiName(top)}` : ''}`,
     ].join('\n')
@@ -831,7 +837,7 @@ export function renderWrappedDeck(input: WrappedDeckInput, copy: WrappedCopy): s
         <div class="tile ink t-ygot">
           <p class="label">notes you received</p>
           ${big(num(you.notesReceived), 100, 290)}
-          <p class="sub">from ${num(you.peopleReceivedFrom)} ${plural(you.peopleReceivedFrom, 'person', 'people')}. ${num(you.anonymousReceived)} anonymous.${waiting}</p>
+          <p class="sub">from ${num(you.peopleReceivedFrom)} ${plural(you.peopleReceivedFrom, 'person', 'people')}. ${num(you.anonymousReceived)} anonymous.${repliesGot}${waiting}</p>
         </div>
         <div class="tile paper t-ythanks">
           <p class="label">thank-yous</p>

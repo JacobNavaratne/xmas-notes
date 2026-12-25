@@ -92,6 +92,7 @@ export interface WrappedPersonalStats {
   wishBacksReceived: number
   wishBacksGiven: number
   repliesSent: number
+  repliesReceived: number
   cardsGenerated: number
   waitingNotes: number
   charactersWritten: number
@@ -296,7 +297,8 @@ async function computeWrappedPublicStats(env: Env): Promise<WrappedPublicStats> 
       .prepare(
         `SELECT sender_id AS user_id, COUNT(*) AS total
          FROM notes
-         WHERE demo = 0 AND anonymous = 0 AND status IN ('pending', 'approved', 'sent')
+         WHERE demo = 0 AND anonymous = 0 AND reply_to IS NULL
+           AND status IN ('pending', 'approved', 'sent')
          GROUP BY sender_id
          ORDER BY total DESC, sender_id
          LIMIT 10`
@@ -471,14 +473,17 @@ export async function wrappedPersonalStats(
   const [sent, received, waiting, cards, bodyRows, userName] = await Promise.all([
     db
       .prepare(
-        `SELECT COUNT(*) AS total,
-                SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) AS delivered,
-                SUM(CASE WHEN anonymous = 1 THEN 1 ELSE 0 END) AS anonymous,
+        // A reply is an answer to a note, not a note: it has its own count
+        // and stays out of every "notes" number, the same as on the public
+        // leaderboards, so the two can never disagree.
+        `SELECT SUM(CASE WHEN reply_to IS NULL THEN 1 ELSE 0 END) AS total,
+                SUM(CASE WHEN reply_to IS NULL AND status = 'sent' THEN 1 ELSE 0 END) AS delivered,
+                SUM(CASE WHEN reply_to IS NULL AND anonymous = 1 THEN 1 ELSE 0 END) AS anonymous,
                 SUM(CASE WHEN thanked_at IS NOT NULL THEN 1 ELSE 0 END) AS thanks_received,
                 SUM(CASE WHEN wish_back_at IS NOT NULL THEN 1 ELSE 0 END) AS wishes_received,
                 SUM(CASE WHEN reply_to IS NOT NULL THEN 1 ELSE 0 END) AS replies_sent,
-                COALESCE(SUM(length(body)), 0) AS total_chars,
-                COUNT(DISTINCT recipient_id) AS people_written_to
+                COALESCE(SUM(CASE WHEN reply_to IS NULL THEN length(body) ELSE 0 END), 0) AS total_chars,
+                COUNT(DISTINCT CASE WHEN reply_to IS NULL THEN recipient_id END) AS people_written_to
          FROM notes
          WHERE sender_id = ?1 AND demo = 0 AND status IN ('pending', 'approved', 'sent')`
       )
@@ -486,11 +491,12 @@ export async function wrappedPersonalStats(
       .first<Record<string, unknown>>(),
     db
       .prepare(
-        `SELECT COUNT(*) AS total,
-                SUM(CASE WHEN anonymous = 1 THEN 1 ELSE 0 END) AS anonymous,
+        `SELECT SUM(CASE WHEN reply_to IS NULL THEN 1 ELSE 0 END) AS total,
+                SUM(CASE WHEN reply_to IS NULL AND anonymous = 1 THEN 1 ELSE 0 END) AS anonymous,
                 SUM(CASE WHEN thanked_at IS NOT NULL THEN 1 ELSE 0 END) AS thanks_given,
                 SUM(CASE WHEN wish_back_at IS NOT NULL THEN 1 ELSE 0 END) AS wishes_given,
-                COUNT(DISTINCT sender_id) AS people_from
+                SUM(CASE WHEN reply_to IS NOT NULL THEN 1 ELSE 0 END) AS replies_received,
+                COUNT(DISTINCT CASE WHEN reply_to IS NULL THEN sender_id END) AS people_from
          FROM notes
          WHERE recipient_id = ?1 AND demo = 0 AND status = 'sent'`
       )
@@ -498,7 +504,7 @@ export async function wrappedPersonalStats(
       .first<Record<string, unknown>>(),
     db
       .prepare(
-        "SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND demo = 0 AND status = 'approved'"
+        "SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ?1 AND demo = 0 AND status = 'approved' AND reply_to IS NULL"
       )
       .bind(userId)
       .first<{ n: number }>(),
@@ -509,7 +515,7 @@ export async function wrappedPersonalStats(
     db
       .prepare(
         `SELECT body FROM notes
-         WHERE sender_id = ?1 AND demo = 0
+         WHERE sender_id = ?1 AND demo = 0 AND reply_to IS NULL
            AND status IN ('pending', 'approved', 'sent') AND body <> ''`
       )
       .bind(userId)
@@ -554,6 +560,7 @@ export async function wrappedPersonalStats(
     wishBacksReceived: number(sentRow.wishes_received),
     wishBacksGiven: number(receivedRow.wishes_given),
     repliesSent: number(sentRow.replies_sent),
+    repliesReceived: number(receivedRow.replies_received),
     cardsGenerated: number(cards?.n),
     waitingNotes: number(waiting?.n),
     charactersWritten: number(sentRow.total_chars),

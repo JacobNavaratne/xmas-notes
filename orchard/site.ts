@@ -1137,7 +1137,9 @@ async function loadReceivedNotes(env: Env, userId: string): Promise<CardNoteRow[
 
 // Every note the signed-in person actually sent (delivered), including the
 // anonymous ones, with recipient and mention names resolved for the PDF.
-async function loadSentNotesForPdf(
+// Replies are left out: they are answers to someone else's note, they make no
+// sense without it, and they are not counted as notes anywhere else.
+export async function loadSentNotesForPdf(
   env: Env,
   userId: string
 ): Promise<{ ownerName: string; notes: SentNoteForPdf[] }> {
@@ -1147,7 +1149,7 @@ async function loadSentNotesForPdf(
       `SELECT n.id, n.recipient_id, n.body, n.anonymous, n.sent_at, n.created_at,
               u.display AS recipient_display, u.real AS recipient_real, u.name AS recipient_name
        FROM notes n LEFT JOIN user_names u ON u.user_id = n.recipient_id
-       WHERE n.sender_id = ?1 AND n.demo = 0 AND n.status = 'sent'
+       WHERE n.sender_id = ?1 AND n.demo = 0 AND n.status = 'sent' AND n.reply_to IS NULL
        ORDER BY COALESCE(n.sent_at, n.created_at) ASC, n.id ASC`
     )
     .bind(userId)
@@ -1189,7 +1191,7 @@ async function sentNotesPdfFor(env: Env, userId: string): Promise<Uint8Array> {
   const row = await env.DB
     .prepare(
       `SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS max_id, COALESCE(MAX(sent_at), '') AS max_sent
-       FROM notes WHERE sender_id = ?1 AND demo = 0 AND status = 'sent'`
+       FROM notes WHERE sender_id = ?1 AND demo = 0 AND status = 'sent' AND reply_to IS NULL`
     )
     .bind(userId)
     .first<{ n?: number; max_id?: number; max_sent?: string }>()

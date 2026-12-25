@@ -76,6 +76,22 @@ describe('card pdf generator', () => {
     expect(cleanCardBody(tree)).toBe(tree)
   })
 
+  test('does not read ASCII art drawn with * _ ~ as Slack markup', () => {
+    // Stars with spaces between them used to pair up as *bold* and vanish.
+    const baubles = '     *\n    * *\n   * * *\n  * * * *\n    _|_'
+    expect(cleanCardBody(baubles)).toBe(baubles)
+    const waves = '~ ~ ~\n (`- 7. ~ <3 ~\n ***\n*****'
+    expect(cleanCardBody(waves)).toBe(waves)
+    // snake_case and file_names are words, not italics.
+    expect(cleanCardBody('see my_file_name and _private_thing')).toBe('see my_file_name and _private_thing')
+  })
+
+  test('still strips real Slack bold, italic and strikethrough', () => {
+    expect(cleanCardBody('*merry christmas* _to you_, ~grinch~!')).toBe('merry christmas to you, grinch!')
+    expect(cleanCardBody('(*bold*) and *two words* and *:yay:*')).toBe('(bold) and two words and :yay:')
+    expect(cleanCardBody('*🎄* and a line\n*starting bold*')).toBe('🎄 and a line\nstarting bold')
+  })
+
   test('embeds custom emoji images inside notes', async () => {
     // 1x1 transparent PNG; enough to prove the emoji path embeds and draws.
     const png = Buffer.from(

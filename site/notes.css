@@ -294,8 +294,10 @@ body.notes-page {
   font-size: 0.78rem;
 }
 
+/* pre-wrap, not normal: a note's line breaks, indentation and runs of spaces
+   are the sender's, and ASCII art falls apart without them. */
 .notes-card-body {
-  white-space: normal;
+  white-space: pre-wrap;
   overflow-wrap: break-word;
   font-size: 1.02rem;
 }

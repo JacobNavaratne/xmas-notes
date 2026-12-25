@@ -140,8 +140,8 @@ describe('Christmas Notes Wrapped stats', () => {
     expect(s.cards.topStyles[0]?.style).toBe('classic')
     // Replies are excluded from the public recipient board.
     expect(s.topRecipients).toEqual([{ userId: R1, name: 'Recipient One', total: 2 }])
-    // Anonymous notes are excluded from the public sender board.
-    expect(s.topSenders[0]).toEqual({ userId: S1, name: 'Sender One', total: 4 })
+    // Anonymous notes and replies are excluded from the public sender board.
+    expect(s.topSenders[0]).toEqual({ userId: S1, name: 'Sender One', total: 3 })
     // No note body leaked anywhere in the payload.
     const raw = JSON.stringify(s)
     expect(raw).not.toContain('merry christmas')
@@ -153,11 +153,14 @@ describe('Christmas Notes Wrapped stats', () => {
     const { env } = setup()
     const sender = await wrappedPersonalStats(env, S1)
     expect(sender.name).toBe('Sender One')
-    expect(sender.notesWritten).toBe(4)
-    expect(sender.notesDelivered).toBe(2)
+    // The reply is counted as a reply, not as a fourth note.
+    expect(sender.notesWritten).toBe(3)
+    expect(sender.notesDelivered).toBe(1)
+    expect(sender.peopleWrittenTo).toBe(3)
     expect(sender.notesReceived).toBe(0)
     expect(sender.thankYousReceived).toBe(1)
     expect(sender.repliesSent).toBe(1)
+    expect(sender.repliesReceived).toBe(0)
     expect(sender.cardsGenerated).toBe(1)
     expect(sender.emojisUsed).toBe(2)
     expect(sender.topEmojis.some((e) => e.name === 'yay')).toBe(true)
@@ -170,6 +173,21 @@ describe('Christmas Notes Wrapped stats', () => {
     expect(recipient.wishBacksGiven).toBe(1)
     expect(recipient.cardsGenerated).toBe(1)
     expect(JSON.stringify(recipient)).not.toContain('merry christmas')
+  })
+
+  test('a reply never counts as a note, so personal stats match the leaderboards', async () => {
+    const { env } = setup()
+    // R2 only ever got a reply: no notes received, nobody on the board.
+    const replied = await wrappedPersonalStats(env, R2)
+    expect(replied.notesReceived).toBe(0)
+    expect(replied.peopleReceivedFrom).toBe(0)
+    expect(replied.repliesReceived).toBe(1)
+
+    const s = await wrappedPublicStats(env)
+    expect(s.topRecipients.some((r) => r.userId === R2)).toBe(false)
+    for (const row of s.topRecipients) {
+      expect((await wrappedPersonalStats(env, row.userId)).notesReceived).toBe(row.total)
+    }
   })
 
   test('/wrapped renders the experience and the old stat tabs are gone from /', async () => {
@@ -212,6 +230,6 @@ describe('Christmas Notes Wrapped stats', () => {
     )
     const authedData = (await authed!.json()) as any
     expect(authedData.personal.name).toBe('Sender One')
-    expect(authedData.personal.notesWritten).toBe(4)
+    expect(authedData.personal.notesWritten).toBe(3)
   })
 })
