@@ -305,6 +305,14 @@
 .slide .maker > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .slide .maker-name { font-family: var(--serif); font-size: calc(32 * var(--u)); line-height: 1.05; white-space: nowrap; }
 .slide .maker-role { font-size: calc(17 * var(--u)); opacity: 0.8; }
+.slide .makers-3 { gap: calc(8 * var(--u)); }
+.slide .makers-3 .maker { --av: 44; }
+.slide .makers-3 .maker-name { font-size: calc(26 * var(--u)); }
+.slide .makers-3 .maker-role { font-size: calc(14 * var(--u)); }
+.slide .makers-4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(12 * var(--u)) calc(16 * var(--u)); }
+.slide .makers-4 .maker { --av: 44; gap: calc(10 * var(--u)); }
+.slide .makers-4 .maker-name { font-size: calc(21 * var(--u)); overflow: hidden; text-overflow: ellipsis; }
+.slide .makers-4 .maker-role { font-size: calc(14 * var(--u)); }
 .slide .t-host .maker-name { color: var(--paper); }
 .slide .t-host .maker-role { opacity: 1; font-weight: 550; }
 .slide .trulle-name { font-family: var(--serif); font-size: calc(76 * var(--u)); line-height: 1; color: var(--paper); margin-bottom: calc(6 * var(--u)); }
@@ -380,6 +388,16 @@ body.wrapped-page {
 .w-back { color: var(--page-muted); text-decoration: none; font-size: 1.05rem; }
 .w-back:hover { color: var(--page-ink); text-decoration: underline; text-underline-offset: 2px; }
 .w-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.w-preview {
+  margin: 0;
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  background: #f4c95d;
+  color: #3e2223;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: center;
+}
 .w-btn {
   min-height: 2.5rem;
   padding: 0 0.95rem;
@@ -421,6 +439,7 @@ body.wrapped-page {
 .w-deck > .slide { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity 260ms ease, visibility 0s linear 260ms; }
 .w-deck > .slide.is-active { opacity: 1; visibility: visible; transition: opacity 260ms ease; }
 .w-deck > .slide.is-active .tile { animation: w-tile-in 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.w-deck > .slide.is-active.is-settled .tile { animation: none; }
 .w-deck > .slide.is-active .tile:nth-child(2) { animation-delay: 50ms; }
 .w-deck > .slide.is-active .tile:nth-child(3) { animation-delay: 100ms; }
 .w-deck > .slide.is-active .tile:nth-child(4) { animation-delay: 150ms; }

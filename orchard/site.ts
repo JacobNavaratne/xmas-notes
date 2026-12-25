@@ -4,7 +4,8 @@
 // original fetch handler.
 //
 // Public part: / (stats + Orchard runtime), /api/public/stats, /login,
-// /wrapped (the goodbye slideshow, see wrapped.ts).
+// /wrapped (the goodbye slideshow, see wrapped.ts; hidden until an admin
+// releases it from the dashboard's Wrapped section).
 // Admin part: Slack DM one-time code login (cookie session), /admin dashboard,
 // admin APIs for moderation, bulk groups, people, settings and backups.
 
@@ -71,7 +72,22 @@ import {
 } from './card-pdf'
 import { bestName, isSlackId, lookupNames } from './names'
 import type { OrchardRuntime } from './env'
-import { renderWrappedPage, wrappedAvatar, wrappedData } from './wrapped'
+import {
+  clearWrappedCache,
+  renderWrappedDeck,
+  renderWrappedPage,
+  wrappedAvatar,
+  wrappedData,
+  wrappedDeckVersion,
+} from './wrapped'
+import {
+  loadWrappedCopy,
+  resetWrappedCopy,
+  saveWrappedCopy,
+  setWrappedReleased,
+  wrappedAdminState,
+  wrappedReleased,
+} from './wrapped-copy'
 
 const SESSION_COOKIE = 'xmas_admin'
 const CARD_COOKIE = 'xmas_card'
@@ -1751,6 +1767,7 @@ async function adminData(env: Env, session: SessionInfo): Promise<Record<string,
     deliveries,
     cards,
     bulkApplications: applications ?? [],
+    wrapped: await wrappedAdminState(env),
     generatedAt: nowIso(),
   }
 }
@@ -2014,6 +2031,30 @@ async function handleAdminApi(
     if (!body) return json({ ok: false, error: 'Bad request' }, 400)
     return updateSettings(env, session.userId, body)
   }
+  if (method === 'POST' && pathname === '/admin/api/wrapped/release') {
+    const body = (await readJsonBody(request)) ?? {}
+    const released = body.released === true || body.released === '1' || body.released === 1
+    if (released !== (await wrappedReleased(env))) {
+      await setWrappedReleased(env, released)
+      await writeAudit(env.DB, session.userId, released ? 'wrapped_release' : 'wrapped_unrelease')
+    }
+    return json({ ok: true, wrapped: await wrappedAdminState(env) })
+  }
+  if (method === 'POST' && pathname === '/admin/api/wrapped/copy') {
+    const body = await readJsonBody(request)
+    if (!body) return json({ ok: false, error: 'Bad request' }, 400)
+    if (body.reset === true) {
+      await resetWrappedCopy(env)
+      await writeAudit(env.DB, session.userId, 'wrapped_copy', null, 'reset to defaults')
+    } else {
+      const saved = await saveWrappedCopy(env, body)
+      if ('error' in saved) return json({ ok: false, error: saved.error }, 400)
+      await writeAudit(env.DB, session.userId, 'wrapped_copy')
+    }
+    // A maker who has just been added needs their picture let through.
+    clearWrappedCache()
+    return json({ ok: true, wrapped: await wrappedAdminState(env) })
+  }
   if (method === 'POST' && pathname === '/admin/api/ping') {
     const body = (await readJsonBody(request)) ?? {}
     const parsed = parsePing({
@@ -2226,7 +2267,7 @@ function serveStatic(pathname: string): Response | null {
   }
 }
 
-function renderHomePage(loggedIn: boolean): string {
+function renderHomePage(loggedIn: boolean, wrappedOut = false): string {
   const tabs: [string, string][] = [
     ['home', 'Home'],
     ['card', 'Card'],
@@ -2251,7 +2292,7 @@ function renderHomePage(loggedIn: boolean): string {
   const footer = `
       ${loggedIn ? `<a href="/admin">open dashboard</a>` : `<a href="/login">admin login</a>`}
       <a href="/intro">what is this?</a>
-      <a href="/wrapped">wrapped</a>
+      ${wrappedOut ? '<a href="/wrapped">wrapped</a>' : loggedIn ? '<a href="/wrapped">wrapped (preview)</a>' : ''}
       <a href="/status.json">status</a>
       <a href="https://github.com/JacobNavaratne/xmas-notes">source</a>
       <span>made by <a href="https://jacob.navaratne.uk/">Jacob Navaratne</a> &amp; <a href="https://yershon.dev/">Freddie Yershon</a></span>
@@ -2295,7 +2336,7 @@ function renderHomePage(loggedIn: boolean): string {
         </div>
       </div>
       <p class="link-line">see the notes people are sending in <a href="https://hackclub.slack.com/archives/C0CQAA62MSB" class="inline">#xmas-notes →</a></p>
-      <p class="link-line">that's a wrap! see how it all went in <a href="/wrapped" class="inline">the goodbye slideshow →</a></p>
+      ${wrappedOut ? `<p class="link-line">that's a wrap! see how it all went in <a href="/wrapped" class="inline">the goodbye slideshow →</a></p>` : ''}
       <div class="foot foot-mobile">${footer}</div>
     </section>
     <section id="view-card" class="view hidden">${cardTabContent()}</section>
@@ -2641,6 +2682,7 @@ function renderAdminPage(): string {
     ['bulk', 'Bulk notes', '📦'],
     ['people', 'People', '👥'],
     ['settings', 'Settings', '⚙️'],
+    ['wrapped', 'Wrapped', '🎬'],
     ['activity', 'Activity', '📜'],
     ['backups', 'Backups', '💾'],
     ['orchard', 'Orchard', '🍊'],
@@ -2866,22 +2908,47 @@ export async function handleSiteRequest(
     const [stats, orchard] = await Promise.all([publicStats(env), orchardStats(env)])
     return json({ ...stats, orchard })
   }
-  if (method === 'GET' && pathname === '/wrapped') {
-    return html(renderWrappedPage(env, await wrappedData(env), assetUrl))
-  }
-  if (method === 'GET' && pathname === '/api/public/wrapped') {
-    return json(await wrappedData(env))
-  }
-  if (method === 'GET' && pathname.startsWith('/api/public/avatar/')) {
+  // The goodbye slideshow. Until an admin releases it, only a signed-in admin
+  // gets it (as a preview); to everyone else these paths do not exist.
+  const wrappedPath =
+    pathname === '/wrapped' ||
+    pathname === '/api/public/wrapped' ||
+    pathname === '/api/public/wrapped/deck' ||
+    pathname.startsWith('/api/public/avatar/')
+  if (method === 'GET' && wrappedPath) {
+    const released = await wrappedReleased(env)
+    // Falling through gives the same plain 404 as any path that was never there.
+    if (!released && !(await currentSession(env, request))) return null
+    if (pathname === '/wrapped') {
+      const [data, copy] = await Promise.all([wrappedData(env), loadWrappedCopy(env)])
+      return html(renderWrappedPage(data, copy, assetUrl, { preview: !released }))
+    }
+    if (pathname === '/api/public/wrapped') {
+      return json(await wrappedData(env))
+    }
+    if (pathname === '/api/public/wrapped/deck') {
+      // What an open page polls: the slides again, only if they have changed
+      // from the version it already shows.
+      const [data, copy] = await Promise.all([wrappedData(env), loadWrappedCopy(env)])
+      const deck = renderWrappedDeck(data, copy)
+      const version = wrappedDeckVersion(deck)
+      if (url.searchParams.get('v') === version) return json({ ok: true, version, changed: false })
+      return json({ ok: true, version, changed: true, html: deck })
+    }
+    const scope = released ? 'public' : 'private'
     const avatar = await wrappedAvatar(env, pathname.slice('/api/public/avatar/'.length))
-    if (!avatar) return json({ ok: false, error: 'Not found' }, 404, { 'cache-control': 'public, max-age=300' })
+    if (!avatar) return json({ ok: false, error: 'Not found' }, 404, { 'cache-control': `${scope}, max-age=300` })
     return new Response(avatar.bytes, {
-      headers: { 'content-type': avatar.type, 'cache-control': 'public, max-age=21600', ...SECURITY_HEADERS },
+      headers: {
+        'content-type': avatar.type,
+        'cache-control': released ? 'public, max-age=21600' : 'private, max-age=300',
+        ...SECURITY_HEADERS,
+      },
     })
   }
   if (method === 'GET' && pathname === '/') {
     const session = await currentSession(env, request)
-    return html(renderHomePage(Boolean(session)))
+    return html(renderHomePage(Boolean(session), await wrappedReleased(env)))
   }
   if (method === 'GET' && pathname === '/login') {
     const session = await currentSession(env, request)

@@ -1,10 +1,11 @@
 // /wrapped: slide navigation and "save as PNG" for the goodbye slideshow.
-// The slides themselves are plain HTML from the server (orchard/wrapped.ts).
+// The slides themselves are plain HTML from the server (orchard/wrapped.ts);
+// while the page is open it asks for them again and swaps in what changed.
 (function () {
   const deck = document.getElementById('w-deck')
   const stage = document.getElementById('w-stage')
   if (!deck || !stage) return
-  const slides = [...deck.querySelectorAll('.slide')]
+  let slides = [...deck.querySelectorAll('.slide')]
   const dots = [...document.querySelectorAll('.w-dot')]
   const prev = document.getElementById('w-prev')
   const next = document.getElementById('w-next')
@@ -19,9 +20,12 @@
     if (img && img.tagName === 'IMG' && img.closest('.av')) img.classList.add('broken')
   }
   document.addEventListener('error', (e) => markBroken(e.target), true)
-  deck.querySelectorAll('.av img').forEach((img) => {
-    if (img.complete && img.naturalWidth === 0) markBroken(img)
-  })
+  function checkFaces() {
+    deck.querySelectorAll('.av img').forEach((img) => {
+      if (img.complete && img.naturalWidth === 0) markBroken(img)
+    })
+  }
+  checkFaces()
 
   // --- the deck: one slide at a time, scaled to fit the window ---
   function fit() {
@@ -38,6 +42,8 @@
     slides.forEach((s, n) => {
       const on = n === index
       s.classList.toggle('is-active', on)
+      // A slide that was swapped in place skips its entrance until it is left.
+      if (!on) s.classList.remove('is-settled')
       if (phone.matches) s.removeAttribute('aria-hidden')
       else s.setAttribute('aria-hidden', on ? 'false' : 'true')
     })
@@ -266,8 +272,51 @@
   if (saveBtn) saveBtn.addEventListener('click', () => save(saveBtn, fileName(slides[index]), () => drawOne(slides[index])))
   const saveAllBtn = document.getElementById('w-save-all')
   if (saveAllBtn) saveAllBtn.addEventListener('click', () => save(saveAllBtn, 'christmas-notes-wrapped.png', drawAll))
-  document.querySelectorAll('[data-save]').forEach((button) => {
+  // The per-slide buttons live inside the deck, which can be swapped out.
+  deck.addEventListener('click', (e) => {
+    const button = e.target && e.target.closest ? e.target.closest('[data-save]') : null
+    if (!button) return
     const slide = slides.find((s) => s.getAttribute('data-slide') === button.getAttribute('data-save'))
-    if (slide) button.addEventListener('click', () => save(button, fileName(slide), () => drawOne(slide)))
+    if (slide) save(button, fileName(slide), () => drawOne(slide))
   })
+
+  // --- staying current ---
+  // The numbers move for as long as people reply and say thanks, and an admin
+  // can change the words from the dashboard. While the tab is in view, ask
+  // every so often whether the deck has changed, and swap it in if so.
+  const REFRESH_MS = 20000
+  let version = deck.getAttribute('data-version') || ''
+  let checking = false
+
+  async function refresh() {
+    if (checking || busy || document.visibilityState !== 'visible') return
+    checking = true
+    try {
+      const res = await fetch('/api/public/wrapped/deck?v=' + encodeURIComponent(version), {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      })
+      // Taken back down by an admin: reloading shows what everyone else sees.
+      if (res.status === 404) return location.reload()
+      if (!res.ok) return
+      const data = await res.json()
+      if (!data || !data.changed || typeof data.html !== 'string' || busy) return
+      deck.innerHTML = data.html
+      version = data.version || ''
+      deck.setAttribute('data-version', version)
+      slides = [...deck.querySelectorAll('.slide')]
+      show(index, true)
+      if (slides[index]) slides[index].classList.add('is-settled')
+      checkFaces()
+    } catch (err) {
+      // offline or mid-deploy: the next round tries again
+    } finally {
+      checking = false
+    }
+  }
+
+  if (version) {
+    setInterval(refresh, REFRESH_MS)
+    document.addEventListener('visibilitychange', refresh)
+  }
 })()

@@ -1,18 +1,23 @@
 // The goodbye slideshow at /wrapped: four bento-grid slides of how the event
 // went (the numbers, the leaderboards, the credits), drawn in the style of
 // Trulle123's card. The page is rendered whole on the server, so it reads
-// without JavaScript; site/wrapped.js only adds slide navigation and the
-// "save as PNG" buttons.
+// without JavaScript; site/wrapped.js adds slide navigation, the "save as
+// PNG" buttons, and swaps in a fresh deck when the numbers or words change.
+//
+// It stays hidden until an admin releases it, and its headings, captions and
+// credits can be edited from the dashboard: see wrapped-copy.ts.
 //
 // Everything here is an aggregate or already public on the Leaderboard tab:
 // reviewers by decisions made, senders by named notes (anonymous notes never
 // count towards a name), recipients by notes that reached them.
 
+import { createHash } from 'node:crypto'
 import type { Env } from '../src/config'
 import { senderTallies } from '../src/admin'
 import { averageReviewSeconds, reviewerTallies } from '../src/notes'
 import { waitedDuration } from '../src/reviewers'
 import { bestName, isSlackId, lookupNames } from './names'
+import { loadWrappedCopy, type WrappedCopy, type WrappedCredit } from './wrapped-copy'
 
 // --- the numbers ---
 
@@ -50,7 +55,8 @@ export interface WrappedData {
   generatedAt: string
 }
 
-const WRAPPED_TTL_MS = 60_000
+// Short, so a page left open catches up within a refresh or two.
+const WRAPPED_TTL_MS = 15_000
 const BOARD = 5
 const MAX_DAILY = 40
 let wrappedCache: { at: number; value: WrappedData } | null = null
@@ -232,24 +238,8 @@ async function computeWrapped(env: Env): Promise<WrappedData> {
 
 // --- credits ---
 
-const HOST_SLACK_ID = 'U09A2B4JQ0G'
-const FREDDIE_SLACK_ID = 'U078VN0UU2K'
 const TRULLE_URL = 'https://www.trulle123.se/en/home/'
 const CC_URL = 'https://creativecommons.org/licenses/by-sa/4.0/'
-
-interface Credit {
-  name: string
-  role: string
-  url: string
-  slackId?: string
-}
-
-function makers(env: Env): Credit[] {
-  return [
-    { name: 'Jacob Navaratne', role: 'made it', url: 'https://jacob.navaratne.uk/', slackId: env.OWNER_ID },
-    { name: 'Freddie Yershon', role: 'made it', url: 'https://yershon.dev/', slackId: FREDDIE_SLACK_ID },
-  ]
-}
 
 // --- avatars ---
 // The PNG export redraws a slide inside an SVG image, which may only use
@@ -272,7 +262,8 @@ export interface Avatar {
 const avatarCache = new Map<string, { at: number; avatar: Avatar | null }>()
 
 async function onThePage(env: Env, id: string): Promise<boolean> {
-  if (id === HOST_SLACK_ID || id === FREDDIE_SLACK_ID || id === env.OWNER_ID) return true
+  const copy = await loadWrappedCopy(env)
+  if ([...copy.makers, copy.host].some((c) => c.slackId === id)) return true
   const data = await wrappedData(env)
   return [...data.reviewers, ...data.topSenders, ...data.topRecipients].some((p) => p.userId === id)
 }
@@ -387,26 +378,35 @@ function dailyChart(d: WrappedData): string {
         <div class="chart-axis"><span>${esc(dayLabel(first.day))}</span><span>${esc(dayLabel(last.day))}</span></div>`
 }
 
-function slideFoot(): string {
-  return `<footer class="slide-foot"><span><img src="/site/emoji/xmas-notes.png" alt="">christmas notes · Hack Club · 2026</span><span>card design by <a href="${TRULLE_URL}" target="_blank" rel="noopener">Trulle123</a> · <a href="${CC_URL}" target="_blank" rel="noopener">CC BY-SA 4.0</a></span></footer>`
+function credit(c: WrappedCredit): string {
+  const name = c.url
+    ? `<a class="maker-name" href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.name)}</a>`
+    : `<span class="maker-name">${esc(c.name)}</span>`
+  return `${avatar(c)}<span>${name}${c.role ? `<span class="maker-role">${esc(c.role)}</span>` : ''}</span>`
 }
 
-function slide(id: string, label: string, tiles: string): string {
-  return `<section class="slide" id="slide-${id}" data-slide="${id}" aria-roledescription="slide" aria-label="${esc(label)}">
-      <div class="bento bento-${id}">${tiles}</div>
-      ${slideFoot()}
-    </section>`
+function slideFoot(signature: string): string {
+  return `<footer class="slide-foot"><span><img src="/site/emoji/xmas-notes.png" alt="">${esc(signature)}</span><span>card design by <a href="${TRULLE_URL}" target="_blank" rel="noopener">Trulle123</a> · <a href="${CC_URL}" target="_blank" rel="noopener">CC BY-SA 4.0</a></span></footer>`
 }
 
-export function renderWrappedPage(env: Env, d: WrappedData, assetUrl: (rel: string) => string): string {
+const SLIDES = [
+  ['wrap', "That's a wrap"],
+  ['numbers', 'The numbers'],
+  ['boards', 'Leaderboards'],
+  ['credits', 'Credits'],
+] as const
+
+// The four slides and their save buttons: everything inside #w-deck. The page
+// asks for this again while it is open, and swaps it in when it has changed.
+export function renderWrappedDeck(d: WrappedData, copy: WrappedCopy): string {
+  const t = copy.text
   const anonPct = d.live > 0 ? Math.round((d.anonymous / d.live) * 100) : 0
   const wait = d.avgReviewSeconds != null ? waitedDuration(d.avgReviewSeconds * 1000) : '—'
-  const host: Credit = {
-    name: 'Will Kitch',
-    role: '@wkc',
-    url: 'https://github.com/glimmercharger',
-    slackId: HOST_SLACK_ID,
-  }
+  const slide = (id: string, label: string, tiles: string): string =>
+    `<section class="slide" id="slide-${id}" data-slide="${id}" aria-roledescription="slide" aria-label="${esc(label)}">
+      <div class="bento bento-${id}">${tiles}</div>
+      ${slideFoot(t.signature)}
+    </section>`
 
   const wrap = slide(
     'wrap',
@@ -416,9 +416,9 @@ export function renderWrappedPage(env: Env, d: WrappedData, assetUrl: (rel: stri
           <img src="/site/card/template-page1-300.jpg" alt="The christmas notes card cover by Trulle123: Merry Christmas and Hacky Holidays, Hack Club 2026, with a cat in a santa hat">
         </div>
         <div class="tile paper t-title">
-          <p class="kicker">christmas notes · Hack Club · 2026</p>
-          <h1>That&rsquo;s a wrap!</h1>
-          <p class="lede">every note is out for delivery. thank you for writing them &mdash; here&rsquo;s how it went.</p>
+          <p class="kicker">${esc(t.signature)}</p>
+          <h1>${esc(t.wrapTitle)}</h1>
+          <p class="lede">${esc(t.wrapLede)}</p>
         </div>
         <div class="tile cover t-notes">
           <p class="label">notes written</p>
@@ -428,7 +428,7 @@ export function renderWrappedPage(env: Env, d: WrappedData, assetUrl: (rel: stri
         <div class="tile ink t-delivered">
           <p class="label">delivered</p>
           ${big(num(d.delivered), 120, 290)}
-          <p class="sub">at local midnight on 25 December.</p>
+          <p class="sub">${esc(t.deliveredSub)}</p>
         </div>
         <div class="tile paper t-people">
           <p class="label">people got a note</p>
@@ -443,7 +443,7 @@ export function renderWrappedPage(env: Env, d: WrappedData, assetUrl: (rel: stri
     `
         <div class="tile paper t-title">
           <p class="kicker">christmas notes</p>
-          <h2>By the numbers</h2>
+          <h2>${esc(t.numbersTitle)}</h2>
         </div>
         <div class="tile ink t-daily">
           <div class="tile-head">
@@ -455,7 +455,7 @@ export function renderWrappedPage(env: Env, d: WrappedData, assetUrl: (rel: stri
         <div class="tile cover t-words">
           <p class="label">words written</p>
           ${big(num(d.words), 120, 400)}
-          <p class="sub">give or take a few.</p>
+          <p class="sub">${esc(t.wordsSub)}</p>
         </div>
         <div class="tile paper t-anon">
           <p class="label">sent anonymously</p>
@@ -466,7 +466,7 @@ export function renderWrappedPage(env: Env, d: WrappedData, assetUrl: (rel: stri
         <div class="tile cover t-thanks">
           <p class="label">thank-yous sent back</p>
           ${big(num(d.thanks), 110, 290)}
-          <p class="sub">one tap on the thank-you button.</p>
+          <p class="sub">${esc(t.thanksSub)}</p>
         </div>
         <div class="tile ink strip t-replies">
           <p><b>${num(d.replies)}</b> ${plural(d.replies, 'reply', 'replies')} written back</p>
@@ -480,7 +480,7 @@ export function renderWrappedPage(env: Env, d: WrappedData, assetUrl: (rel: stri
         <div class="tile cover t-tz">
           <p class="label">timezones</p>
           ${big(num(d.timezones), 110, 290)}
-          <p class="sub">midnight, over and over.</p>
+          <p class="sub">${esc(t.tzSub)}</p>
         </div>
         <div class="tile ink strip t-images">
           <p><b>${num(d.images)}</b> ${plural(d.images, 'picture', 'pictures')} attached</p>
@@ -493,18 +493,18 @@ export function renderWrappedPage(env: Env, d: WrappedData, assetUrl: (rel: stri
     `
         <div class="tile paper t-title">
           <p class="kicker">leaderboards</p>
-          <h2>The ones who went all in.</h2>
+          <h2>${esc(t.boardsTitle)}</h2>
         </div>
         <div class="tile paper t-senders">
           <div class="tile-head">
-            <p class="label">top senders</p>
+            <p class="label">${esc(t.sendersLabel)}</p>
             <p class="aside">named notes only · ${num(d.namedSenders)} ${plural(d.namedSenders, 'sender', 'senders')}</p>
           </div>
           <ol class="board">${boardRows(d.topSenders, 'notes')}</ol>
         </div>
         <div class="tile ink t-recipients">
           <div class="tile-head">
-            <p class="label">top recipients</p>
+            <p class="label">${esc(t.recipientsLabel)}</p>
             <p class="aside">most notes received</p>
           </div>
           <ol class="board">${boardRows(d.topRecipients, 'notes')}</ol>
@@ -517,21 +517,16 @@ export function renderWrappedPage(env: Env, d: WrappedData, assetUrl: (rel: stri
         <div class="tile cover t-wait">
           <p class="label">average wait</p>
           ${big(wait, 84, 200)}
-          <p class="sub">from sent to checked.</p>
+          <p class="sub">${esc(t.waitSub)}</p>
         </div>
         <div class="tile paper t-ai">
           <p class="label">first-pass checks</p>
           ${big(num(d.aiReviews), 84, 190)}
-          <p class="sub">by Hack Club AI.</p>
+          <p class="sub">${esc(t.aiSub)}</p>
         </div>`
   )
 
-  const makerRows = makers(env)
-    .map(
-      (m) =>
-        `<li class="maker">${avatar(m)}<span><a class="maker-name" href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.name)}</a><span class="maker-role">${esc(m.role)}</span></span></li>`
-    )
-    .join('')
+  const makerRows = copy.makers.map((m) => `<li class="maker">${credit(m)}</li>`).join('')
 
   const credits = slide(
     'credits',
@@ -539,20 +534,20 @@ export function renderWrappedPage(env: Env, d: WrappedData, assetUrl: (rel: stri
     `
         <div class="tile paper t-title">
           <p class="kicker">credits</p>
-          <h2>Thank you, and goodbye!</h2>
-          <p class="lede">christmas notes was made, checked and kept running by these people.</p>
+          <h2>${esc(t.creditsTitle)}</h2>
+          <p class="lede">${esc(t.creditsLede)}</p>
         </div>
         <div class="tile ink t-makers">
-          <p class="label">made by</p>
-          <ul class="makers">${makerRows}</ul>
+          <p class="label">${esc(t.makersLabel)}</p>
+          <ul class="makers makers-${copy.makers.length}">${makerRows}</ul>
         </div>
         <div class="tile cover t-host">
-          <p class="label">hosted on Orchard by</p>
-          <div class="maker">${avatar(host)}<span><a class="maker-name" href="${esc(host.url)}" target="_blank" rel="noopener">${esc(host.name)}</a><span class="maker-role">${esc(host.role)}</span></span></div>
+          <p class="label">${esc(t.hostLabel)}</p>
+          <div class="maker">${credit(copy.host)}</div>
         </div>
         <div class="tile paper t-wall">
           <div class="tile-head">
-            <p class="label">reviewed by</p>
+            <p class="label">${esc(t.wallLabel)}</p>
             <p class="aside">${num(d.humanReviews)} ${plural(d.humanReviews, 'note', 'notes')} read</p>
           </div>
           ${reviewerWall(d.reviewers)}
@@ -567,25 +562,41 @@ export function renderWrappedPage(env: Env, d: WrappedData, assetUrl: (rel: stri
         </div>
         <div class="tile ink t-bye">
           <img src="/site/emoji/xmas-notes.png" alt="" class="bye-cat">
-          <p class="bye-line">Merry Christmas and Hacky Holidays!</p>
+          <p class="bye-line">${esc(t.byeLine)}</p>
           <p class="sub">inspired by <a href="https://github.com/heygideon/hugs-bot/" target="_blank" rel="noopener">hugs bot</a> by Gideon · faces by Cachet · for the <a href="https://hackclub.com/slack/" target="_blank" rel="noopener">Hack Club Slack</a>.</p>
         </div>`
   )
 
-  const slides = [
-    ['wrap', "That's a wrap"],
-    ['numbers', 'The numbers'],
-    ['boards', 'Leaderboards'],
-    ['credits', 'Credits'],
-  ] as const
-  const dots = slides
+  const saveRow = (id: string) =>
+    `<div class="w-save-row"><button type="button" class="w-btn" data-save="${id}">save this slide as a png</button></div>`
+  return `${wrap}
+    ${saveRow('wrap')}
+    ${numbers}
+    ${saveRow('numbers')}
+    ${boards}
+    ${saveRow('boards')}
+    ${credits}
+    ${saveRow('credits')}`
+}
+
+// Changes whenever anything a visitor can see on the slides does.
+export function wrappedDeckVersion(deck: string): string {
+  return createHash('sha256').update(deck).digest('hex').slice(0, 16)
+}
+
+export function renderWrappedPage(
+  d: WrappedData,
+  copy: WrappedCopy,
+  assetUrl: (rel: string) => string,
+  opts: { preview?: boolean } = {}
+): string {
+  const deck = renderWrappedDeck(d, copy)
+  const dots = SLIDES
     .map(
       ([id, label], i) =>
         `<button type="button" class="w-dot" data-go="${i}" aria-label="Slide ${i + 1}: ${esc(label)}"></button>`
     )
     .join('')
-  const saveRow = (id: string) =>
-    `<div class="w-save-row"><button type="button" class="w-btn" data-save="${id}">save this slide as a png</button></div>`
   const description = `${num(d.total)} christmas notes written in the Hack Club Slack. the numbers, the leaderboards and the credits.`
 
   return `<!doctype html>
@@ -601,21 +612,15 @@ export function renderWrappedPage(env: Env, d: WrappedData, assetUrl: (rel: stri
 <body class="wrapped-page">
 <header class="w-top">
   <a class="w-back" href="/">← christmas notes</a>
+  ${opts.preview ? '<p class="w-preview">preview · only admins see this until it is released from the dashboard</p>' : ''}
   <div class="w-actions">
     <button type="button" class="w-btn" id="w-save">save slide as png</button>
     <button type="button" class="w-btn w-btn-quiet" id="w-save-all">save all four</button>
   </div>
 </header>
 <main class="w-stage" id="w-stage">
-  <div class="w-deck" id="w-deck">
-    ${wrap}
-    ${saveRow('wrap')}
-    ${numbers}
-    ${saveRow('numbers')}
-    ${boards}
-    ${saveRow('boards')}
-    ${credits}
-    ${saveRow('credits')}
+  <div class="w-deck" id="w-deck" data-version="${wrappedDeckVersion(deck)}">
+    ${deck}
   </div>
 </main>
 <nav class="w-nav" aria-label="Slides">
