@@ -340,6 +340,8 @@ function drawTextTop(
 // Slack markdown; the card is printed plain).
 export function cleanCardBody(raw: string): string {
   return String(raw ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\t/g, '    ')
     .replace(/<@[UW][A-Z0-9]+(?:\|([^>]+))?>/g, (_, name) => (name ? `@${String(name).replace(/^@+/, '')}` : '@someone'))
     .replace(/<#C[A-Z0-9]+(?:\|([^>]+))?>/g, (_, name) => (name ? `#${String(name).replace(/^#+/, '')}` : '#channel'))
     .replace(/<!subteam\^[A-Z0-9]+(?:\|([^>]+))?>/g, (_, name) => (name ? `@${String(name).replace(/^@+/, '')}` : '@group'))
@@ -349,9 +351,10 @@ export function cleanCardBody(raw: string): string {
     .replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1$2')
     .replace(/(^|[\s(])_([^_\n]+)_/g, '$1$2')
     .replace(/(^|[\s(])~([^~\n]+)~/g, '$1$2')
+    // Keep indentation, repeated spaces and line breaks: they are what ASCII
+    // art pasted into a note is built out of.
+    .replace(/```/g, '')
     .replace(/`([^`\n]+)`/g, '$1')
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim()
 }
 
 function senderNamesForBack(notes: CardNote[]): string[] {
@@ -521,8 +524,7 @@ function wrapInline(
   }
   const spaceWidth = measureRuns(' ', fonts, size)
   for (const para of text.split('\n')) {
-    const rawWords = para.split(/\s+/).filter(Boolean)
-    if (rawWords.length === 0) {
+    if (para.trim().length === 0) {
       if (lines.length > 0 && (lines[lines.length - 1]?.length ?? 0) > 0) pushLine([])
       continue
     }
@@ -535,21 +537,39 @@ function wrapInline(
         lineWidth = 0
       }
     }
-    for (const rawWord of rawWords) {
-      const word = parseWord(rawWord, fonts, emoji)
+    const addText = (text: string) => {
+      if (!text) return
+      pushTextSegment(line, text)
+      lineWidth += measureRuns(text, fonts, size)
+    }
+    const addWord = (word: InlineSegment[]) => {
+      for (const segment of word) {
+        if (segment.type === 'text') addText(segment.text)
+        else {
+          appendSegment(line, segment)
+          lineWidth += emojiBox(segment.handle, size).width
+        }
+      }
+    }
+    // Keep runs of spaces and leading indentation intact for ASCII art.
+    const tokens = para.match(/ +|[^ ]+/g) ?? []
+    for (const rawToken of tokens) {
+      if (rawToken[0] === ' ') {
+        const width = spaceWidth * rawToken.length
+        if (line.length === 0 || lineWidth + width <= limit() + 0.01) addText(rawToken)
+        else commit()
+        continue
+      }
+      const word = parseWord(rawToken, fonts, emoji)
       if (word.length === 0) continue
       const wordWidth = measureSegments(word, fonts, size)
-      const needed = line.length > 0 ? spaceWidth + wordWidth : wordWidth
-      if (lineWidth + needed <= limit() + 0.01) {
-        if (line.length > 0) pushTextSegment(line, ' ')
-        for (const segment of word) appendSegment(line, segment)
-        lineWidth += needed
+      if (lineWidth + wordWidth <= limit() + 0.01) {
+        addWord(word)
         continue
       }
       if (line.length > 0) commit()
       if (wordWidth <= limit() + 0.01) {
-        for (const segment of word) appendSegment(line, segment)
-        lineWidth = wordWidth
+        addWord(word)
         continue
       }
       // A single word wider than the box: break between characters/emoji.

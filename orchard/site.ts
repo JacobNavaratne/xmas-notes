@@ -1311,7 +1311,7 @@ async function createCardGeneration(
     const id = Number(key)
     if (!Number.isFinite(id) || typeof value !== 'string') continue
     const cleaned = cleanCardBody(value)
-    if (!cleaned) continue
+    if (!cleaned.trim()) continue
     if (cleaned.length > PARENT_EDIT_MAX) {
       return json(
         { ok: false, error: 'An edited note is over 2000 characters. Keep card edits shorter.' },

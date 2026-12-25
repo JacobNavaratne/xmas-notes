@@ -71,6 +71,11 @@ describe('card pdf generator', () => {
     )
   })
 
+  test('keeps indentation and repeated spaces for ASCII art', () => {
+    const tree = '    *\n   / \\\n  /   \\\n /  *  \\\n/__/ \\__\\'
+    expect(cleanCardBody(tree)).toBe(tree)
+  })
+
   test('embeds custom emoji images inside notes', async () => {
     // 1x1 transparent PNG; enough to prove the emoji path embeds and draws.
     const png = Buffer.from(
