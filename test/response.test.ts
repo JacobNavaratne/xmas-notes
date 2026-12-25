@@ -1,6 +1,6 @@
 // The single "send a response" button on every delivered note: the modal with
 // two anonymous instant presets (wish em back, thanks), an optional free-text
-// composer that rides the ordinary reply pipeline, the rate cap, and the
+// composer that rides the ordinary reply pipeline, and the
 // pure block transform that retro-updates delivery DMs sent in the old
 // per-button layout.
 
@@ -9,7 +9,6 @@ import { Database } from 'bun:sqlite'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
-  RESPONSE_PRESETS_PER_USER_PER_DAY,
   handleResponsePreset,
   moderniseDeliveryBlocks,
   openResponseModal,
@@ -317,17 +316,17 @@ describe('the response modal', () => {
     expect(views).toHaveLength(0)
   })
 
-  test('presets disappear once the daily response cap is spent', async () => {
+  test('presets stay available however many went out today — replies are exempt from quotas', async () => {
     const { env, sqlite } = setup()
     const id = await sentNote(env)
-    for (let i = 0; i < RESPONSE_PRESETS_PER_USER_PER_DAY; i++) {
+    for (let i = 0; i < 30; i++) {
       sqlite
         .prepare(`INSERT INTO rate_events (kind, key, created_at) VALUES ('response_preset', ?1, ?2)`)
         .run(RECIP, new Date().toISOString())
     }
     await openResponseModal(env, RECIP, String(id), 'trig')
     const buttons = (views[0] as any).blocks.flatMap((b: any) => b.elements ?? []).filter((e: any) => e.type === 'button')
-    expect(buttons).toHaveLength(0)
+    expect(buttons.map((b: any) => b.action_id).sort()).toEqual(['response_thanks', 'response_wish'])
   })
 })
 
@@ -375,19 +374,19 @@ describe('preset responses', () => {
     expect(JSON.stringify((res as any).view)).toContain(M.responseAlreadyNotice)
   })
 
-  test('a capped preset tap explains itself instead of closing quietly', async () => {
+  test('a preset tap sends even with a pile of old response events — no quota is consulted', async () => {
     const { env, sqlite } = setup()
     const id = await sentNote(env, { anonymous: true })
-    for (let i = 0; i <= RESPONSE_PRESETS_PER_USER_PER_DAY + 1; i++) {
+    for (let i = 0; i < 30; i++) {
       sqlite
         .prepare(`INSERT INTO rate_events (kind, key, created_at) VALUES ('response_preset', ?1, ?2)`)
         .run(RECIP, new Date().toISOString())
     }
     const res = (await presetAction(env, id, 'response_thanks')) as any
-    expect(res.response_action).toBe('update')
-    expect(JSON.stringify(res.view)).toContain(M.responseCapNotice)
+    expect(res.response_action).toBe('clear')
     await Promise.all(waits)
-    expect(posted).toHaveLength(0)
+    expect(posted.find((p) => p.channel === `D-${SANTA}`)).toBeDefined()
+    expect((sqlite.query('SELECT thanked_at FROM notes WHERE id = ?').get(id) as any).thanked_at).toBeTruthy()
   })
 
   test('presets on a note that is no longer sent explain the dead end', async () => {
@@ -433,16 +432,18 @@ describe('preset responses', () => {
     expect((sqlite.query('SELECT thanked_at FROM notes WHERE id = ?').get(id3) as any).thanked_at).toBeNull()
   })
 
-  test('the daily rate cap stops the spam before the claim', async () => {
+  test('presets never write a quota counter: dozens go out and rate_events stays empty', async () => {
     const { env, sqlite } = setup()
     const ids: number[] = []
-    for (let i = 0; i < RESPONSE_PRESETS_PER_USER_PER_DAY + 1; i++) {
+    for (let i = 0; i < 30; i++) {
       ids.push(await sentNote(env, { anonymous: true, sender: `USANTA${String(i).padStart(4, '0')}` }))
     }
     for (const id of ids) await presetAction(env, id, 'response_thanks')
     await Promise.all(waits)
     const sent = sqlite.query('SELECT COUNT(*) AS n FROM notes WHERE thanked_at IS NOT NULL').get() as any
-    expect(sent.n).toBe(RESPONSE_PRESETS_PER_USER_PER_DAY)
+    expect(sent.n).toBe(30)
+    const counters = sqlite.query("SELECT COUNT(*) AS n FROM rate_events WHERE kind = 'response_preset'").get() as any
+    expect(counters.n).toBe(0)
   })
 
   test('a real modal click updates the view via views.update (block_actions cannot use response_action)', async () => {

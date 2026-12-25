@@ -44,11 +44,6 @@ export const ADMIN_PROBE_CLAIM_WEIGHT = 3
 // itself still comes at the usual daily cap.
 export const ADMIN_CATBOY_AFTER = 15
 
-// A response preset ("wish em back" / "thanks") counts against a per-person
-// daily ceiling; the per-note claims keep any single note from being
-// answered twice.
-export const RESPONSE_PRESET_EVENT = 'response_preset'
-
 // Records one event and returns the count inside the window, including it.
 // Old rows are swept as a side effect so the table stays small without a
 // cron of its own.

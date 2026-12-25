@@ -11,9 +11,8 @@ import { inDemo } from './demo'
 import { context, input, modal, richTextInput } from './blocks'
 import { M, fmt } from './messages'
 import { richTextInputValue } from './richtext'
-import { countCaps, countPair, getNote, insertNote, type Note } from './notes'
+import { getNote, insertNote, type Note } from './notes'
 import { ensurePerson, getPerson } from './people'
-import { getNumberSetting } from './settings'
 import { openView } from './slack'
 import { userDisplayMrkdwn } from './users'
 import { BODY_MAX, afterNoteInserted, aiOptInModal } from './flow-send'
@@ -63,7 +62,9 @@ export async function openReply(
 // Validation runs synchronously so Slack gets response_action errors; every
 // Slack call on the success path runs in ctx.waitUntil. The submissions
 // window does not gate replies: they happen on delivery day, when the window
-// is long closed. Bans, opt-outs and caps still apply.
+// is long closed. Bans and opt-outs still apply (they are moderation, not
+// quota), but replies are exempt from the note-sending caps: a response to a
+// note is not another note in anyone's ledger.
 export async function submitReply(
   env: Env,
   payload: any,
@@ -119,31 +120,9 @@ export async function submitReply(
     }
   }
 
-  // Caps: a reply counts like any other note to the same person. The pair
-  // (replier -> original sender) is fresh unless they have exchanged before.
-  if (recipientId && !errors.block_reply_body) {
-    const [capPair, capSender, capRecipient, pair, sent, held] = await Promise.all([
-      getNumberSetting(env.DB, 'cap_pair'),
-      getNumberSetting(env.DB, 'cap_sender'),
-      getNumberSetting(env.DB, 'cap_recipient'),
-      countPair(env.DB, userId, recipientId),
-      countCaps(env.DB, 'sender', userId),
-      countCaps(env.DB, 'recipient', recipientId),
-    ])
-    if (pair >= capPair) {
-      errors.block_reply_body = fmt(M.errPairCap, {
-        n: pair,
-        recipient: recipientLabel,
-        cap: capPair,
-      })
-    } else if (sent >= capSender) {
-      errors.block_reply_body = fmt(M.errSenderCap, { cap: capSender })
-    } else if (held >= capRecipient) {
-      errors.block_reply_body = open
-        ? fmt(M.errRecipientCap, { recipient: recipientLabel, cap: capRecipient })
-        : fmt(M.errRecipientCapReply, { cap: capRecipient })
-    }
-  }
+  // Replies are exempt from the note-sending caps (pair, sender, recipient):
+  // they are answers to a note someone already sent, not new correspondence,
+  // and delivered replies must not eat anyone's cap headroom either.
 
   if (Object.keys(errors).length > 0) {
     ctx.waitUntil(

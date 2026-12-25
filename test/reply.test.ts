@@ -10,7 +10,7 @@ import { handleSlashCommand } from '../src/slash-command'
 import { BODY_MAX, afterNoteInserted } from '../src/flow-send'
 import { openReply, replyComposeModal, submitReply } from '../src/flow-reply'
 import { buildDeliveryMessages } from '../src/delivery'
-import { getNote, insertNote } from '../src/notes'
+import { countCaps, countPair, getNote, insertNote } from '../src/notes'
 import { pendingCard } from '../src/cards'
 import { runApprove } from '../src/flow-review'
 import { homeBlocks, statusLineFor } from '../src/home'
@@ -342,21 +342,40 @@ describe('submitting a reply', () => {
     expect(optedOutError).not.toContain(SANTA)
   })
 
-  test('a reply counts against the pair cap like any other note', async () => {
+  test('a reply goes through even when every cap is spent', async () => {
     const { env, sqlite } = setup()
     const id = await sentAnonymousNote(env)
-    usersNames = { [SANTA]: 'SecretSenderName' }
-    clearUserCache()
     await sqlite.prepare("UPDATE settings SET value = '0' WHERE key = 'cap_pair'").run()
+    await sqlite.prepare("UPDATE settings SET value = '0' WHERE key = 'cap_sender'").run()
+    await sqlite.prepare("UPDATE settings SET value = '0' WHERE key = 'cap_recipient'").run()
     clearSettingsCache()
 
     const res = await submitReply(env, replyPayload(id, 'hi'), ctx())
-    const capError = (res as any).errors.block_reply_body as string
-    expect(capError).toContain('(limit is 0)')
-    // The cap error must not name the anonymous author of the original note.
-    expect(capError).not.toContain('SecretSenderName')
-    expect(capError).not.toContain(SANTA)
-    expect(await replyRow(env, id)).toBeNull()
+    expect((res as any).errors).toBeUndefined()
+    const row = await replyRow(env, id)
+    expect(row).toBeDefined()
+    expect(row.body).toBe('hi')
+  })
+
+  test('delivered replies never consume cap headroom, for anyone', async () => {
+    const { env } = setup()
+    const original = await sentAnonymousNote(env) // SANTA sent to RECIP, counts for both
+    const replyId = await insertNote(env.DB, {
+      sender_id: RECIP,
+      recipient_id: SANTA,
+      body: 'a reply',
+      anonymous: true,
+      replyTo: original,
+      demo: false,
+    })
+    await env.DB.prepare("UPDATE notes SET status = 'sent' WHERE id = ?1").bind(replyId).run()
+
+    expect(await countCaps(env.DB, 'sender', RECIP)).toBe(0) // the reply is not a sent note
+    expect(await countCaps(env.DB, 'sender', SANTA)).toBe(1) // the original note still counts
+    expect(await countCaps(env.DB, 'recipient', SANTA)).toBe(0) // the reply does not fill his postbox
+    expect(await countCaps(env.DB, 'recipient', RECIP)).toBe(1)
+    expect(await countPair(env.DB, RECIP, SANTA)).toBe(0)
+    expect(await countPair(env.DB, SANTA, RECIP)).toBe(1)
   })
 })
 
