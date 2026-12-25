@@ -496,8 +496,10 @@ export async function renderSentNotesPdf(input: SentNotesPdfInput): Promise<Uint
     })
     top += 12
 
+    const tNote = Date.now()
     const cleanBody = String(note.body ?? '').replace(/^\n+|\n+$/g, '')
     const lines = cleanBody.trim().length > 0 ? wrapInline(cleanBody, fonts, BODY_SIZE, CONTENT_W, emoji) : []
+    const wrapMs = Date.now() - tNote
     if (lines.length === 0) {
       ensure(BODY_LINE)
       drawTextTop(page!, '(no note text)', {
@@ -527,6 +529,8 @@ export async function renderSentNotesPdf(input: SentNotesPdfInput): Promise<Uint
         top += lineHeight
       }
     }
+    const noteMs = Date.now() - tNote
+    if (noteMs > 200) console.log('sent pdf slow note', JSON.stringify({ i: processed, len: cleanBody.length, wrapMs, noteMs }))
     top += NOTE_GAP
     processed += 1
     // Let other requests run between batches of notes: a full sent-notes PDF
