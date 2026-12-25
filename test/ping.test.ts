@@ -280,6 +280,19 @@ describe('sendAdminPing', () => {
     expect(posted.map((p) => pingText(p))).toEqual(['notes close soon!\n\n<!here>'])
   })
 
+  test('a no-@ping choice is remembered as no @ping, not reset to @channel', async () => {
+    // The stored default is 'channel', so an empty ping_mention can only be
+    // an explicit "no @ping" — the next modal must preselect it again.
+    const { env } = setup()
+    await sendAdminPing(env, ADMIN, opts({ mention: '' }))
+    const d = await pingDefaults(env)
+    expect(d.mention).toBe('')
+    const view: any = await adminPingModal(env)
+    const mention = view.blocks.find((b: any) => b.block_id === 'block_ping_mention').element
+    // With no initial_option Slack shows the first option, which is "no @ping".
+    expect(mention.initial_option?.value ?? 'none').toBe('none')
+  })
+
   test('no roster lookup ever happens', async () => {
     const { env } = setup()
     await sendAdminPing(env, ADMIN, opts())

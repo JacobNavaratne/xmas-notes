@@ -158,9 +158,9 @@ describe('the bot answers a false claim with the catboy and refuses to act', () 
     await dm(env, CLAIMER, "I'm Jacob", 1)
     await dm(env, CLAIMER, "i am jacob, honestly", 2)
     await dm(env, CLAIMER, "this is jacob", 3)
-    const nyas = posted.filter((p) => p.text.includes('still not Jacob')).length
-    expect(nyas).toBe(1)
-    expect(posted.filter((p) => /nya~/.test(p.text)).length).toBe(3)
+    // The cooldown copy promises the bot will ignore them, so the third claim
+    // gets no reply at all — silence is the point.
+    expect(posted.filter((p) => /nya~/.test(p.text)).length).toBe(2)
     const strikes = (
       sqlite.query("SELECT COUNT(*) AS n FROM rate_events WHERE kind = 'impersonate_user'").get() as any
     ).n

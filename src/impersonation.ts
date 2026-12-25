@@ -52,10 +52,12 @@ export async function handleImpersonation(
   const person = await getPerson(env.DB, userId)
   if (person && isAdmin(env, person)) return false
   const strikes = await countRateEvent(env, IMPERSONATION_EVENT, userId, DAY_MS)
+  // The third strike promises silence, so actually go quiet: every later
+  // claim counts and is reviewed, but the bot stops talking.
+  if (strikes >= IMPERSONATION_STRIKES_PER_DAY) return true
   const tease = [M.catboyNya, M.catboyBap, M.catboyPurr][Math.floor(Math.random() * 3)]
-  const reply = strikes >= IMPERSONATION_STRIKES_PER_DAY ? M.catboyCooldown : tease
   try {
-    await postMessage(env, { channel, text: reply })
+    await postMessage(env, { channel, text: tease })
   } catch (err) {
     console.error('impersonation reply failed', String(err))
   }

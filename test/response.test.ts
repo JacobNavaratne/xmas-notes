@@ -363,6 +363,37 @@ describe('preset responses', () => {
     await presetAction(env, id, 'response_thanks')
     await Promise.all(waits)
     expect(posted.length).toBe(before)
+    // The second click also says why: the modal is rebuilt with a notice,
+    // not closed as if the tap had worked.
+    const res = await presetAction(env, id, 'response_thanks')
+    expect((res as any).response_action).toBe('update')
+    expect(JSON.stringify((res as any).view)).toContain(M.responseAlreadyNotice)
+  })
+
+  test('a capped preset tap explains itself instead of closing quietly', async () => {
+    const { env, sqlite } = setup()
+    const id = await sentNote(env, { anonymous: true })
+    for (let i = 0; i <= RESPONSE_PRESETS_PER_USER_PER_DAY + 1; i++) {
+      sqlite
+        .prepare(`INSERT INTO rate_events (kind, key, created_at) VALUES ('response_preset', ?1, ?2)`)
+        .run(RECIP, new Date().toISOString())
+    }
+    const res = (await presetAction(env, id, 'response_thanks')) as any
+    expect(res.response_action).toBe('update')
+    expect(JSON.stringify(res.view)).toContain(M.responseCapNotice)
+    await Promise.all(waits)
+    expect(posted).toHaveLength(0)
+  })
+
+  test('presets on a note that is no longer sent explain the dead end', async () => {
+    const { env, sqlite } = setup()
+    const id = await sentNote(env, { anonymous: true })
+    sqlite.prepare('UPDATE notes SET status = ?1 WHERE id = ?2').run('withdrawn', id)
+    const res = (await presetAction(env, id, 'response_wish')) as any
+    expect(res.response_action).toBe('update')
+    expect(JSON.stringify(res.view)).toContain(M.responseClosedNotice)
+    await Promise.all(waits)
+    expect(posted).toHaveLength(0)
   })
 
   test('an opted-out original sender gets no DM, but the response is spent', async () => {

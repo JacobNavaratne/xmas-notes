@@ -14,7 +14,7 @@ import { deleteImagesForNotes } from './images'
 import { editCard } from './flow-review'
 import { republishHome } from './home'
 import { M, fmt } from './messages'
-import { getNote, withdrawNote } from './notes'
+import { getNote, withdrawNote, type Note } from './notes'
 import { getPerson } from './people'
 import { recipientLabelForSender } from './reply-visibility'
 import { allSettings, isOn } from './settings'
@@ -43,6 +43,21 @@ export function withdrawModal(noteId: number, recipientName: string): Record<str
   })
 }
 
+// Why a withdrawal cannot happen, or null when it can. Shared by the confirm
+// modal's opener (so the refusal shows before anyone confirms) and its
+// submit (a home tab opened before the state changed still gets an honest
+// answer).
+async function withdrawRefusal(env: Env, note: Note): Promise<string | null> {
+  if (note.status !== 'pending' && note.status !== 'approved') return M.errWithdrawState
+  // The admin switch: withdrawals off means off, whatever the clock says.
+  const settings = await allSettings(env.DB)
+  if (!isOn(settings.allow_withdraw)) return M.errWithdrawDisabled
+  const tz = await userTz(env, note.recipient_id)
+  const now = await nowFor(env, await getPerson(env.DB, note.sender_id))
+  if (now >= withdrawDeadline(tz).getTime()) return M.errWithdrawTooLate
+  return null
+}
+
 export async function openWithdrawModal(
   env: Env,
   userId: string,
@@ -52,6 +67,11 @@ export async function openWithdrawModal(
   const note = await getNote(env.DB, noteId)
   // Only the sender can open their own withdrawal, even if an id is guessed.
   if (!note || note.sender_id !== userId) return
+  const refusal = await withdrawRefusal(env, note)
+  if (refusal) {
+    await openView(env, userId, tooLateView(refusal), triggerId)
+    return
+  }
   const recipientName = recipientLabelForSender(
     note,
     await userDisplayMrkdwn(env, note.recipient_id)
@@ -68,19 +88,9 @@ export async function submitWithdraw(
   const note = await getNote(env.DB, noteId)
   // Someone else's note is not a note they can withdraw.
   if (note && note.sender_id !== payload.user.id) return {}
-  if (!note || (note.status !== 'pending' && note.status !== 'approved')) {
-    return { response_action: 'update', view: tooLateView(M.errWithdrawState) }
-  }
-  // The admin switch: withdrawals off means off, whatever the clock says.
-  const settings = await allSettings(env.DB)
-  if (!isOn(settings.allow_withdraw)) {
-    return { response_action: 'update', view: tooLateView(M.errWithdrawDisabled) }
-  }
-  const tz = await userTz(env, note.recipient_id)
-  const now = await nowFor(env, await getPerson(env.DB, note.sender_id))
-  if (now >= withdrawDeadline(tz).getTime()) {
-    return { response_action: 'update', view: tooLateView(M.errWithdrawTooLate) }
-  }
+  if (!note) return { response_action: 'update', view: tooLateView(M.errWithdrawState) }
+  const refusal = await withdrawRefusal(env, note)
+  if (refusal) return { response_action: 'update', view: tooLateView(refusal) }
   const wasPending = note.status === 'pending'
   const senderId = note.sender_id
   ctx.waitUntil(

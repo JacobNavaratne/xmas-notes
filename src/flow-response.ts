@@ -51,9 +51,15 @@ export function responseModeFromView(view: any): ResponseMode {
   return picked === 'open' ? 'open' : 'anon'
 }
 
-export function responseModal(note: Note, opts: { presets: boolean } = { presets: true }): Record<string, unknown> {
+export function responseModal(
+  note: Note,
+  opts: { presets: boolean; notice?: string } = { presets: true }
+): Record<string, unknown> {
   const named = note.anonymous !== 1
   const blocks: any[] = [context(named ? M.responseIntroNamed : M.responseIntro)]
+  // A one-line reason the modal looks the way it does right now: the quick
+  // responses are spent, the note closed, or one already went out.
+  if (opts.notice) blocks.push(context(opts.notice))
   if (named) {
     blocks.push(
       input({
@@ -132,7 +138,14 @@ export async function handleResponsePreset(
   const preset = action.action_id === 'response_thanks' ? 'thanks' : action.action_id === 'response_wish' ? 'wish' : null
   if (!preset || !Number.isFinite(noteId) || noteId <= 0) return {}
   const note = await getNote(env.DB, noteId)
-  if (!note || note.recipient_id !== actorId || note.status !== 'sent') return {}
+  if (!note || note.recipient_id !== actorId) return {}
+  if (note.status !== 'sent') {
+    // The modal's buttons otherwise sit there doing nothing forever.
+    return {
+      response_action: 'update',
+      view: responseModal(note, { presets: false, notice: M.responseClosedNotice }),
+    }
+  }
   // Open signing is only ever offered on named notes; a hand-crafted payload
   // cannot switch it on for an anonymous one.
   const signed: ResponseMode = note.anonymous === 1 ? 'anon' : mode
@@ -143,12 +156,23 @@ export async function handleResponsePreset(
   const spent = await countRateEvent(env, RESPONSE_PRESET_EVENT, actorId, DAY_MS)
   if (spent > RESPONSE_PRESETS_PER_USER_PER_DAY) {
     ctx.waitUntil(logDebug(env.DB, 'response capped', `user=${actorId} note=${noteId}`).catch(() => {}))
-    return { response_action: 'clear' }
+    // Saying nothing would look exactly like success: the modal would close
+    // and no message would arrive. Rebuild it with the presets gone and the
+    // reason on top instead.
+    return {
+      response_action: 'update',
+      view: responseModal(note, { presets: false, notice: M.responseCapNotice }),
+    }
   }
 
   const claimed =
     preset === 'thanks' ? await claimThanks(env.DB, noteId) : await claimWishBack(env.DB, noteId)
-  if (!claimed) return { response_action: 'clear' }
+  if (!claimed) {
+    return {
+      response_action: 'update',
+      view: responseModal(note, { presets: true, notice: M.responseAlreadyNotice }),
+    }
+  }
 
   ctx.waitUntil(
     sendPreset(env, note, preset === 'thanks' ? PRESET_THANKS : PRESET_WISH, actorId, signed)
