@@ -98,6 +98,8 @@ composing is simple, one body to many recipients. you can also use placeholders,
 
 delivery is still separate, no group DM. the app home bulk tab shows the groups there instead of the main note pages. all bulk notes count towards the sender leaderboard.
 
+![bulk notes](demo-images/bulk.png)
+
 ## Reviewing notes
 
 - reviewers = live review channel members, admins and hard coded owner can always review. channel membership grants / revokes reviewer access (easy to use, yipee!), bots are filtered out
@@ -117,6 +119,10 @@ delivery is still separate, no group DM. the app home bulk tab shows the groups 
 - editing a sent dm uses slack chat.update so people dont get pinged twice
 - admins can also collect backups
 - activity and debug logs are viewable in the dashboard
+
+![admin image 1](demo-images/admin1.png)
+
+![admin image 2](demo-images/admin2.png)
 
 ## Christmas Day delivery
 
@@ -145,6 +151,10 @@ delivery is still separate, no group DM. the app home bulk tab shows the groups 
 - `/status.json` provides the simple uptime badge
 - website uses the dark hc inspired theme with the Zarathustra display time! inspired by gideon's hugs bot site! (see credits at the end)
 
+![website image 1](demo-images/website1.png)
+
+![website image 2](demo-images/website2.png)
+
 ## The Christmas Card Maker TM
 
 - entry begins at `/card/find-slack` with the card maker is at `/card/<slack id>` for the user
@@ -160,6 +170,8 @@ delivery is still separate, no group DM. the app home bulk tab shows the groups 
 - live preview mirrors the layout and the server generates the pdf
 - pdf has a 3mm bleed just in case for printed, trim/bleed boxes, emoji rendering using cachet, fallback fonts for non-latin text, ascii indentation preservation :yay:
 - public file share links `/card/<token>` and the car design is credited to [Trulle1234](https://github.com/Trulle1234) under his license: CC BY-SA 4.0
+
+![xmas card website ui](demo-images/xmas-card.png)
 
 ## Demo mode & phantom review walkthrough
 
@@ -217,14 +229,20 @@ delivery is still separate, no group DM. the app home bulk tab shows the groups 
 
 ## Credits and license :yay:
 
+### Main Credits
+
 - **Jacob Navaratne** - project lead, developer, maintainer, communtity manager + lead, review
 - **Freddie Yershon** - major features, review, community manager + lead, maintainer
 - **Will Kitch** - hosting and infrastructure (and some basic reviews)
 - **Leonard Trulsson** - `Trulle1234` for Christmas Card design and artwork, licensed under `CC BY-SA 4.0` and beta + general testing
 - **Gideon** - thank you so much to [Gideon](https://gideon.sh/) for the inspiration from the hugs bot for the idea and the website! Find more info in his [GitHub](https://github.com/heygideon/)!
 
+### Community Credit
+
 - _Hack Club_ - for [Hack Club Auth](https://auth.hackclub.com/), [Hack Club Cachet](https://cachet.hackclub.com/) for emojis, profile information and avatars, and [Hack Club CDN](https://cdn.hackclub.com/) for image support.
 - _The Community_ - thank you so much for all the support and suggestions I have had for this bot - it has been insane!
+
+### Fonts + Assets
 
 - **Zarathustra** - SIL Open Font License 1.1, Copyright (c) 2016 by Lorene Ceccon, [License File](https://github.com/JacobNavaratne/xmas-notes/site/card/fonts/Zarathustra-OFL.md)
 - **Allo** - SIL Open Font License 1.1, Copyright 2026 Josh Puckett, Also carries the 2016 Inter Project Authors notice, [License File](https://github.com/JacobNavaratne/xmas-notes/site/fonts/Allo-OFL.txt)
