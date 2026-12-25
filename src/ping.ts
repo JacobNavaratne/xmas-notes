@@ -159,9 +159,16 @@ export async function sendAdminPing(
 // The saved ping format, for prefilling both forms.
 export async function pingDefaults(env: Env): Promise<PingOptions> {
   const s = await allSettings(env.DB)
-  const mention = ['channel', 'here'].includes(s.ping_mention ?? '')
-    ? (s.ping_mention as PingMention)
-    : 'channel'
+  // The stored default is 'channel', so an empty value can only mean an
+  // admin explicitly chose "no @ping" — restore it, or the next ping
+  // silently widens back to @channel. 'none' is accepted for safety in case
+  // a future writer stores the select's own value.
+  const mention =
+    s.ping_mention === 'channel' || s.ping_mention === 'here'
+      ? (s.ping_mention as PingMention)
+      : s.ping_mention === '' || s.ping_mention === 'none'
+        ? ''
+        : 'channel'
   const style = s.ping_style === 'separate' ? 'separate' : 'inline'
   return {
     message: '',

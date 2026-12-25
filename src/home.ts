@@ -68,29 +68,35 @@ export async function editClosedReason(env: Env, person: Person): Promise<string
 }
 
 export function statusLineFor(note: Note, recipientName: string, late: boolean): string {
+  const status = ((): string => {
+    switch (note.status) {
+      case 'pending':
+        return M.statusPending
+      case 'approved':
+        return M.statusApproved
+      case 'sent':
+        return M.statusSent
+      case 'held':
+        return M.statusHeld
+      case 'withdrawn':
+        return M.statusWithdrawn
+      case 'rejected':
+        return fmt(M.statusRejected, { reason: note.reject_reason ?? '' })
+      case 'cancelled':
+        return fmt(M.statusCancelled, { reason: note.reject_reason ?? '' })
+      default:
+        return ''
+    }
+  })()
+  // Once the withdraw deadline has passed, say it beside the status, not in
+  // place of it: the sender still needs to see whether their note is queued.
   if (withdrawable(note) && late) {
-    return note.reply_to
+    const deadline = note.reply_to
       ? M.withdrawTooLateReply
       : fmt(M.withdrawTooLate, { recipient: recipientName })
+    return status ? `${status}. ${deadline}` : deadline
   }
-  switch (note.status) {
-    case 'pending':
-      return M.statusPending
-    case 'approved':
-      return M.statusApproved
-    case 'sent':
-      return M.statusSent
-    case 'held':
-      return M.statusHeld
-    case 'withdrawn':
-      return M.statusWithdrawn
-    case 'rejected':
-      return fmt(M.statusRejected, { reason: note.reject_reason ?? '' })
-    case 'cancelled':
-      return fmt(M.statusCancelled, { reason: note.reject_reason ?? '' })
-    default:
-      return ''
-  }
+  return status
 }
 
 // Whether the Write button is available, and if not, the one line explaining
@@ -126,7 +132,10 @@ export async function submissionsGate(
   const closeAt = Date.parse(s.submissions_close ?? '')
   if (!isAdmin(env, person) && !Number.isNaN(closeAt) && now >= closeAt) {
     if (!late || !isOn(s.allow_late) || now >= LAST_MIDNIGHT_MS) {
-      return { open: false, reason: M.statusClosed }
+      // Regular people get the sentence that explains it. Admins never reach
+      // this branch (they have no close time), so the short status label
+      // stays in the admin home tab where it belongs.
+      return { open: false, reason: M.errClosed }
     }
     // Before the first midnight on Earth nobody needs a timezone lookup.
     if (late.recipientId && now >= FIRST_MIDNIGHT_MS) {

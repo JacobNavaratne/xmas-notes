@@ -2,7 +2,7 @@
 // the submitted reply entering the same review pipeline, and every way it
 // must refuse to send.
 
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -24,6 +24,10 @@ import { M, fmt } from '../src/messages'
 const SANTA = 'USANTA0001'
 const RECIP = 'URECIP0001'
 const BYSTANDER = 'UBYSTND01'
+
+// One test pins the clock before the withdraw deadline; nothing may leak it
+// into another file's tests.
+afterEach(() => setSystemTime())
 
 function d1Shim(sqlite: Database): any {
   const make = (sql: string, params: unknown[] = []): any => ({
@@ -481,6 +485,11 @@ describe('the replier never sees the original sender named', () => {
     expect(home).not.toContain('SecretSenderName')
     expect(home).not.toContain(SANTA)
 
+    // A withdrawable note (pending, before the deadline): the confirm modal
+    // must still hide the recipient. The clock is pinned because the real
+    // date is already past the withdraw deadline.
+    setSystemTime(new Date('2026-12-20T12:00:00Z'))
+    await env.DB.prepare('UPDATE notes SET status = ?2 WHERE id = ?1').bind(row.id, 'approved').run()
     await openWithdrawModal(env, RECIP, row.id, 'trig-w')
     const withdraw = JSON.stringify(views.at(-1))
     expect(withdraw).toContain(M.replyRecipientLabel)
@@ -491,8 +500,13 @@ describe('the replier never sees the original sender named', () => {
     expect(edit).toContain(M.editIntroReply)
     expect(edit).not.toContain('SecretSenderName')
 
-    expect(statusLineFor(row, M.replyRecipientLabel, true)).toBe(M.withdrawTooLateReply)
-    expect(statusLineFor(row, M.replyRecipientLabel, true)).not.toContain('SecretSenderName')
+    // Late rows keep their status line and append the withdraw deadline.
+    // The row object was fetched before the status change, so model the
+    // approved note directly.
+    const lateStatus = statusLineFor({ ...row, status: 'approved' } as any, M.replyRecipientLabel, true)
+    expect(lateStatus).toContain(M.withdrawTooLateReply)
+    expect(lateStatus).toContain(M.statusApproved)
+    expect(lateStatus).not.toContain('SecretSenderName')
   })
 })
 
