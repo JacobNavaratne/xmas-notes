@@ -17,7 +17,8 @@ import { ensurePerson, getPerson } from './people'
 import { openDm, openView, postMessage } from './slack'
 import { userDisplayMrkdwn } from './users'
 import { reviewBody } from './ai'
-import { seasonFor } from './season'
+import { overReason, seasonFor } from './season'
+import { allSettings } from './settings'
 
 export const WISH_MAX = 200
 
@@ -125,9 +126,11 @@ export async function submitWishBack(
   const body = String(values.block_wish_body?.wish?.value ?? '').trim()
 
   const errors: Record<string, string> = {}
-  // A typed wish is a Christmas thing: afterwards only the thanks is left.
-  if ((await seasonFor(env, userId)) !== 'christmas') errors.block_wish_body = M.errSeasonOver
-  else if (body.length === 0) errors.block_wish_body = M.wishBackErrEmpty
+  // Wishes work during Christmas and New Year notes; once the season is
+  // fully over, only thanks is left.
+  if ((await seasonFor(env, userId)) === 'over') {
+    errors.block_wish_body = overReason(Date.now(), await allSettings(env.DB))
+  } else if (body.length === 0) errors.block_wish_body = M.wishBackErrEmpty
   else if (body.length > WISH_MAX) errors.block_wish_body = fmt(M.wishBackErrTooLong, { max: WISH_MAX })
 
   const { person } = await ensurePerson(env.DB, userId)

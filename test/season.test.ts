@@ -377,6 +377,19 @@ describe('New Year notes', () => {
     expect(withdrawDeadline('UTC', { new_year: 'now' }).getTime()).toBeGreaterThan(NEW_YEAR_END_MS)
   })
 
+  test('wish back stays available while New Year notes are open', async () => {
+    const { env, row } = newYearOn()
+    const id = await deliveredNote(env)
+    await openResponseModal(env, RECIP, String(id), 'trig')
+    expect(JSON.stringify(views[0])).toContain('response_wish')
+    posted = []
+    await handleResponsePreset(env, RECIP, { action_id: 'response_wish', value: String(id) }, ctx())
+    await flush()
+    const dm = posted.find((p) => p.channel === `D-${SENDER}`)
+    expect(dm?.text).toContain(M.responseNewYearWishText)
+    expect((row(id) as any).wish_back_at).toBeTruthy()
+  })
+
   test('a written reply is a New Year note too', async () => {
     const { env, all } = newYearOn()
     const id = await deliveredNote(env)

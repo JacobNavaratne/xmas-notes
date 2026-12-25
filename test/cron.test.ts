@@ -288,6 +288,37 @@ describe('Christmas scheduling across timezones', () => {
     }
   })
 
+  test('reply notes do not trigger the delivery roll call', async () => {
+    const h = setup()
+    try {
+      const original = addNote(h.sqlite, {
+        sender: 'S1',
+        recipient: 'RREPLY',
+        status: 'sent',
+        sendAt: '2026-12-24T00:00:00.000Z',
+      })
+      const reply = addNote(h.sqlite, {
+        sender: 'RREPLY',
+        recipient: 'S1',
+        status: 'approved',
+        sendAt: '2026-12-25T00:00:00.000Z',
+      })
+      h.sqlite.prepare('UPDATE notes SET reply_to = ? WHERE id = ?').run(original, reply)
+      setSystemTime(new Date('2026-12-25T00:00:30Z'))
+      await runCron(h.env)
+      expect(note(h.sqlite, reply).status).toBe('sent')
+      const rollCalls = h.calls.filter(
+        (c) =>
+          c.method === 'chat.postMessage' &&
+          c.body.channel === 'C_REV' &&
+          JSON.stringify(c.body).includes('notes sent out')
+      )
+      expect(rollCalls).toHaveLength(0)
+    } finally {
+      h.restore()
+    }
+  })
+
   test('accounts whose timezone lookup always fails do not stall warming for everyone else', async () => {
     const h = setup()
     try {

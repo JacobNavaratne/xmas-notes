@@ -18,11 +18,13 @@ import { seasonFor, type Season } from './season'
 
 export const PRESET_THANKS = M.responseThanksText
 export const PRESET_WISH = M.responseWishText
+export const PRESET_NEW_YEAR_WISH = M.responseNewYearWishText
 
-// "wish em back" says merry christmas, so it is only offered at Christmas.
+// "wish em back" is available while a notes season is open (Christmas or
+// New Year); once notes are fully over only thanks is left.
 function presetButtons(id: number, season: Season): Block[] {
   const buttons = [button({ action_id: 'response_thanks', text: M.responseThanksButton, value: String(id) })]
-  if (season === 'christmas') {
+  if (season !== 'over') {
     buttons.push(button({ action_id: 'response_wish', text: M.responseWishButton, value: String(id) }))
   }
   return [actions(...buttons)]
@@ -180,8 +182,8 @@ export async function handleResponsePreset(
   const note = await getNote(env.DB, noteId)
   if (!note || note.recipient_id !== actorId) return {}
   const season = await seasonFor(env, actorId)
-  // A wish tapped in a modal left open since Christmas: thanks is what is left.
-  if (note.status !== 'sent' || (preset === 'wish' && season !== 'christmas')) {
+  // A wish tapped in a modal left open after the season ended: thanks is what is left.
+  if (note.status !== 'sent' || (preset === 'wish' && season === 'over')) {
     // The modal's buttons otherwise sit there doing nothing forever.
     const view = responseModal(note, {
       presets: note.status === 'sent',
@@ -204,8 +206,10 @@ export async function handleResponsePreset(
     return updateModal(env, ctx, viewId, view, { response_action: 'update', view })
   }
 
+  const canned =
+    preset === 'thanks' ? PRESET_THANKS : season === 'newyear' ? PRESET_NEW_YEAR_WISH : PRESET_WISH
   ctx.waitUntil(
-    sendPreset(env, note, preset === 'thanks' ? PRESET_THANKS : PRESET_WISH, actorId, signed)
+    sendPreset(env, note, canned, actorId, signed)
       .then(() => logDebug(env.DB, 'response preset', `note=${noteId} kind=${preset} ok=1`))
       .catch((err) => {
         console.error('response preset failed', String(err))

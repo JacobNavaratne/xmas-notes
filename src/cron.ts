@@ -62,6 +62,7 @@ import { userTzOrNull } from './users'
 export interface DeliveryStats {
   notes: number
   recipients: number
+  replies: number
 }
 
 export interface CronBudget {
@@ -91,7 +92,7 @@ export async function runCron(env: Env): Promise<void> {
   // Orchard has no subrequest cap. This is paced for Slack's own limit on
   // conversations.open, about 50 a minute.
   const budget: CronBudget = { left: 96 }
-  let delivered: DeliveryStats = { notes: 0, recipients: 0 }
+  let delivered: DeliveryStats = { notes: 0, recipients: 0, replies: 0 }
   const steps: [string, (env: Env, now: Date, budget: CronBudget) => Promise<void>, Date][] = [
     ['up', announceUp, real],
     ['repair', repairMissingCards, real],
@@ -590,6 +591,7 @@ export async function deliverAll(
   let didOne = false
   let sentNotes = 0
   let sentRecipients = 0
+  let sentReplies = 0
 
   for (const recipientId of recipients) {
     const claimed: number[] = []
@@ -643,16 +645,22 @@ export async function deliverAll(
         console.error('delivery images lookup failed', String(err))
       }
       const dmChannel = await openDm(env, recipientId)
-      let recipientDelivered = 0
+      const byId = new Map(notes.map((n) => [n.id, n]))
+      let recipientOriginals = 0
       for (const message of buildDeliveryMessages(notes, imagesByNote)) {
         await postMessage(env, { channel: dmChannel, text: message.text, blocks: message.blocks })
         // Marked as soon as it lands, in one write, before anything else can
         // fail: a note that was delivered is never delivered again.
         await markSentMany(env.DB, message.noteIds)
-        recipientDelivered += message.noteIds.length
-        sentNotes += message.noteIds.length
+        for (const id of message.noteIds) {
+          if (byId.get(id)?.reply_to) sentReplies += 1
+          else {
+            sentNotes += 1
+            recipientOriginals += 1
+          }
+        }
       }
-      if (recipientDelivered > 0) sentRecipients += 1
+      if (recipientOriginals > 0) sentRecipients += 1
 
       if (demo.on) {
         await demoLog(env, fmt(M.demoLogRelease, { recipient: recipientId, n: notes.length }))
@@ -682,7 +690,7 @@ export async function deliverAll(
       if (asked) break
     }
   }
-  return { notes: sentNotes, recipients: sentRecipients }
+  return { notes: sentNotes, recipients: sentRecipients, replies: sentReplies }
 }
 
 // --- tell the review channel when notes actually go out -------------------
@@ -690,20 +698,23 @@ export async function deliverAll(
 // ping feature, the broadcast token rides inside an attachment text field:
 // top-level message text gets stored as literal "@channel" in this workspace.
 async function announceDeliveries(env: Env, tick: DeliveryStats): Promise<void> {
+  // Only original Christmas notes get the roll call. Replies are answers to
+  // notes that already went out; announcing and @channel-pinging for them is
+  // noise in the review channel.
   if (!env.REVIEW_CHANNEL_ID || tick.notes <= 0) return
   // This is the Christmas Day roll call. Afterwards notes go out one at a
   // time as they are approved, and an @channel for each would be noise.
   if (Date.now() >= SEASON_END_MS) return
   const sent = await env.DB
     .prepare(
-      "SELECT COUNT(*) AS notes, COUNT(DISTINCT recipient_id) AS recipients FROM notes WHERE status = 'sent' AND demo = 0"
+      "SELECT COUNT(*) AS notes, COUNT(DISTINCT recipient_id) AS recipients FROM notes WHERE status = 'sent' AND demo = 0 AND reply_to IS NULL"
     )
     .first<{ notes: number; recipients: number }>()
   const sentNotes = sent?.notes ?? 0
   const sentRecipients = sent?.recipients ?? 0
   const queued = await env.DB
     .prepare(
-      "SELECT COUNT(*) AS notes, COUNT(DISTINCT recipient_id) AS recipients FROM notes WHERE status = 'approved' AND demo = 0"
+      "SELECT COUNT(*) AS notes, COUNT(DISTINCT recipient_id) AS recipients FROM notes WHERE status = 'approved' AND demo = 0 AND reply_to IS NULL"
     )
     .first<{ notes: number; recipients: number }>()
   const queuedNotes = queued?.notes ?? 0

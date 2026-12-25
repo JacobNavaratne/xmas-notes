@@ -414,6 +414,7 @@ const DRAFTS = {
   responseReceived: 'someone you sent a note to sent a response:',
   responseThanksText: 'thank you :pray:',
   responseWishText: 'merry christmas to you too! :christmas_tree:',
+  responseNewYearWishText: 'happy new year to you too! :tada:',
   replyRecipientLabel: 'the person who sent you that note',
   replyModalTitle: 'Anonymous reply',
   replyIntro:
