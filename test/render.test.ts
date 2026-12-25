@@ -3,8 +3,13 @@ import { SECTION_MAX } from '../src/blocks'
 import { chunkText, previewText, quotedSections, renderBody } from '../src/render'
 
 describe('renderBody', () => {
-  test('is the delivery path: escapes mention injections only', () => {
+  test('defanged by default: escapes mention injections only', () => {
     expect(renderBody('hey <@U123> *bold* <https://x>')).toBe('hey &lt;@U123> *bold* <https://x>')
+  })
+  test('live: complete entities render the way Slack renders a normal message', () => {
+    expect(renderBody('hey <@U123> <#C1|x> <!here> *bold* <https://x>', true)).toBe(
+      'hey <@U123> <#C1|x> <!here> *bold* <https://x>'
+    )
   })
 })
 

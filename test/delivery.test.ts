@@ -93,9 +93,14 @@ describe('buildDeliveryMessages', () => {
     expect(first).not.toContain(M.deliveryClosing)
   })
 
-  test('escapes injection so a note cannot ping a channel', () => {
-    const [message] = buildDeliveryMessages([note({ body: '<!channel> hi' })])
-    expect(JSON.stringify(message!.blocks)).not.toContain('<!channel>')
+  test('renders entities the way Slack renders a normal DM, but escapes half-formed ones', () => {
+    const [message] = buildDeliveryMessages([note({ body: '<!channel> hi <@U123' })])
+    const texts = JSON.stringify(message!.blocks)
+    // A broadcast inside a DM is inert — nobody but the recipient is there —
+    // so the note shows what a normal DM would.
+    expect(texts).toContain('<!channel>')
+    // Markup that never closes is not an entity; it must not render raw.
+    expect(texts).toContain('&lt;@U123')
   })
 
   test('a note carries a response button under it', () => {

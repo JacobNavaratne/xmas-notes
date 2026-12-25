@@ -65,6 +65,12 @@ describe('card pdf generator', () => {
     )
   })
 
+  test('turns usergroup and broadcast mentions into readable card text', () => {
+    expect(cleanCardBody('props to <!subteam^S01234567|@inf> — <!here> <!subteam^S0999> <@U01234567>')).toBe(
+      'props to @inf — @here @group @someone'
+    )
+  })
+
   test('embeds custom emoji images inside notes', async () => {
     // 1x1 transparent PNG; enough to prove the emoji path embeds and draws.
     const png = Buffer.from(
