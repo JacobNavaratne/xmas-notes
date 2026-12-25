@@ -22,6 +22,8 @@ const required = [
   'site/admin.js',
   'site/card.js',
   'site/public.js',
+  'site/notes.css',
+  'site/notes.js',
 ]
 
 const errors = required.filter((file) => !fs.statSync(file, { throwIfNoEntry: false })?.isFile())

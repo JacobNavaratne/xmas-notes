@@ -55,10 +55,10 @@ import {
 import { impersonationClaim } from '../src/impersonation'
 import { republishHome, republishListChangeHomes } from '../src/home'
 import { averageReviewSeconds, recipientTallies, reviewerTallies } from '../src/notes'
-import { slackUser, displayName } from '../src/users'
+import { slackUser, displayName, userTzOrNull } from '../src/users'
 import { escapeNames } from '../src/escape'
 import { fmt, M } from '../src/messages'
-import { LAST_MIDNIGHT_MS } from '../src/time'
+import { DELIVERY_DAY, LAST_MIDNIGHT_MS, localMidnightUTC } from '../src/time'
 import {
   CARD_STYLES,
   cleanCardBody,
@@ -75,6 +75,7 @@ const SESSION_COOKIE = 'xmas_admin'
 const CARD_COOKIE = 'xmas_card'
 const OAUTH_STATE_COOKIE = 'xmas_oauth_state'
 const OAUTH_FLOW_COOKIE = 'xmas_oauth_flow'
+const OAUTH_NEXT_COOKIE = 'xmas_oauth_next'
 const SESSION_DAYS = 7
 const CARD_SESSION_DAYS = 30
 const CODE_MINUTES = 10
@@ -824,16 +825,22 @@ async function handleOAuthStart(env: Env, request: Request, url: URL): Promise<R
   }
   const state = crypto.randomBytes(24).toString('hex')
   const secure = isHttps(request, url)
+  // A signed-out page can ask to land somewhere specific after login. Only
+  // local paths, and never a protocol-relative one.
+  const rawNext = url.searchParams.get('next') ?? ''
+  const next = /^\/[^/]/.test(rawNext) ? rawNext : ''
   const authUrl = new URL(HCA_AUTHORIZE_URL)
   authUrl.searchParams.set('client_id', clientId)
   authUrl.searchParams.set('redirect_uri', `${url.origin}/oauth/callback`)
   authUrl.searchParams.set('response_type', 'code')
   authUrl.searchParams.set('scope', HCA_SCOPE)
   authUrl.searchParams.set('state', state)
-  return redirectWithCookies(authUrl.toString(), [
+  const cookies = [
     cookieHeader(OAUTH_STATE_COOKIE, state, 600, secure),
     cookieHeader(OAUTH_FLOW_COOKIE, flow, 600, secure),
-  ])
+  ]
+  if (next && flow === 'card') cookies.push(cookieHeader(OAUTH_NEXT_COOKIE, next, 600, secure))
+  return redirectWithCookies(authUrl.toString(), cookies)
 }
 
 async function handleOAuthCallback(env: Env, request: Request, url: URL): Promise<Response> {
@@ -844,6 +851,7 @@ async function handleOAuthCallback(env: Env, request: Request, url: URL): Promis
   const clearCookies = [
     cookieHeader(OAUTH_STATE_COOKIE, '', 0, secure),
     cookieHeader(OAUTH_FLOW_COOKIE, '', 0, secure),
+    cookieHeader(OAUTH_NEXT_COOKIE, '', 0, secure),
   ]
   const fail = (code: string): Response =>
     redirectWithCookies(
@@ -946,7 +954,9 @@ async function handleOAuthCallback(env: Env, request: Request, url: URL): Promis
     if (!userId) return fail('unknown_user')
     const cookie = await issueCardSession(env, userId, secure)
     notifyCardLogin(env, userId, request)
-    return redirectWithCookies(`/card/${encodeURIComponent(userId)}`, [cookie, ...clearCookies])
+    const nextCookie = cookies[OAUTH_NEXT_COOKIE] ?? ''
+    const next = /^\/[^/]/.test(nextCookie) ? nextCookie : `/card/${encodeURIComponent(userId)}`
+    return redirectWithCookies(next, [cookie, ...clearCookies])
   } catch (err) {
     console.error('oauth callback failed', String(err))
     return fail('token')
@@ -1109,6 +1119,82 @@ async function cardNotesResponse(env: Env, session: CardSessionInfo): Promise<Re
     loadCardGenerations(env, session.userId),
   ])
   return json({ ok: true, user, notes, cards })
+}
+
+// The /notes page: everything this person has actually received, plus a
+// count of what is still waiting. Notes that have not been delivered yet
+// never leave the server — not even encrypted, not even preview-masked —
+// so the page cannot leak a gift ahead of its drip. The unlock clock is the
+// same one delivery uses: the person's own local midnight on delivery day.
+async function loadNotesMine(env: Env, userId: string): Promise<Record<string, unknown>> {
+  const tz = await userTzOrNull(env, userId).catch(() => null)
+  const unlockAt = localMidnightUTC(DELIVERY_DAY, tz ?? 'UTC')
+  const unlocked = Date.now() >= unlockAt.getTime()
+
+  const waitingRow = await env.DB
+    .prepare(
+      `SELECT COUNT(*) AS n FROM notes
+       WHERE recipient_id = ?1 AND demo = 0 AND status = 'approved' AND send_at IS NOT NULL`
+    )
+    .bind(userId)
+    .first<{ n: number }>()
+    .catch(() => null)
+
+  const payload: Record<string, unknown> = {
+    ok: true,
+    user: await loadCardUser(env, userId),
+    unlocked,
+    unlockAt: unlockAt.toISOString(),
+    waiting: waitingRow?.n ?? 0,
+    notes: [] as unknown[],
+  }
+  if (!unlocked) return payload
+
+  const rows = await env.DB
+    .prepare(
+      `SELECT n.id, n.sender_id, n.body, n.anonymous, n.sent_at,
+              u.display AS sender_display, u.real AS sender_real, u.name AS sender_name
+       FROM notes n LEFT JOIN user_names u ON u.user_id = n.sender_id
+       WHERE n.recipient_id = ?1 AND n.demo = 0 AND n.status = 'sent'
+       ORDER BY n.sent_at DESC, n.id DESC`
+    )
+    .bind(userId)
+    .all<Record<string, unknown>>()
+    .catch(() => ({ results: [] as Record<string, unknown>[] }))
+  const list = rows.results ?? []
+  const mentionIds = [
+    ...new Set(
+      list.flatMap((n) =>
+        [...String(n.body ?? '').matchAll(/<@([UW][A-Z0-9]+)(?:\|[^>]*)?>/g)]
+          .map((m) => m[1])
+          .filter((id): id is string => Boolean(id))
+      )
+    ),
+  ].filter((id) => id !== userId)
+  const names = mentionIds.length
+    ? await lookupNames(env, mentionIds, { urgent: true, budgetMs: 2000 }).catch(() => new Map())
+    : new Map()
+  const namesRecord: Record<string, string> = {}
+  for (const [id, found] of names) namesRecord[id] = bestName(found) || 'someone'
+  payload.notes = list.map((n) => {
+    const anonymous = n.anonymous === 1
+    const sender = anonymous
+      ? 'anon'
+      : String(n.sender_display ?? '').trim() ||
+        String(n.sender_real ?? '').trim() ||
+        String(n.sender_name ?? '').trim() ||
+        bestName(names.get(String(n.sender_id ?? ''))) ||
+        String(n.sender_id ?? '')
+    return {
+      id: Number(n.id),
+      sender,
+      anonymous,
+      body: String(n.body ?? ''),
+      sentAt: String(n.sent_at ?? ''),
+    }
+  })
+  payload.names = namesRecord
+  return payload
 }
 
 async function createCardGeneration(
@@ -2464,6 +2550,85 @@ function cardTabContent(): string {
   <p class="card-tab-credit">card design by <a href="https://www.trulle123.se/en/home/" target="_blank" rel="noopener">Trulle123</a>, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</p>`
 }
 
+function renderNotesLoginPage(errorMessage = ''): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>your notes · christmas notes</title>
+<link rel="icon" type="image/png" href="/site/emoji/xmas-notes.png">
+<link rel="stylesheet" href="${assetUrl('notes.css')}">
+</head>
+<body class="notes-page notes-auth-page">
+<main class="notes-main notes-narrow">
+  <section class="notes-panel">
+    <img src="/site/emoji/xmas-notes.png" alt="" class="notes-logo">
+    <p class="notes-kicker">christmas notes</p>
+    <h1>your notes</h1>
+    <p class="notes-lede">sign in to open the christmas notes people sent you.</p>
+    <div class="notes-form">
+      <a class="notes-btn" href="/oauth/start?flow=card&amp;next=%2Fnotes">sign in with Hack Club Auth</a>
+      <button type="button" class="notes-link-btn" id="notes-code-toggle">use a Slack code instead</button>
+    </div>
+    <form id="notes-start-form" class="notes-form hidden" autocomplete="off">
+      <label class="notes-field">
+        <span>Slack member ID</span>
+        <input class="notes-input" id="notes-slack-id" name="slack_id" placeholder="U0123456789" required>
+        <small class="notes-hint">In Slack: click your profile → ••• → Copy member ID.</small>
+      </label>
+      <button class="notes-btn" id="notes-start-btn" type="submit">send code in Slack</button>
+    </form>
+    <form id="notes-verify-form" class="notes-form hidden" autocomplete="off">
+      <p class="notes-sent">if that's a Hack Club member, a code is in your Slack DMs now.</p>
+      <label class="notes-field">
+        <span>6-digit code</span>
+        <input class="notes-input notes-code" id="notes-code" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="123456" required>
+      </label>
+      <button class="notes-btn" id="notes-verify-btn" type="submit">open my notes</button>
+      <button class="notes-link-btn" id="notes-back-btn" type="button">use a different Slack ID</button>
+    </form>
+    <p class="notes-error${errorMessage ? '' : ' hidden'}" id="notes-error" role="alert">${errorMessage}</p>
+  </section>
+</main>
+<script src="${assetUrl('notes.js')}"></script>
+</body>
+</html>`
+}
+
+function renderNotesAppPage(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>your notes · christmas notes</title>
+<link rel="icon" type="image/png" href="/site/emoji/xmas-notes.png">
+<link rel="stylesheet" href="${assetUrl('notes.css')}">
+</head>
+<body class="notes-page notes-app-page">
+<main class="notes-main">
+  <header class="notes-header">
+    <img src="/site/emoji/xmas-notes.png" alt="" class="notes-logo">
+    <div class="notes-header-text">
+      <h1>your notes</h1>
+      <p class="notes-sub" id="notes-who"></p>
+    </div>
+    <button type="button" class="notes-link-btn" id="notes-logout">sign out</button>
+  </header>
+  <section class="notes-body" id="notes-body" aria-live="polite"></section>
+  <footer class="notes-footer">
+    <a class="notes-link-btn" href="/">about christmas notes</a>
+    <a class="notes-link-btn" href="/#card">make a card of your notes</a>
+  </footer>
+</main>
+<script src="${assetUrl('notes.js')}"></script>
+</body>
+</html>`
+}
+
 function renderCardFindSlackPage(errorMessage = ''): string {
   return `<!doctype html>
 <html lang="en">
@@ -2775,6 +2940,11 @@ export async function handleSiteRequest(
     if (!session) return json({ ok: false, error: 'Not signed in.' }, 401)
     return cardNotesResponse(env, session)
   }
+  if (method === 'GET' && pathname === '/api/notes/mine') {
+    const session = await currentCardSession(env, request)
+    if (!session) return json({ ok: false, error: 'Not signed in.' }, 401)
+    return json(await loadNotesMine(env, session.userId))
+  }
   if (method === 'POST' && pathname === '/api/card/generate') {
     const session = await currentCardSession(env, request)
     if (!session) return json({ ok: false, error: 'Not signed in.' }, 401)
@@ -2793,6 +2963,14 @@ export async function handleSiteRequest(
   }
   if (method === 'GET' && pathname === '/card/find-slack') {
     return html(renderCardFindSlackPage(oauthErrorText(url.searchParams.get('oauth_error'))))
+  }
+  if (method === 'GET' && pathname === '/notes') {
+    const session = await currentCardSession(env, request)
+    return html(
+      session
+        ? renderNotesAppPage()
+        : renderNotesLoginPage(oauthErrorText(url.searchParams.get('oauth_error')))
+    )
   }
   // A card PDF is addressed by its 128-bit random token alone: not by the
   // maker's Slack id, not by a guessable 4-digit generation number. Tokens
