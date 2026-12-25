@@ -16,7 +16,7 @@ import { M } from '../src/messages'
 import { approveNote, insertNote, type Note } from '../src/notes'
 import { ensurePerson } from '../src/people'
 import { clearReviewerCache } from '../src/roles'
-import { approvedText, seasonAt } from '../src/season'
+import { approvedText, seasonAt, wishBackAllowed } from '../src/season'
 import { clearSettingsCache } from '../src/settings'
 import { NEW_YEAR_END_MS, NEW_YEAR_LAST_MIDNIGHT_MS, SEASON_END_MS, withdrawDeadline } from '../src/time'
 import { clearUserCache } from '../src/users'
@@ -114,6 +114,21 @@ async function deliveredNote(env: any): Promise<number> {
   })
   await env.DB.prepare("UPDATE notes SET status = 'sent', sent_at = ?2 WHERE id = ?1")
     .bind(id, '2026-12-25T00:00:00.000Z')
+    .run()
+  return id
+}
+
+// A New Year note RECIP has already received from SENDER.
+async function deliveredNewYearNote(env: any): Promise<number> {
+  const id = await insertNote(env.DB, {
+    sender_id: SENDER,
+    recipient_id: RECIP,
+    body: 'happy new year',
+    anonymous: false,
+    newYear: 'now',
+  })
+  await env.DB.prepare("UPDATE notes SET status = 'sent', sent_at = ?2 WHERE id = ?1")
+    .bind(id, '2027-01-01T00:00:00.000Z')
     .run()
   return id
 }
@@ -377,9 +392,9 @@ describe('New Year notes', () => {
     expect(withdrawDeadline('UTC', { new_year: 'now' }).getTime()).toBeGreaterThan(NEW_YEAR_END_MS)
   })
 
-  test('wish back stays available while New Year notes are open', async () => {
+  test('wish back on New Year notes stays available while the notes are open', async () => {
     const { env, row } = newYearOn()
-    const id = await deliveredNote(env)
+    const id = await deliveredNewYearNote(env)
     await openResponseModal(env, RECIP, String(id), 'trig')
     expect(JSON.stringify(views[0])).toContain('response_wish')
     posted = []
@@ -388,6 +403,41 @@ describe('New Year notes', () => {
     const dm = posted.find((p) => p.channel === `D-${SENDER}`)
     expect(dm?.text).toContain(M.responseNewYearWishText)
     expect((row(id) as any).wish_back_at).toBeTruthy()
+  })
+
+  test('wish back on Christmas notes stops when New Year notes start', async () => {
+    const { env, row } = newYearOn()
+    const id = await deliveredNote(env)
+    await openResponseModal(env, RECIP, String(id), 'trig')
+    const view = JSON.stringify(views[0])
+    expect(view).toContain('response_thanks')
+    expect(view).not.toContain('response_wish')
+    posted = []
+    await handleResponsePreset(env, RECIP, { action_id: 'response_wish', value: String(id) }, ctx())
+    await flush()
+    expect(posted).toHaveLength(0)
+    expect((row(id) as any).wish_back_at).toBeNull()
+  })
+
+  test('wish back on New Year notes lasts through the end of January', async () => {
+    const { env } = newYearOn()
+    expect(wishBackAllowed({ new_year: 'now' }, 'over', Date.parse('2027-01-15T12:00:00Z'))).toBe(true)
+    expect(wishBackAllowed({ new_year: 'now' }, 'over', Date.parse('2027-02-01T00:00:00Z'))).toBe(false)
+    expect(wishBackAllowed({}, 'christmas')).toBe(true)
+    expect(wishBackAllowed({}, 'newyear')).toBe(false)
+
+    const id = await deliveredNewYearNote(env)
+    setSystemTime(new Date('2027-01-15T12:00:00Z'))
+    await openResponseModal(env, RECIP, String(id), 'trig')
+    expect(JSON.stringify(views[0])).toContain('response_wish')
+    expect(JSON.stringify(views[0])).toContain(M.responseIntroOverWish)
+
+    const id2 = await deliveredNewYearNote(env)
+    views = []
+    setSystemTime(new Date('2027-02-01T00:00:00Z'))
+    await openResponseModal(env, RECIP, String(id2), 'trig')
+    expect(JSON.stringify(views[0])).toContain('response_thanks')
+    expect(JSON.stringify(views[0])).not.toContain('response_wish')
   })
 
   test('a written reply is a New Year note too', async () => {

@@ -281,6 +281,7 @@ export default {
   responseThanksText: "thank you :pray:",
   responseWishText: "merry christmas to you too! :christmas_tree:",
   responseNewYearWishText: "happy new year to you too! :tada:",
+  wishBackErrClosed: "wish backs are closed for this note now. you can still say thanks.",
   replyRecipientLabel: "the person who sent you that note",
   replyModalTitle: "Anonymous reply",
   replyIntro:
@@ -743,6 +744,7 @@ export default {
   errNewYearOver: "new year notes are finished - it is already 1 January where you are, so no new notes or replies can be sent. you can still say thanks on a note you got :heart:",
   homeNewYearOver: ":tada: happy new year! notes are finished now - thank you for every single one! you can still say thanks on a note you got :heart:",
   responseIntroOver: "notes are finished, so written responses are closed. you can still send a quick thanks :)",
+  responseIntroOverWish: "notes are finished, so written responses are closed. you can still send a quick thanks or wish them back until the end of january :)",
   adminEventSeasonOver: "finished - nobody can send notes",
   adminEventNewYearSoon: "finished - new year notes open {when}",
   adminEventNewYear: "new year notes are open - each person can send until midnight on 1 January their time",

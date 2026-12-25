@@ -22,6 +22,8 @@ export const SEASON_END_MS = DELIVERY_DAY_UTC_MS + 36 * HOUR_MS
 export const NEW_YEAR_FIRST_MIDNIGHT_MS = NEW_YEAR_DAY_UTC_MS - 14 * HOUR_MS
 export const NEW_YEAR_LAST_MIDNIGHT_MS = NEW_YEAR_DAY_UTC_MS + 12 * HOUR_MS
 export const NEW_YEAR_END_MS = NEW_YEAR_DAY_UTC_MS + 36 * HOUR_MS
+// Wish backs on New Year notes stay open through the end of January (UTC).
+export const NEW_YEAR_WISH_BACK_END_MS = Date.parse('2027-02-01T00:00:00.000Z')
 // The sender can withdraw until 1 hour before the recipient's local midnight.
 export const WITHDRAW_LEAD_MS = HOUR_MS
 

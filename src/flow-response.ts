@@ -14,18 +14,20 @@ import { getNote, claimThanks, claimWishBack, type Note } from './notes'
 import { getPerson } from './people'
 import { writeAudit } from './audit'
 import { openDm, openView, postMessage, updateView } from './slack'
-import { seasonFor, type Season } from './season'
+import { seasonFor, wishBackAllowed, type Season } from './season'
 
 export const PRESET_THANKS = M.responseThanksText
 export const PRESET_WISH = M.responseWishText
 export const PRESET_NEW_YEAR_WISH = M.responseNewYearWishText
 
-// "wish em back" is available while a notes season is open (Christmas or
-// New Year); once notes are fully over only thanks is left.
-function presetButtons(id: number, season: Season): Block[] {
-  const buttons = [button({ action_id: 'response_thanks', text: M.responseThanksButton, value: String(id) })]
-  if (season !== 'over') {
-    buttons.push(button({ action_id: 'response_wish', text: M.responseWishButton, value: String(id) }))
+// Thanks is always available. Wish back depends on the note's season:
+// Christmas notes until New Year notes start, New Year notes through January.
+function presetButtons(note: Pick<Note, 'id' | 'new_year'>, season: Season): Block[] {
+  const buttons = [
+    button({ action_id: 'response_thanks', text: M.responseThanksButton, value: String(note.id) }),
+  ]
+  if (wishBackAllowed(note, season)) {
+    buttons.push(button({ action_id: 'response_wish', text: M.responseWishButton, value: String(note.id) }))
   }
   return [actions(...buttons)]
 }
@@ -87,7 +89,14 @@ export function responseModal(
 ): Record<string, unknown> {
   const season = opts.season ?? 'christmas'
   const named = note.anonymous !== 1
-  const intro = season === 'over' ? M.responseIntroOver : named ? M.responseIntroNamed : M.responseIntro
+  const intro =
+    season === 'over'
+      ? wishBackAllowed(note, season)
+        ? M.responseIntroOverWish
+        : M.responseIntroOver
+      : named
+        ? M.responseIntroNamed
+        : M.responseIntro
   const blocks: any[] = [context(intro)]
   // A one-line reason the modal looks the way it does right now: the quick
   // responses are spent, the note closed, or one already went out.
@@ -108,7 +117,7 @@ export function responseModal(
       })
     )
   }
-  if (opts.presets) blocks.push(...presetButtons(note.id, season))
+  if (opts.presets) blocks.push(...presetButtons(note, season))
   if (season === 'over') {
     // Slack only takes an input (the signing choice on a named note) in a
     // modal that can be submitted, so that one gets a submit that just closes.
@@ -182,8 +191,9 @@ export async function handleResponsePreset(
   const note = await getNote(env.DB, noteId)
   if (!note || note.recipient_id !== actorId) return {}
   const season = await seasonFor(env, actorId)
-  // A wish tapped in a modal left open after the season ended: thanks is what is left.
-  if (note.status !== 'sent' || (preset === 'wish' && season === 'over')) {
+  // A wish tapped in a modal left open after that note's wish window closed:
+  // thanks is what is left.
+  if (note.status !== 'sent' || (preset === 'wish' && !wishBackAllowed(note, season))) {
     // The modal's buttons otherwise sit there doing nothing forever.
     const view = responseModal(note, {
       presets: note.status === 'sent',
@@ -207,7 +217,11 @@ export async function handleResponsePreset(
   }
 
   const canned =
-    preset === 'thanks' ? PRESET_THANKS : season === 'newyear' ? PRESET_NEW_YEAR_WISH : PRESET_WISH
+    preset === 'thanks'
+      ? PRESET_THANKS
+      : note.new_year
+        ? PRESET_NEW_YEAR_WISH
+        : PRESET_WISH
   ctx.waitUntil(
     sendPreset(env, note, canned, actorId, signed)
       .then(() => logDebug(env.DB, 'response preset', `note=${noteId} kind=${preset} ok=1`))

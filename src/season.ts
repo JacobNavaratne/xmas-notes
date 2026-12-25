@@ -18,6 +18,7 @@ import {
   NEW_YEAR_DAY,
   NEW_YEAR_FIRST_MIDNIGHT_MS,
   NEW_YEAR_LAST_MIDNIGHT_MS,
+  NEW_YEAR_WISH_BACK_END_MS,
   SEASON_END_MS,
   localMidnightUTC,
   type NewYear,
@@ -60,6 +61,18 @@ export function overReason(now: number, settings: Record<string, string>): strin
 
 export function overHomeText(now: number, settings: Record<string, string>): string {
   return now >= newYearOpensAt(settings) ? M.homeNewYearOver : M.homeSeasonOver
+}
+
+// Whether a delivered note can still be wished back: Christmas notes only
+// during Christmas (stops as soon as New Year notes start), New Year notes
+// through the end of January.
+export function wishBackAllowed(
+  note: { new_year?: string | null },
+  season: Season,
+  now = Date.now()
+): boolean {
+  if (note.new_year) return now < NEW_YEAR_WISH_BACK_END_MS
+  return season === 'christmas'
 }
 
 // What a note written right now gets in its new_year column. Demo notes stay

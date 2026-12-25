@@ -415,6 +415,7 @@ const DRAFTS = {
   responseThanksText: 'thank you :pray:',
   responseWishText: 'merry christmas to you too! :christmas_tree:',
   responseNewYearWishText: 'happy new year to you too! :tada:',
+  wishBackErrClosed: 'Wish backs are closed for this note now. You can still say thanks.',
   replyRecipientLabel: 'the person who sent you that note',
   replyModalTitle: 'Anonymous reply',
   replyIntro:
@@ -799,6 +800,8 @@ const DRAFTS = {
     'Happy New Year! Notes are finished now. Thank you for every note! You can still say thanks on a note you received.',
   responseIntroOver:
     'Notes are finished, so written responses are closed. You can still send a quick thanks.',
+  responseIntroOverWish:
+    'Notes are finished, so written responses are closed. You can still send a quick thanks or wish them back until the end of January.',
   adminEventSeasonOver: 'finished - nobody can send notes',
   adminEventNewYearSoon: 'finished - New Year notes open {when}',
   adminEventNewYear: 'New Year notes are open - each person can send until midnight on 1 January their time',

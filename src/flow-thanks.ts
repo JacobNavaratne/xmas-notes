@@ -17,8 +17,7 @@ import { ensurePerson, getPerson } from './people'
 import { openDm, openView, postMessage } from './slack'
 import { userDisplayMrkdwn } from './users'
 import { reviewBody } from './ai'
-import { overReason, seasonFor } from './season'
-import { allSettings } from './settings'
+import { seasonFor, wishBackAllowed } from './season'
 
 export const WISH_MAX = 200
 
@@ -126,11 +125,7 @@ export async function submitWishBack(
   const body = String(values.block_wish_body?.wish?.value ?? '').trim()
 
   const errors: Record<string, string> = {}
-  // Wishes work during Christmas and New Year notes; once the season is
-  // fully over, only thanks is left.
-  if ((await seasonFor(env, userId)) === 'over') {
-    errors.block_wish_body = overReason(Date.now(), await allSettings(env.DB))
-  } else if (body.length === 0) errors.block_wish_body = M.wishBackErrEmpty
+  if (body.length === 0) errors.block_wish_body = M.wishBackErrEmpty
   else if (body.length > WISH_MAX) errors.block_wish_body = fmt(M.wishBackErrTooLong, { max: WISH_MAX })
 
   const { person } = await ensurePerson(env.DB, userId)
@@ -139,6 +134,7 @@ export async function submitWishBack(
     else if (person.opted_out) errors.block_wish_body = M.errSenderOptedOut
   }
 
+  const season = await seasonFor(env, userId)
   const ids = wishIds(String(payload.view.private_metadata ?? ''))
   const notes = []
   for (const id of ids) {
@@ -148,15 +144,21 @@ export async function submitWishBack(
   if (ids.length > 0 && notes.length === 0 && !errors.block_wish_body) {
     errors.block_wish_body = M.wishBackErrGone
   }
+  // Christmas notes stop accepting wish backs once New Year notes start; New
+  // Year notes keep theirs through the end of January.
+  const allowed = notes.filter((note) => wishBackAllowed(note, season))
+  if (notes.length > 0 && allowed.length === 0 && !errors.block_wish_body) {
+    errors.block_wish_body = M.wishBackErrClosed
+  }
 
   // The claim is the double-submit guard: a second submit of the same modal
   // loses the race and is told so, before anything is sent.
   const claimed: typeof notes = []
   if (!errors.block_wish_body) {
-    for (const note of notes) {
+    for (const note of allowed) {
       if (await claimWishBack(env.DB, note.id)) claimed.push(note)
     }
-    if (notes.length > 0 && claimed.length === 0) {
+    if (allowed.length > 0 && claimed.length === 0) {
       errors.block_wish_body = M.wishBackErrAlready
     }
   }
