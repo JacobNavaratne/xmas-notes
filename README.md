@@ -241,6 +241,7 @@ delivery is still separate, no group DM. the app home bulk tab shows the groups 
 
 - _Hack Club_ - for [Hack Club Auth](https://auth.hackclub.com/), [Hack Club Cachet](https://cachet.hackclub.com/) for emojis, profile information and avatars, and [Hack Club CDN](https://cdn.hackclub.com/) for image support.
 - _The Community_ - thank you so much for all the support and suggestions I have had for this bot - it has been insane!
+- _Music for Wrapped_ - music by <a href="https://pixabay.com/users/gr0za-54059129/?utm_source=link-attribution&utm_medium=referral&utm_campaign=music&utm_content=639246">Andrii Hroza</a> from <a href="https://pixabay.com//?utm_source=link-attribution&utm_medium=referral&utm_campaign=music&utm_content=639246">Pixabay</a>
 
 ### Fonts + Assets
 
