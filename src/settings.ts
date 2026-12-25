@@ -55,6 +55,10 @@ const DEFAULTS: Record<string, string> = {
   stats_canvas_attempt_at: '',
   delivery_notice_ts: '',
   delivery_notice_done: '',
+  // The goodbye slideshow at /wrapped: hidden until an admin releases it, and
+  // the words and credits an admin has changed (JSON, see wrapped-copy.ts).
+  wrapped_released: '0',
+  wrapped_copy: '',
 }
 
 export function isOn(value: string | undefined): boolean {

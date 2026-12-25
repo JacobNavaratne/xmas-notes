@@ -117,6 +117,15 @@ delivery is still separate, no group DM. the app home bulk tab shows the groups 
 
 ## Stats, leaderboard and audit
 
+### Wrapped: the goodbye slideshow
+
+`/wrapped` is the end-of-season slideshow: nine bento-grid slides in the look of [Trulle123](https://www.trulle123.se)'s card (CC BY-SA 4.0), built from the stats in `orchard/wrapped.ts` and drawn by `orchard/wrapped-deck.ts`.
+
+- **Slides:** that's a wrap, the numbers, leaderboards, the season, words and emoji, what came back, the top ten, your wrapped, and credits. "Your wrapped" shows the signed-in person their own numbers and nobody else's.
+- **Release switch:** it is hidden until an admin presses **Release** under **Wrapped** on the admin dashboard. Until then `/wrapped`, `/api/wrapped` and the links to them return the same 404 as any missing page; signed-in admins see a preview.
+- **Editable words and credits:** the titles, small lines of text, makers and host are edited in the same admin section. Open slideshows pick up changes within about 20 seconds, without a reload.
+- **Saving slides:** every slide has a "save as png" button. The admin section also downloads the four thank-you slides (wrap, numbers, leaderboards, credits) one by one or together on one sheet, for the goodbye message.
+
 ## Security, privacy and safety (ew, boring)
 
 ## Slack app setup, launch and permissions (incl full bot setup)

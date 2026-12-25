@@ -4,6 +4,9 @@
 // original fetch handler.
 //
 // Public part: /, /card, /notes, /wrapped (+ /api/wrapped), /intro, /login.
+// /wrapped is the goodbye slideshow (wrapped-deck.ts, drawn from the stats in
+// wrapped.ts); it is hidden until an admin releases it from the dashboard's
+// Wrapped section.
 // Admin part: Hack Club Auth / Slack code login, /admin dashboard, admin APIs.
 
 import crypto from 'node:crypto'
@@ -70,6 +73,23 @@ import {
 import { bestName, isSlackId, lookupNames } from './names'
 import { clearWrappedCache, wrappedPersonalStats, wrappedPublicStats } from './wrapped'
 import type { OrchardRuntime } from './env'
+import {
+  clearWrappedDeckCache,
+  renderWrappedDeck,
+  renderWrappedPage,
+  wrappedAvatar,
+  wrappedDeckInput,
+  wrappedDeckVersion,
+  wrappedEmoji,
+} from './wrapped-deck'
+import {
+  loadWrappedCopy,
+  resetWrappedCopy,
+  saveWrappedCopy,
+  setWrappedReleased,
+  wrappedAdminState,
+  wrappedReleased,
+} from './wrapped-copy'
 
 const SESSION_COOKIE = 'xmas_admin'
 const CARD_COOKIE = 'xmas_card'
@@ -1379,6 +1399,15 @@ export function clearStatsCache(): void {
   publicStatsInFlight = null
   orchardStatsCache = null
   clearWrappedCache()
+  clearWrappedDeckCache()
+}
+
+// Whose own numbers the slideshow shows: whoever is signed in for their notes
+// or card, else a signed-in admin.
+async function wrappedViewer(env: Env, request: Request): Promise<string | null> {
+  const card = await currentCardSession(env, request)
+  if (card) return card.userId
+  return (await currentSession(env, request))?.userId ?? null
 }
 
 export async function publicStats(env: Env): Promise<Record<string, unknown>> {
@@ -1900,6 +1929,7 @@ async function adminData(env: Env, session: SessionInfo): Promise<Record<string,
     deliveries,
     cards,
     bulkApplications: applications ?? [],
+    wrapped: await wrappedAdminState(env),
     generatedAt: nowIso(),
   }
 }
@@ -2163,6 +2193,30 @@ async function handleAdminApi(
     if (!body) return json({ ok: false, error: 'Bad request' }, 400)
     return updateSettings(env, session.userId, body)
   }
+  if (method === 'POST' && pathname === '/admin/api/wrapped/release') {
+    const body = (await readJsonBody(request)) ?? {}
+    const released = body.released === true || body.released === '1' || body.released === 1
+    if (released !== (await wrappedReleased(env))) {
+      await setWrappedReleased(env, released)
+      await writeAudit(env.DB, session.userId, released ? 'wrapped_release' : 'wrapped_unrelease')
+    }
+    return json({ ok: true, wrapped: await wrappedAdminState(env) })
+  }
+  if (method === 'POST' && pathname === '/admin/api/wrapped/copy') {
+    const body = await readJsonBody(request)
+    if (!body) return json({ ok: false, error: 'Bad request' }, 400)
+    if (body.reset === true) {
+      await resetWrappedCopy(env)
+      await writeAudit(env.DB, session.userId, 'wrapped_copy', null, 'reset to defaults')
+    } else {
+      const saved = await saveWrappedCopy(env, body)
+      if ('error' in saved) return json({ ok: false, error: saved.error }, 400)
+      await writeAudit(env.DB, session.userId, 'wrapped_copy')
+    }
+    // A maker who has just been added needs their picture let through.
+    clearWrappedDeckCache()
+    return json({ ok: true, wrapped: await wrappedAdminState(env) })
+  }
   if (method === 'POST' && pathname === '/admin/api/ping') {
     const body = (await readJsonBody(request)) ?? {}
     const parsed = parsePing({
@@ -2379,19 +2433,21 @@ function serveStatic(pathname: string): Response | null {
   }
 }
 
-function renderHomePage(loggedIn: boolean): string {
+function renderHomePage(loggedIn: boolean, wrappedOut = false): string {
   // The old stats cards (notes / approved / delivered / leaderboard etc.) are
-  // replaced by the dedicated /wrapped experience.
-  const tabs: { id: string; label: string; href: string; tab: boolean }[] = [
+  // replaced by the dedicated /wrapped experience, once an admin has released
+  // it; until then only a signed-in admin is shown the way in.
+  const allTabs: { id: string; label: string; href: string; tab: boolean }[] = [
     { id: 'home', label: 'Home', href: '#home', tab: true },
     { id: 'card', label: 'Card', href: '#card', tab: true },
-    { id: 'wrapped', label: 'Wrapped', href: '/wrapped', tab: false },
+    { id: 'wrapped', label: wrappedOut ? 'Wrapped' : 'Wrapped (preview)', href: '/wrapped', tab: false },
     { id: 'people', label: 'People', href: '#people', tab: true },
     { id: 'leaderboard', label: 'Leaderboard', href: '#leaderboard', tab: true },
     { id: 'daily', label: 'Daily', href: '#daily', tab: true },
     { id: 'schedule', label: 'Schedule', href: '#schedule', tab: true },
     { id: 'orchard', label: 'Orchard', href: '#orchard', tab: true },
   ]
+  const tabs = allTabs.filter((t) => t.id !== 'wrapped' || wrappedOut || loggedIn)
   const links = (_cls: string) =>
     tabs
       .map(
@@ -2448,6 +2504,7 @@ function renderHomePage(loggedIn: boolean): string {
         </div>
       </div>
       <p class="link-line">see the notes people are sending in <a href="https://hackclub.slack.com/archives/C0CQAA62MSB" class="inline">#xmas-notes →</a></p>
+      ${wrappedOut ? `<p class="link-line">that's a wrap! see how it all went in <a href="/wrapped" class="inline">the goodbye slideshow →</a></p>` : ''}
       <div class="foot foot-mobile">${footer}</div>
     </section>
     <section id="view-card" class="view hidden">${cardTabContent()}</section>
@@ -2515,7 +2572,7 @@ function renderLoginPage(errorMessage = ''): string {
 </html>`
 }
 
-function renderIntroPage(): string {
+function renderIntroPage(wrappedOut = false): string {
   const copyIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`
   return `<!doctype html>
 <html lang="en">
@@ -2563,7 +2620,7 @@ function renderIntroPage(): string {
     <ul class="intro-links">
       <li><a href="https://hackclub.slack.com/archives/C0CQAA62MSB">#xmas-notes in slack</a><span>the public feed and the place to ask for help</span></li>
       <li><a href="https://hackclub.com/slack/">join the hack club slack</a><span>where the bot lives</span></li>
-      <li><a href="/wrapped">wrapped 2026</a><span>the year in notes, emojis and thank-yous</span></li>
+      ${wrappedOut ? '<li><a href="/wrapped">wrapped 2026</a><span>the year in notes, emojis and thank-yous</span></li>' : ''}
       <li><a href="https://github.com/JacobNavaratne/xmas-notes">source code on github</a><span>made by Jacob Navaratne and Freddie Yershon</span></li>
       <li><a href="/status.json">status</a><span>is the bot up?</span></li>
       <li><a href="https://github.com/heygideon/hugs-bot/">hugs bot by gideon</a><span>the inspiration</span></li>
@@ -2579,147 +2636,6 @@ function renderIntroPage(): string {
   </div>
 </main>
 <script src="${assetUrl('public.js')}"></script>
-</body>
-</html>`
-}
-
-function renderWrappedPage(): string {
-  const snow = Array.from({ length: 14 }, (_, i) => `<span style="--i:${i}">${i % 3 === 0 ? '❄' : i % 3 === 1 ? '✦' : '•'}</span>`).join('')
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>wrapped · christmas notes</title>
-<meta name="description" content="Christmas Notes 2026 wrapped — the year in notes, emojis, thank-yous and cards.">
-<link rel="icon" type="image/png" href="/site/emoji/xmas-notes.png">
-<link rel="stylesheet" href="${assetUrl('simple.css')}">
-<link rel="stylesheet" href="${assetUrl('wrapped.css')}">
-</head>
-<body class="wrapped-page">
-<div class="wrapped-snow" aria-hidden="true">${snow}</div>
-<header class="wrapped-nav">
-  <a class="wrapped-brand" href="/"><img src="/site/emoji/xmas-notes.png" alt=""><span>christmas notes</span></a>
-  <nav class="wrapped-nav-links" aria-label="Site">
-    <a href="/">home</a>
-    <a href="/#card">card</a>
-    <a href="/notes">your notes</a>
-    <a href="/wrapped" class="active" aria-current="page">wrapped</a>
-  </nav>
-</header>
-<main class="wrapped-main">
-  <section class="wrapped-hero">
-    <div class="wrapped-hero-glow" aria-hidden="true"></div>
-    <div class="wrapped-hero-orbit" aria-hidden="true">
-      <img class="orbit-emoji o1" src="/site/emoji/santa.png" alt="">
-      <img class="orbit-emoji o2" src="/site/emoji/christmas_tree.png" alt="">
-      <img class="orbit-emoji o3" src="/site/emoji/gift.png" alt="">
-      <img class="orbit-emoji o4" src="/site/emoji/heart.png" alt="">
-      <img class="orbit-emoji o5" src="/site/emoji/star.png" alt="">
-      <img class="orbit-emoji o6" src="/site/emoji/snowflake.png" alt="">
-    </div>
-    <div class="wrapped-hero-copy">
-      <p class="wrapped-kicker">🎄 christmas notes · wrapped 2026</p>
-      <h1>the year in<br><span>notes.</span></h1>
-      <p class="wrapped-lede">Every note, emoji, thank-you and card from Christmas Notes 2026 — live and aggregate. No note contents, nobody sees anyone else's notes.</p>
-      <div class="wrapped-hero-meta">
-        <span class="wrapped-live"><i></i> live stats</span>
-        <span id="wrapped-updated">counting the notes…</span>
-        <button id="wrapped-refresh" class="wrapped-refresh" type="button">↻ refresh</button>
-      </div>
-    </div>
-  </section>
-
-  <section id="wrapped-login" class="wrapped-login hidden" aria-live="polite">
-    <div class="wrapped-login-copy">
-      <p class="wrapped-kicker">your personal wrapped</p>
-      <h2>want to see your own numbers?</h2>
-      <p>Sign in to see the notes you sent and received, your thank-yous and your emoji habits. The public numbers below are here either way.</p>
-    </div>
-    <div class="wrapped-login-actions">
-      <a class="wrapped-button" href="/oauth/start?flow=card&amp;next=%2Fwrapped">sign in with Hack Club Auth</a>
-      <button type="button" class="wrapped-link" id="wrapped-code-toggle">use a Slack code instead</button>
-      <button type="button" class="wrapped-link" id="wrapped-login-dismiss">no thanks</button>
-    </div>
-    <form id="wrapped-start-form" class="wrapped-form hidden" autocomplete="off">
-      <label class="wrapped-field"><span>Slack member ID</span>
-        <input class="wrapped-input" id="wrapped-slack-id" name="slack_id" placeholder="U0123456789" required>
-        <small>In Slack: click your profile → ••• → Copy member ID.</small>
-      </label>
-      <button class="wrapped-button wrapped-button-small" id="wrapped-start-btn" type="submit">send code in Slack</button>
-    </form>
-    <form id="wrapped-verify-form" class="wrapped-form hidden" autocomplete="off">
-      <p class="wrapped-sent">if that's a Hack Club member, a code is in your Slack DMs now.</p>
-      <label class="wrapped-field"><span>6-digit code</span>
-        <input class="wrapped-input wrapped-code" id="wrapped-code" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="123456" required>
-      </label>
-      <button class="wrapped-button wrapped-button-small" id="wrapped-verify-btn" type="submit">show my wrapped</button>
-      <button type="button" class="wrapped-link" id="wrapped-back-btn">use a different Slack ID</button>
-    </form>
-    <p class="wrapped-error hidden" id="wrapped-login-error" role="alert"></p>
-  </section>
-
-  <section id="wrapped-loading" class="wrapped-loading">
-    <div class="wrapped-spinner" aria-hidden="true"></div>
-    <p>counting the notes…</p>
-  </section>
-  <section id="wrapped-error" class="wrapped-error-panel hidden">
-    <p class="wrapped-locked-emoji" aria-hidden="true">😢</p>
-    <h2>could not load wrapped right now</h2>
-    <p>try refreshing in a minute.</p>
-    <button type="button" class="wrapped-button wrapped-button-small" id="wrapped-retry">try again</button>
-  </section>
-
-  <div id="wrapped-content" class="hidden">
-    <section id="wrapped-personal" class="wrapped-personal hidden"></section>
-    <section id="wrapped-hero-stats" class="wrapped-stat-strip" aria-label="Headline stats"></section>
-    <section id="wrapped-bento" class="wrapped-grid" aria-label="All the stats"></section>
-
-    <section class="wrapped-section wrapped-reveal" id="wrapped-people-section">
-      <div class="wrapped-section-head">
-        <div>
-          <p class="wrapped-kicker">the people</p>
-          <h2>who got the most notes?</h2>
-        </div>
-        <span class="wrapped-section-emoji" aria-hidden="true">💌</span>
-      </div>
-      <div class="wrapped-people-grid" id="wrapped-people"></div>
-    </section>
-
-    <section class="wrapped-section wrapped-reveal" id="wrapped-emoji-section">
-      <div class="wrapped-section-head">
-        <div>
-          <p class="wrapped-kicker">emoji hall of fame</p>
-          <h2>the emojis of the season</h2>
-        </div>
-        <span class="wrapped-section-emoji" aria-hidden="true">🎉</span>
-      </div>
-      <div class="wrapped-emoji-wall" id="wrapped-emojis"></div>
-    </section>
-
-    <section class="wrapped-section wrapped-reveal" id="wrapped-timeline-section">
-      <div class="wrapped-section-head">
-        <div>
-          <p class="wrapped-kicker">the season</p>
-          <h2>how the notes flowed</h2>
-        </div>
-        <span class="wrapped-section-emoji" aria-hidden="true">📈</span>
-      </div>
-      <div class="wrapped-timeline" id="wrapped-timeline"></div>
-    </section>
-
-    <p class="wrapped-fineprint">Public wrapped stats update automatically every 15 seconds · no note contents are ever shown · <a href="/notes">see your own received notes</a> · <a href="/#card">make a card</a></p>
-  </div>
-</main>
-<footer class="wrapped-foot">
-  <a href="/">home</a>
-  <a href="/#card">card</a>
-  <a href="/notes">your notes</a>
-  <a href="/intro">what is this?</a>
-  <a href="/status.json">status</a>
-  <span>made with 💌 by Jacob Navaratne &amp; Freddie Yershon</span>
-</footer>
-<script src="${assetUrl('wrapped.js')}"></script>
 </body>
 </html>`
 }
@@ -3016,6 +2932,7 @@ function renderAdminPage(): string {
     ['bulk', 'Bulk notes', '📦'],
     ['people', 'People', '👥'],
     ['settings', 'Settings', '⚙️'],
+    ['wrapped', 'Wrapped', '🎬'],
     ['activity', 'Activity', '📜'],
     ['backups', 'Backups', '💾'],
     ['orchard', 'Orchard', '🍊'],
@@ -3060,6 +2977,7 @@ function renderAdminPage(): string {
   </main>
 </div>
 <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true"></div>
+<script src="${assetUrl('wrapped-export.js')}" data-css="${assetUrl('wrapped.css')}"></script>
 <script src="${assetUrl('admin.js')}"></script>
 </body>
 </html>`
@@ -3262,24 +3180,74 @@ export async function handleSiteRequest(
     const [stats, orchard] = await Promise.all([publicStats(env), orchardStats(env)])
     return json({ ...stats, orchard })
   }
-  if (method === 'GET' && pathname === '/api/wrapped') {
-    try {
-      const card = await currentCardSession(env, request)
-      const admin = card ? null : await currentSession(env, request)
-      const userId = card?.userId ?? admin?.userId ?? null
-      const [pub, personal] = await Promise.all([
-        wrappedPublicStats(env),
-        userId ? wrappedPersonalStats(env, userId) : Promise.resolve(null),
-      ])
-      return json({ ok: true, ...pub, personal })
-    } catch (err) {
-      console.error('wrapped stats failed', String(err))
-      return json({ ok: false, error: 'Could not load wrapped right now.' }, 500)
+  // The goodbye slideshow and the stats behind it. Until an admin releases
+  // it, only a signed-in admin gets any of this (as a preview); to everyone
+  // else these paths do not exist.
+  const wrappedPath =
+    pathname === '/wrapped' ||
+    pathname === '/api/wrapped' ||
+    pathname === '/api/public/wrapped/deck' ||
+    pathname.startsWith('/api/public/avatar/') ||
+    pathname.startsWith('/api/public/emoji/')
+  if (method === 'GET' && wrappedPath) {
+    const released = await wrappedReleased(env)
+    // Falling through gives the same plain 404 as any path that was never there.
+    if (!released && !(await currentSession(env, request))) return null
+    if (pathname === '/api/wrapped') {
+      try {
+        const userId = await wrappedViewer(env, request)
+        const [pub, personal] = await Promise.all([
+          wrappedPublicStats(env),
+          userId ? wrappedPersonalStats(env, userId) : Promise.resolve(null),
+        ])
+        return json({ ok: true, ...pub, personal })
+      } catch (err) {
+        console.error('wrapped stats failed', String(err))
+        return json({ ok: false, error: 'Could not load wrapped right now.' }, 500)
+      }
     }
+    if (pathname === '/wrapped' || pathname === '/api/public/wrapped/deck') {
+      // One slide is the viewer's own numbers, so the deck is theirs alone.
+      const [input, copy] = await Promise.all([
+        wrappedDeckInput(env, await wrappedViewer(env, request)),
+        loadWrappedCopy(env),
+      ])
+      if (pathname === '/wrapped') return html(renderWrappedPage(input, copy, assetUrl, { preview: !released }))
+      // What an open page polls: the slides again, only if they have changed
+      // from the version it already shows.
+      const deck = renderWrappedDeck(input, copy)
+      const version = wrappedDeckVersion(deck)
+      if (url.searchParams.get('v') === version) return json({ ok: true, version, changed: false })
+      return json({ ok: true, version, changed: true, html: deck })
+    }
+    const emoji = pathname.startsWith('/api/public/emoji/')
+    let id = pathname.slice((emoji ? '/api/public/emoji/' : '/api/public/avatar/').length)
+    try {
+      id = decodeURIComponent(id)
+    } catch {
+      id = ''
+    }
+    // Your own top emojis are yours alone: their pictures are not cached for anyone else.
+    let own = false
+    let picture = emoji ? await wrappedEmoji(env, id) : await wrappedAvatar(env, id)
+    if (!picture && emoji) {
+      const viewer = await wrappedViewer(env, request)
+      if (viewer) picture = await wrappedEmoji(env, id, viewer)
+      own = picture != null
+    }
+    const scope = released && !own ? 'public' : 'private'
+    if (!picture) return json({ ok: false, error: 'Not found' }, 404, { 'cache-control': `${scope}, max-age=300` })
+    return new Response(picture.bytes, {
+      headers: {
+        'content-type': picture.type,
+        'cache-control': released && !own ? 'public, max-age=21600' : 'private, max-age=300',
+        ...SECURITY_HEADERS,
+      },
+    })
   }
   if (method === 'GET' && pathname === '/') {
     const session = await currentSession(env, request)
-    return html(renderHomePage(Boolean(session)))
+    return html(renderHomePage(Boolean(session), await wrappedReleased(env)))
   }
   if (method === 'GET' && pathname === '/login') {
     const session = await currentSession(env, request)
@@ -3287,10 +3255,7 @@ export async function handleSiteRequest(
     return html(renderLoginPage(oauthErrorText(url.searchParams.get('oauth_error'))))
   }
   if (method === 'GET' && pathname === '/intro') {
-    return html(renderIntroPage())
-  }
-  if (method === 'GET' && pathname === '/wrapped') {
-    return html(renderWrappedPage())
+    return html(renderIntroPage(await wrappedReleased(env)))
   }
   if (method === 'GET' && pathname === '/admin') {
     const session = await currentSession(env, request)

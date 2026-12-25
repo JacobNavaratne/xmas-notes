@@ -9,6 +9,7 @@ import {
   wrappedPersonalStats,
   wrappedPublicStats,
 } from '../orchard/wrapped'
+import { clearWrappedDeckCache } from '../orchard/wrapped-deck'
 import { clearNameCache } from '../orchard/names'
 import { clearSettingsCache } from '../src/settings'
 import { clearReviewerCache } from '../src/roles'
@@ -98,11 +99,15 @@ function setup() {
   sqlite
     .prepare('INSERT INTO card_sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
     .run(createHash('sha256').update(SESSION).digest('hex'), S1, '2026-12-25T00:00:00Z', '2099-01-01T00:00:00Z')
+  // /wrapped stays hidden until an admin releases it: these tests are about
+  // what it shows once it is out.
+  sqlite.exec("INSERT INTO settings (key, value) VALUES ('wrapped_released', '1')")
   return { sqlite, env: { DB: d1Shim(sqlite), SLACK_BOT_TOKEN: '' } as any }
 }
 
 beforeEach(() => {
   clearWrappedCache()
+  clearWrappedDeckCache()
   clearSettingsCache()
   clearReviewerCache()
   clearUserCache()
@@ -175,7 +180,8 @@ describe('Christmas Notes Wrapped stats', () => {
     expect(wrappedHtml).toContain('wrapped-page')
     expect(wrappedHtml).toContain('wrapped.js')
     expect(wrappedHtml).toContain('wrapped.css')
-    expect(wrappedHtml).toContain('wrapped-login')
+    // Signed out, the "your wrapped" slide offers the way in.
+    expect(wrappedHtml).toContain('data-signin')
 
     const home = await handleSiteRequest(new Request('http://localhost/'), { env } as any)
     const homeHtml = await home!.text()

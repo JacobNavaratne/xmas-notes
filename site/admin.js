@@ -183,6 +183,7 @@
     bulk: ['Bulk notes', 'Grouped private-access sends. Each group approves or rejects together.'],
     people: ['People', 'Who is taking part, who is banned, and who can see what.'],
     settings: ['Settings', 'Schedule, what people can do, limits and Hack Club AI review.'],
+    wrapped: ['Wrapped', 'The goodbye slideshow: release it, and change its words and credits.'],
     activity: ['Activity', 'Recent admin actions and the bot debug log.'],
     backups: ['Backups', 'Download a full export or CSV slices. Orchard also backs up Postgres daily.'],
     orchard: ['Orchard', 'Runtime and deployment stats for this Orchard app.'],
@@ -401,6 +402,7 @@
     else if (state.section === 'bulk') { c.innerHTML = viewBulk(d); bindBulk() }
     else if (state.section === 'people') { c.innerHTML = viewPeople(d); bindPeople() }
     else if (state.section === 'settings') { c.innerHTML = viewSettings(d); bindSettings() }
+    else if (state.section === 'wrapped') { c.innerHTML = viewWrapped(d); bindWrapped(d) }
     else if (state.section === 'activity') c.innerHTML = viewActivity(d)
     else if (state.section === 'backups') c.innerHTML = viewBackups(d)
     else if (state.section === 'orchard') c.innerHTML = viewOrchard(d)
@@ -1286,6 +1288,164 @@
             }
             el.focus()
           },
+        })
+      })
+    }
+  }
+
+  // --- the goodbye slideshow ---
+  // A credit is typed as one line: name | role | link | Slack ID.
+  function creditLine(c) {
+    return [c.name, c.role, c.url, c.slackId].map((v) => v || '').join(' | ').replace(/( \| )+$/, '')
+  }
+  function parseCreditLine(text) {
+    const parts = String(text || '').split('|').map((v) => v.trim())
+    return { name: parts[0] || '', role: parts[1] || '', url: parts[2] || '', slackId: parts[3] || '' }
+  }
+
+  function viewWrapped(d) {
+    const w = d.wrapped || {}
+    const copy = w.copy || { text: {}, makers: [], host: {} }
+    const fields = w.fields || []
+    const groups = []
+    for (const f of fields) {
+      let g = groups.find((x) => x.slide === f.slide)
+      if (!g) { g = { slide: f.slide, fields: [] }; groups.push(g) }
+      g.fields.push(f)
+    }
+    const input = (f) => `<label class="field"><span>${esc(f.label)}</span><input class="input" name="text.${esc(f.key)}" maxlength="${esc(f.max)}" value="${esc(copy.text[f.key] || '')}" placeholder="${esc(f.fallback)}"></label>`
+    return `
+      <div class="card panel">
+        <div class="panel-head">
+          <div><h2>Release</h2><p class="muted small">${w.released
+            ? 'The slideshow is out: anyone can open /wrapped, and the home page links to it.'
+            : 'Not released yet. Only signed-in admins can open /wrapped (as a preview); for everyone else the page does not exist, and the home page does not mention it.'}</p></div>
+          <span class="badge ${w.released ? 'badge-green' : 'badge-gold'}">${w.released ? 'Released' : 'Hidden'}</span>
+        </div>
+        <div class="panel-actions">
+          <a class="btn btn-secondary" href="/wrapped" target="_blank" rel="noopener">${w.released ? 'Open the slideshow' : 'Open the preview'}</a>
+          ${w.released
+            ? '<button class="btn btn-danger" type="button" id="wrapped-release" data-to="0">Take it back down</button>'
+            : '<button class="btn btn-primary" type="button" id="wrapped-release" data-to="1">Release to everyone</button>'}
+        </div>
+      </div>
+      <div class="card panel" style="margin-top:12px">
+        <div class="panel-head"><div><h2>The thank-you message</h2><p class="muted small">The four slides made for the goodbye message: the wrap, the numbers, the leaderboards and the credits. Each download is a PNG drawn right now from the live numbers and the saved words below, whether or not the slideshow is released.</p></div></div>
+        <div class="panel-actions">
+          <button class="btn btn-primary" type="button" data-wrapped-dl="all">Download all four on one sheet</button>
+          <button class="btn btn-secondary" type="button" data-wrapped-dl="wrap">1 · That's a wrap</button>
+          <button class="btn btn-secondary" type="button" data-wrapped-dl="numbers">2 · The numbers</button>
+          <button class="btn btn-secondary" type="button" data-wrapped-dl="boards">3 · Leaderboards</button>
+          <button class="btn btn-secondary" type="button" data-wrapped-dl="credits">4 · Credits</button>
+        </div>
+      </div>
+      <form id="wrapped-form">
+        ${groups.map((g) => `
+        <div class="card panel" style="margin-top:12px">
+          <div class="panel-head"><div><h2>${esc(g.slide)}</h2></div></div>
+          <div class="settings-grid">${g.fields.map(input).join('')}</div>
+        </div>`).join('')}
+        <div class="card panel" style="margin-top:12px">
+          <div class="panel-head"><div><h2>Credits</h2><p class="muted small">One person per line: <span class="mono">name | role | link | Slack ID</span>. The link and the Slack ID (for their profile picture) are optional.</p></div></div>
+          <div class="settings-grid">
+            <label class="field"><span>Makers (up to ${esc(w.maxMakers || 4)})</span><textarea class="input mono" name="makers" rows="4" spellcheck="false">${esc((copy.makers || []).map(creditLine).join('\n'))}</textarea></label>
+            <label class="field"><span>Host</span><input class="input mono" name="host" value="${esc(creditLine(copy.host || {}))}" spellcheck="false"><small class="hint">The card design credit to Trulle123 (CC BY-SA 4.0) and the reviewer list are not editable: the licence asks for the first, and the second comes from who actually reviewed.</small></label>
+          </div>
+        </div>
+        <p class="muted small" style="margin-top:10px">Numbers and leaderboards are counted live and cannot be edited here. An empty box goes back to its default. Titles, headings and the sign-off are set in the card's serif face, which has no % &amp; · " + @ # (those fall back to a plain font). Long text can overflow its tile, so check the preview after saving; open slideshows pick up changes within about half a minute.</p>
+        <div class="form-actions">
+          <button class="btn btn-ghost" type="button" id="wrapped-reset"${w.customised ? '' : ' disabled'}>Reset to defaults</button>
+          <button class="btn btn-primary" type="submit">Save words and credits</button>
+        </div>
+      </form>`
+  }
+
+  // The four slides of the thank-you message, drawn here from the same deck
+  // /wrapped shows (wrapped-export.js does the drawing).
+  const THANK_YOU_SLIDES = ['wrap', 'numbers', 'boards', 'credits']
+  async function downloadThankYou(button) {
+    const which = button.getAttribute('data-wrapped-dl')
+    const label = button.textContent
+    const all = [...document.querySelectorAll('[data-wrapped-dl]')]
+    all.forEach((b) => { b.disabled = true })
+    button.textContent = 'Drawing…'
+    try {
+      const exporter = window.WrappedExport
+      if (!exporter) throw new Error('The export script did not load. Refresh and try again.')
+      const data = await api('/api/public/wrapped/deck')
+      const host = document.createElement('div')
+      host.innerHTML = data.html || ''
+      const pick = (id) => host.querySelector('[data-slide="' + id + '"]')
+      if (which === 'all') {
+        const slides = THANK_YOU_SLIDES.map(pick).filter(Boolean)
+        if (slides.length !== THANK_YOU_SLIDES.length) throw new Error('The slides did not load.')
+        await exporter.download(await exporter.drawSheet(slides), 'christmas-notes-thank-you.png')
+      } else {
+        const slide = pick(which)
+        if (!slide) throw new Error('That slide did not load.')
+        const n = THANK_YOU_SLIDES.indexOf(which) + 1
+        await exporter.download(await exporter.drawOne(slide), 'christmas-notes-thank-you-' + n + '-' + which + '.png')
+      }
+      toast('Saved')
+    } catch (err) {
+      toast((err && err.message) || 'Could not draw the slides here. Chrome or Firefox on a computer works best.', true)
+    } finally {
+      all.forEach((b) => { b.disabled = false })
+      button.textContent = label
+    }
+  }
+
+  function bindWrapped(d) {
+    const w = d.wrapped || {}
+    document.querySelectorAll('[data-wrapped-dl]').forEach((b) => b.addEventListener('click', () => downloadThankYou(b)))
+    const releaseBtn = document.getElementById('wrapped-release')
+    if (releaseBtn) {
+      releaseBtn.addEventListener('click', () => {
+        const on = releaseBtn.getAttribute('data-to') === '1'
+        openModal({
+          title: on ? 'Release the slideshow?' : 'Take the slideshow down?',
+          html: on
+            ? '<p class="muted">Everyone will be able to open /wrapped, and the home page will link to it. The leaderboards on it name the top senders and top recipients.</p>'
+            : '<p class="muted">/wrapped goes back to admins only and the home page stops linking to it. Pictures people already saved stay saved.</p>',
+          actions: [
+            { label: 'Cancel', cls: 'btn-ghost', onClick: closeModal },
+            { label: on ? 'Release' : 'Take it down', cls: on ? 'btn-primary' : 'btn-danger', onClick: async () => {
+              try { await post('/admin/api/wrapped/release', { released: on }); closeModal(); toast(on ? 'Released' : 'Taken down'); await reload() }
+              catch (err) { toast(err.message, true) }
+            } },
+          ],
+        })
+      })
+    }
+    const form = document.getElementById('wrapped-form')
+    if (!form) return
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const text = {}
+      for (const f of w.fields || []) {
+        const el = form.querySelector(`[name="text.${f.key}"]`)
+        if (el) text[f.key] = el.value
+      }
+      const makers = form.querySelector('[name="makers"]').value.split('\n').map((l) => l.trim()).filter(Boolean).map(parseCreditLine)
+      const host = parseCreditLine(form.querySelector('[name="host"]').value)
+      const btn = form.querySelector('button[type=submit]')
+      btn.disabled = true; btn.textContent = 'Saving…'
+      try { await post('/admin/api/wrapped/copy', { text, makers, host }); toast('Slideshow saved'); await reload() }
+      catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = 'Save words and credits' }
+    })
+    const resetBtn = document.getElementById('wrapped-reset')
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        openModal({
+          title: 'Reset the slideshow words?',
+          html: '<p class="muted">Every heading, caption and credit goes back to its default. Whether it is released does not change.</p>',
+          actions: [
+            { label: 'Cancel', cls: 'btn-ghost', onClick: closeModal },
+            { label: 'Reset', cls: 'btn-danger', onClick: async () => {
+              try { await post('/admin/api/wrapped/copy', { reset: true }); closeModal(); toast('Back to defaults'); await reload() }
+              catch (err) { toast(err.message, true) }
+            } },
+          ],
         })
       })
     }
