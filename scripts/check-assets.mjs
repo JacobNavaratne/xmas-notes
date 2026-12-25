@@ -18,6 +18,11 @@ const required = [
   'site/admin.js',
   'site/card.js',
   'site/public.js',
+  // /wrapped: the page, plus everything its slides and PNG export draw with.
+  'site/wrapped.css',
+  'site/wrapped.js',
+  'site/fonts/Allo-Variable.woff2',
+  'site/emoji/xmas-notes.png',
 ]
 
 const errors = required.filter((file) => !fs.statSync(file, { throwIfNoEntry: false })?.isFile())

@@ -3,7 +3,8 @@
 // asks this module first, and anything it doesn't handle falls through to the
 // original fetch handler.
 //
-// Public part: / (stats + Orchard runtime), /api/public/stats, /login.
+// Public part: / (stats + Orchard runtime), /api/public/stats, /login,
+// /wrapped (the goodbye slideshow, see wrapped.ts).
 // Admin part: Slack DM one-time code login (cookie session), /admin dashboard,
 // admin APIs for moderation, bulk groups, people, settings and backups.
 
@@ -70,6 +71,7 @@ import {
 } from './card-pdf'
 import { bestName, isSlackId, lookupNames } from './names'
 import type { OrchardRuntime } from './env'
+import { renderWrappedPage, wrappedAvatar, wrappedData } from './wrapped'
 
 const SESSION_COOKIE = 'xmas_admin'
 const CARD_COOKIE = 'xmas_card'
@@ -2207,7 +2209,9 @@ function serveStatic(pathname: string): Response | null {
                   ? 'image/webp'
                   : ext === '.woff2'
                     ? 'font/woff2'
-                    : 'application/octet-stream'
+                    : ext === '.otf'
+                      ? 'font/otf'
+                      : 'application/octet-stream'
     const cacheControl =
       ext === '.css' || ext === '.js' ? 'public, max-age=0, must-revalidate' : 'public, max-age=86400'
     return new Response(data, {
@@ -2247,6 +2251,7 @@ function renderHomePage(loggedIn: boolean): string {
   const footer = `
       ${loggedIn ? `<a href="/admin">open dashboard</a>` : `<a href="/login">admin login</a>`}
       <a href="/intro">what is this?</a>
+      <a href="/wrapped">wrapped</a>
       <a href="/status.json">status</a>
       <a href="https://github.com/JacobNavaratne/xmas-notes">source</a>
       <span>made by <a href="https://jacob.navaratne.uk/">Jacob Navaratne</a> &amp; <a href="https://yershon.dev/">Freddie Yershon</a></span>
@@ -2290,6 +2295,7 @@ function renderHomePage(loggedIn: boolean): string {
         </div>
       </div>
       <p class="link-line">see the notes people are sending in <a href="https://hackclub.slack.com/archives/C0CQAA62MSB" class="inline">#xmas-notes →</a></p>
+      <p class="link-line">that's a wrap! see how it all went in <a href="/wrapped" class="inline">the goodbye slideshow →</a></p>
       <div class="foot foot-mobile">${footer}</div>
     </section>
     <section id="view-card" class="view hidden">${cardTabContent()}</section>
@@ -2859,6 +2865,19 @@ export async function handleSiteRequest(
   if (method === 'GET' && pathname === '/api/public/stats') {
     const [stats, orchard] = await Promise.all([publicStats(env), orchardStats(env)])
     return json({ ...stats, orchard })
+  }
+  if (method === 'GET' && pathname === '/wrapped') {
+    return html(renderWrappedPage(env, await wrappedData(env), assetUrl))
+  }
+  if (method === 'GET' && pathname === '/api/public/wrapped') {
+    return json(await wrappedData(env))
+  }
+  if (method === 'GET' && pathname.startsWith('/api/public/avatar/')) {
+    const avatar = await wrappedAvatar(env, pathname.slice('/api/public/avatar/'.length))
+    if (!avatar) return json({ ok: false, error: 'Not found' }, 404, { 'cache-control': 'public, max-age=300' })
+    return new Response(avatar.bytes, {
+      headers: { 'content-type': avatar.type, 'cache-control': 'public, max-age=21600', ...SECURITY_HEADERS },
+    })
   }
   if (method === 'GET' && pathname === '/') {
     const session = await currentSession(env, request)

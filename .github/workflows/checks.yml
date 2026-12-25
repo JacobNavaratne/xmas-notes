@@ -81,6 +81,7 @@ jobs:
           node --check site/admin.js
           node --check site/card.js
           node --check site/public.js
+          node --check site/wrapped.js
           node --check copy.js
       - name: Assets read at request time must exist
         run: node scripts/check-assets.mjs
