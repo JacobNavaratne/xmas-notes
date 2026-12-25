@@ -408,6 +408,7 @@ export async function renderSentNotesPdf(input: SentNotesPdfInput): Promise<Uint
     console.log('sent pdf emoji', Date.now() - tEmoji, wanted.size)
   }
 
+  const tStart = Date.now()
   const pdf = await PDFDocument.create()
   pdf.setTitle('notes you sent · christmas notes')
   pdf.setAuthor('christmas notes')
@@ -418,7 +419,9 @@ export async function renderSentNotesPdf(input: SentNotesPdfInput): Promise<Uint
     ...notes.map((n) => `${n.recipient}\n${n.body}`),
   ].join('\n')
   const fonts = await buildFonts(pdf, allText)
+  const tFonts = Date.now()
   const emoji = await embedEmoji(pdf, emojiAssets)
+  const tEmojiEmbed = Date.now()
   const pages: PDFPage[] = []
   let page: PDFPage
   let top = MARGIN_TOP
@@ -544,5 +547,8 @@ export async function renderSentNotesPdf(input: SentNotesPdfInput): Promise<Uint
     })
   }
 
-  return await pdf.save()
+  const tLayout = Date.now()
+  const out = await pdf.save()
+  console.log('sent pdf stages', JSON.stringify({ total: tLayout - tStart, fonts: tFonts - tStart, emojiEmbed: tEmojiEmbed - tFonts, layout: tLayout - tEmojiEmbed, save: Date.now() - tLayout }))
+  return out
 }
