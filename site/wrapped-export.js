@@ -38,6 +38,20 @@
     return dataUrls.get(url)
   }
 
+  // Safari needs pictures decoded before the SVG image is drawn, or it can
+  // snapshot the slide with the data-URL pictures still blank.
+  function decodeImage(url) {
+    return new Promise((resolve) => {
+      const img = new Image()
+      img.onload = () => {
+        if (img.decode) img.decode().then(resolve, resolve)
+        else resolve()
+      }
+      img.onerror = resolve
+      img.src = url
+    })
+  }
+
   let cssReady = null
   function exportCss() {
     if (!cssReady) {
@@ -47,7 +61,11 @@
         // The phone layout must never apply to a saved slide.
         let css = (await res.text()).replace(/\/\* @phone-start[\s\S]*@phone-end \*\//, '')
         const urls = [...new Set([...css.matchAll(/url\((['"]?)([^'")]+)\1\)/g)].map((m) => m[2]))]
-        for (const url of urls) css = css.split(url).join(await toDataUrl(url))
+        for (const url of urls) {
+          const data = await toDataUrl(url)
+          css = css.split(url).join(data)
+          if (/\.(png|jpe?g|gif|webp)(?:[?#]|$)/i.test(url)) await decodeImage(data)
+        }
         return css
       })().catch((err) => {
         cssReady = null
@@ -57,7 +75,7 @@
     return cssReady
   }
 
-  async function slideImage(slide, scale) {
+  async function slideImage(slide) {
     const css = await exportCss()
     const clone = slide.cloneNode(true)
     clone.classList.remove('is-active')
@@ -69,7 +87,9 @@
         continue
       }
       try {
-        img.setAttribute('src', await toDataUrl(img.src))
+        const data = await toDataUrl(img.src)
+        img.setAttribute('src', data)
+        await decodeImage(data)
       } catch (err) {
         img.remove()
       }
@@ -79,8 +99,11 @@
     style.textContent = css
     holder.append(style, clone)
     const xhtml = new XMLSerializer().serializeToString(holder)
+    // Draw the SVG at 1x and scale it on the canvas instead. Safari lays out
+    // CSS grids inside a scaled SVG image at 1x, leaving most of the slide
+    // blank when the SVG itself is sized up to 2x.
     const svg =
-      '<svg xmlns="http://www.w3.org/2000/svg" width="' + W * scale + '" height="' + H * scale +
+      '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H +
       '" viewBox="0 0 ' + W + ' ' + H + '"><foreignObject x="0" y="0" width="' + W + '" height="' + H + '">' +
       xhtml + '</foreignObject></svg>'
     const image = new Image()
@@ -116,7 +139,7 @@
     const canvas = document.createElement('canvas')
     canvas.width = W * scale
     canvas.height = H * scale
-    canvas.getContext('2d').drawImage(await slideImage(slide, scale), 0, 0)
+    canvas.getContext('2d').drawImage(await slideImage(slide), 0, 0, W * scale, H * scale)
     return canvas
   }
 
@@ -133,8 +156,8 @@
     ctx.fillStyle = '#3e2223'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     for (let i = 0; i < slides.length && i < 4; i++) {
-      const image = await slideImage(slides[i], scale)
-      ctx.drawImage(image, gap + (i % 2) * (w + gap), gap + Math.floor(i / 2) * (h + gap))
+      const image = await slideImage(slides[i])
+      ctx.drawImage(image, gap + (i % 2) * (w + gap), gap + Math.floor(i / 2) * (h + gap), w, h)
     }
     return canvas
   }
