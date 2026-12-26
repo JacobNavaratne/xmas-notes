@@ -3,7 +3,7 @@
 <a href="https://xmas.dino.icu/intro/"><h1 align="center">Christmas Notes</h1></a>
 
 > [!IMPORTANT]
-> Almost all of the code in this project has been created with OpenCode. Use and clone at your own risk as not the entire codebase has been read and checked.
+> Almost all of the code in this project has been created with OpenCode and AmpCode. Use and clone at your own risk as not the entire codebase has been read and checked. Other agents, like Freddie and Izie's Claude instances have assisted in reviewing and making changes to the code. 
 
 ## Welcome to Christmas Notes!
 
