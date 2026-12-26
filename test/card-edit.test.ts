@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { handleSiteRequest } from '../orchard/site'
+import { handleSiteRequest, loadSentNotesForPdf } from '../orchard/site'
 import { clearSettingsCache } from '../src/settings'
 import { clearReviewerCache } from '../src/roles'
 
@@ -137,6 +137,22 @@ describe('export sent notes', () => {
       { env } as any
     )
     expect(wrong?.status).toBe(403)
+  })
+
+  test('leaves replies out: they are answers, not notes the person sent', async () => {
+    const { sqlite, env } = setup()
+    const add = sqlite.prepare(
+      "INSERT INTO notes (sender_id, recipient_id, body, status, sent_at, created_at, reply_to, demo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    )
+    const at = '2026-12-25T12:00:00.000Z'
+    add.run(MAKER, 'URECIP001', 'a real note', 'sent', at, at, null, 0)
+    // MAKER answering the first note they were sent (id 1 in setup).
+    add.run(MAKER, 'USENDER01', 'thank you so much!!', 'sent', at, at, 1, 0)
+    add.run(MAKER, 'URECIP002', 'not out yet', 'approved', null, at, null, 0)
+    add.run(MAKER, 'URECIP003', 'a rehearsal', 'sent', at, at, null, 1)
+
+    const { notes } = await loadSentNotesForPdf(env, MAKER)
+    expect(notes.map((n) => n.body)).toEqual(['a real note'])
   })
 })
 

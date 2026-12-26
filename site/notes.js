@@ -81,10 +81,12 @@
     })
 
     // Slack character markup. Word-boundary guarded so snake_case words and
-    // file_names survive untouched.
-    out = out.replace(/(^|[\s(\[])\*([^*\n]+)\*(?=[\s.,!?)\]]|$)/gm, '$1<strong>$2</strong>')
-    out = out.replace(/(^|[\s(\[])_([^_\n]+)_(?=[\s.,!?)\]]|$)/gm, '$1<em>$2</em>')
-    out = out.replace(/(^|[\s(\[])~([^~\n]+)~(?=[\s.,!?)\]]|$)/gm, '$1<s>$2</s>')
+    // file_names survive untouched. The marks must hug the text and wrap at
+    // least one letter, digit or emoji: "* * *" and "_|_" are ASCII art, not
+    // markup.
+    out = out.replace(/(^|[\s(\[])\*(?=\S)(?=[^*\n]*[\p{L}\p{N}\p{Extended_Pictographic}])([^*\n]*?\S)\*(?=[\s.,!?;:)\]]|$)/gmu, '$1<strong>$2</strong>')
+    out = out.replace(/(^|[\s(\[])_(?=\S)(?=[^_\n]*[\p{L}\p{N}\p{Extended_Pictographic}])([^_\n]*?\S)_(?=[\s.,!?;:)\]]|$)/gmu, '$1<em>$2</em>')
+    out = out.replace(/(^|[\s(\[])~(?=\S)(?=[^~\n]*[\p{L}\p{N}\p{Extended_Pictographic}])([^~\n]*?\S)~(?=[\s.,!?;:)\]]|$)/gmu, '$1<s>$2</s>')
 
     // Emoji, last so it never runs inside a restored code block.
     out = out.replace(/:([a-zA-Z0-9_+-]{2,}):/g, function (whole, name) {
@@ -100,6 +102,9 @@
       return '<code>' + esc(inlines[Number(i)]) + '</code>'
     })
 
+    // The body is shown with white-space: pre-wrap, so the indentation and
+    // runs of spaces that ASCII art is made of survive. The line breaks still
+    // become <br>, so a stale stylesheet cannot run the lines together.
     return out.replace(/\n/g, '<br>')
   }
 
