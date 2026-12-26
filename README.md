@@ -234,7 +234,7 @@ delivery is still separate, no group DM. the app home bulk tab shows the groups 
 - **Jacob Navaratne** - project lead, developer, maintainer, communtity manager + lead, review
 - **Freddie Yershon** - major features, review, community manager + lead, maintainer
 - **Will Kitch** - hosting and infrastructure (and some basic reviews)
-- **Leonard Trulsson** - `Trulle1234` for Christmas Card design and artwork, licensed under `CC BY-SA 4.0` and beta + general testing
+- **Leonard T.** - `Trulle1234` for Christmas Card design and artwork, licensed under `CC BY-SA 4.0` and beta + general testing
 - **Gideon** - thank you so much to [Gideon](https://gideon.sh/) for the inspiration from the hugs bot for the idea and the website! Find more info in his [GitHub](https://github.com/heygideon/)!
 
 ### Community Credit
