@@ -334,6 +334,15 @@ describe('New Year notes', () => {
     expect(JSON.stringify(await writeModal(env, SENDER))).not.toContain('block_when')
   })
 
+  test('the arrival radio preselects midnight on 1 January, not right away', async () => {
+    const { env } = newYearOn()
+    const when = JSON.parse(JSON.stringify((await writeModal(env, SENDER) as any).blocks
+      .find((b: any) => b.block_id === 'block_when').element))
+    expect(when.initial_option.value).toBe('midnight')
+    // The other option stays available for senders who want it out at once.
+    expect(when.options.map((o: any) => o.value).sort()).toEqual(['midnight', 'now'])
+  })
+
   test('a note goes out as soon as it is approved, with New Year wording', async () => {
     const { env, row, all } = newYearOn()
     const answer: any = await submitWrite(env, writePayload(), ctx())

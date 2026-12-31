@@ -165,6 +165,8 @@ export async function writeModal(
   }
 
   // New Year notes: out as soon as it is approved, or held for their midnight.
+  // Midnight is the default: a New Year note is a New Year greeting, so it
+  // should land at 12:00am on 1 January unless the sender asks for sooner.
   if ((await seasonFor(env, userId)) === 'newyear') {
     blocks.push(
       input({
@@ -176,7 +178,7 @@ export async function writeModal(
             { text: M.newYearWhenNow, value: 'now' },
             { text: M.newYearWhenMidnight, value: 'midnight' },
           ],
-          initial: 'now',
+          initial: 'midnight',
         }),
       })
     )
