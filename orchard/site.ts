@@ -1095,6 +1095,39 @@ async function namedCard(
   }
 }
 
+// The responses this person wrote back to the notes they received, keyed by
+// the note each one answers. The response itself is delivered to the original
+// sender's DM only, so this is the one place the sender of a response sees
+// what they wrote. Responses the owner received (answers to their own notes)
+// are ordinary received notes and are not touched here.
+async function loadResponsesByNote(env: Env, userId: string, noteIds: number[]): Promise<Map<number, { body: string; anonymous: boolean; sentAt: string }[]>> {
+  const ids = [...new Set(noteIds.filter((n) => Number.isFinite(n) && n > 0))]
+  if (ids.length === 0) return new Map()
+  const marks = ids.map(() => '?').join(',')
+  const rows = await env.DB
+    .prepare(
+      `SELECT n.reply_to, n.body, n.anonymous, n.sent_at
+       FROM notes n
+       WHERE n.sender_id = ?1 AND n.reply_to IN (${marks}) AND n.demo = 0 AND n.status = 'sent'
+       ORDER BY n.sent_at, n.id`
+    )
+    .bind(userId, ...ids)
+    .all<Record<string, unknown>>()
+  const byNote = new Map<number, { body: string; anonymous: boolean; sentAt: string }[]>()
+  for (const r of rows.results ?? []) {
+    const noteId = Number(r.reply_to)
+    if (!Number.isFinite(noteId)) continue
+    const list = byNote.get(noteId) ?? []
+    list.push({
+      body: cleanCardBody(String(r.body ?? '')),
+      anonymous: r.anonymous === 1,
+      sentAt: String(r.sent_at ?? ''),
+    })
+    byNote.set(noteId, list)
+  }
+  return byNote
+}
+
 async function loadReceivedNotes(env: Env, userId: string): Promise<CardNoteRow[]> {
   const rows = await env.DB
     .prepare(
@@ -1259,7 +1292,22 @@ async function cardNotesResponse(env: Env, session: CardSessionInfo): Promise<Re
     loadReceivedNotes(env, session.userId),
     loadCardGenerations(env, session.userId),
   ])
-  return json({ ok: true, user, notes, cards })
+  // Responses ride along keyed by the note they answer, so the page can show
+  // what the owner wrote back under each note. Nothing here changes what the
+  // printed card carries: the PDF stays the received notes alone.
+  const responses: Record<string, { body: string; anonymous: boolean; sentAt: string }[]> = {}
+  try {
+    const byNote = await loadResponsesByNote(
+      env,
+      session.userId,
+      notes.map((n) => n.id)
+    )
+    for (const [noteId, list] of byNote) responses[String(noteId)] = list
+  } catch (err) {
+    // The list of notes must never fail because its decorations did.
+    console.error('card responses load failed', String(err))
+  }
+  return json({ ok: true, user, notes, cards, responses })
 }
 
 // The /notes page: everything this person has actually received, plus a
