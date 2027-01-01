@@ -334,6 +334,34 @@ body.card-page.card-modal-open { overflow: hidden; }
   overflow: hidden;
 }
 .card-notes-empty { padding: 1rem 0; color: var(--muted); font-size: 0.95rem; }
+.card-note-responses {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.05rem 0.12rem 0.65rem 1.9rem;
+  border-bottom: 1px solid var(--line);
+}
+.card-note-row:has(+ .card-note-responses) { border-bottom: none; padding-bottom: 0.1rem; }
+.card-note-response { display: flex; align-items: baseline; gap: 0.45rem; min-width: 0; }
+.card-note-response-label {
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.02rem 0.4rem;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+.card-note-response-body {
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .card-notes-empty.hidden { display: none; }
 .card-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 0.85rem; }
 .card-fields .card-check {

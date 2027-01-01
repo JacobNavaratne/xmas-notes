@@ -120,6 +120,7 @@
   const state = {
     user: { userId: slackId, name: slackId, toName: slackId },
     notes: [],
+    responses: {},
     cards: [],
     selected: new Set(),
     // Parent-friendly edits: per-note rewrite shown on the card only.
@@ -183,7 +184,18 @@
             ? ` <span class="card-note-status is-off">${esc(statusLabel(n.status))}</span>`
             : ''
         const editing = state.editing === n.id
-        return `<div class="card-note-row"><label class="card-note-main"><input type="checkbox" data-note-id="${esc(n.id)}"${checked}><span class="card-note-text"><span class="card-note-meta">${from}${anon}${edited}${status}</span><span class="card-note-body">${esc(n.body || '')}</span></span></label><button type="button" class="btn-mini card-note-edit-btn" data-note-edit="${esc(n.id)}">${editing ? 'done' : 'edit'}</button></div>${editing ? `<div class="card-note-editor"><textarea data-note-text="${esc(n.id)}" maxlength="2000" rows="4" placeholder="write how this note should read on your card…">${esc(editOf(n.id) || n.body || '')}</textarea><small>only changes this card — the note itself stays as it was sent.</small></div>` : ''}`
+        // Responses the maker sent back to this note, shown under it. They
+        // are not part of the printed card — the card carries received notes.
+        const responses = state.responses?.[String(n.id)] || state.responses?.[n.id] || []
+        const responsesHtml = responses.length
+          ? `<div class="card-note-responses">${responses
+              .map(
+                (r) =>
+                  `<div class="card-note-response"><span class="card-note-response-label">your response</span><span class="card-note-response-body">${esc(r.body || '')}</span></div>`
+              )
+              .join('')}</div>`
+          : ''
+        return `<div class="card-note-row"><label class="card-note-main"><input type="checkbox" data-note-id="${esc(n.id)}"${checked}><span class="card-note-text"><span class="card-note-meta">${from}${anon}${edited}${status}</span><span class="card-note-body">${esc(n.body || '')}</span></span></label><button type="button" class="btn-mini card-note-edit-btn" data-note-edit="${esc(n.id)}">${editing ? 'done' : 'edit'}</button></div>${editing ? `<div class="card-note-editor"><textarea data-note-text="${esc(n.id)}" maxlength="2000" rows="4" placeholder="write how this note should read on your card…">${esc(editOf(n.id) || n.body || '')}</textarea><small>only changes this card — the note itself stays as it was sent.</small></div>` : ''}${responsesHtml}`
       })
       .join('')
     box.querySelectorAll('input[data-note-id]').forEach((input) => {
@@ -467,6 +479,7 @@
       if (data.user && data.user.userId !== slackId) return bounceToLogin()
       state.user = data.user || state.user
       state.notes = data.notes || []
+      state.responses = data.responses || {}
       state.cards = data.cards || []
       state.selected = new Set(state.notes.filter((n) => LIVE.has(n.status)).map((n) => n.id))
       if (el('card-user-name')) el('card-user-name').textContent = `signed in as ${state.user.toName || state.user.name || state.user.userId}`
